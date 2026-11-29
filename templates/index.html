@@ -1,4 +1,5 @@
 <!DOCTYPE html><html lang="az"><head><meta charset="UTF-8"><title>{{ site_name }}</title>
+{% if user %}<meta http-equiv="refresh" content="20">{% endif %}
 <style>
 body{font-family:Arial,sans-serif;background:#0b1120;color:#e2e8f0;margin:0;padding:20px}
 .container{max-width:1300px;margin:auto}
@@ -16,7 +17,6 @@ th{color:#94a3b8;background:#0f172a}
 {% if not user %}
 <div style="max-width:350px;margin:80px auto;background:#1e293b;padding:30px;border-radius:12px;text-align:center">
 <h2>🛡️ {{ site_name }}</h2>
-<small style="color:#94a3b8">{% if is_admin_domain %}Admin Panel Girişi{% else %}Müştəri Paneli Girişi{% endif %}</small>
 {% with m=get_flashed_messages() %}{% if m %}<p style="color:#f87171">{{ m }}</p>{% endif %}{% endwith %}
 <form method="POST" action="/login">
 <input type="text" name="username" placeholder="İstifadəçi adı" required style="width:90%"><br>
@@ -26,7 +26,7 @@ th{color:#94a3b8;background:#0f172a}
 {% else %}
 <div class="top">
 <div><h2 style="margin:0;color:#38bdf8">🛡️ {{ site_name }}</h2>
-<small>Hesab: <b>{{ user['username'] }}</b> {% if user['role']=='client' %}| Bitmə tarixi: <b>{{ user['expires_at'] }}</b>{% endif %}</small></div>
+<small>Hesab: <b>{{ user['username'] }}</b> {% if user['role']=='client' %}| Bitmə tarixi: <b>{{ user['expires_at'] }}</b>{% endif %} • <span style="color:#4ade80">● Canlı</span></small></div>
 <div><a href="/run-bot"><button class="btn-blue">🚀 Qiymətləri Tənzimlə</button></a> <a href="/logout"><button class="btn-red" style="padding:8px 14px">Çıxış</button></a></div>
 </div>
 {% with m=get_flashed_messages() %}{% if m %}{% for msg in m %}<div class="alert">{{ msg }}</div>{% endfor %}{% endif %}{% endwith %}
@@ -35,18 +35,18 @@ th{color:#94a3b8;background:#0f172a}
 <div class="card"><h3>⚙️ Platforma Ayarları və Bildirişlər</h3>
 <form method="POST" action="/save-settings">
 <input type="text" name="site_name" value="{{ site_name }}" placeholder="Botun adı" style="width:92%">
-<input type="email" name="admin_email" value="{{ admin_email }}" placeholder="Sizin Gmail (2 gün qalmış bildiriş)" style="width:92%">
+<input type="email" name="admin_email" value="{{ admin_email }}" placeholder="Sizin Gmail" style="width:92%">
 <input type="password" name="smtp_pass" value="{{ smtp_pass }}" placeholder="Gmail App Password" style="width:92%">
 <button type="submit" class="btn-blue">Yadda Saxla</button></form>
 <hr style="border-color:#334155">
-<form method="POST" action="/upload-tariffs" enctype="multipart/form-data"><b>Komissiya Excel/CSV ({{ cat_count }}):</b> <input type="file" name="file" accept=".xlsx,.csv" required><button type="submit">Yüklə</button></form>
+<form method="POST" action="/upload-tariffs" enctype="multipart/form-data"><b>Komissiya Excel/CSV:</b> <input type="file" name="file" accept=".xlsx,.csv" required><button type="submit">Yüklə</button></form>
 </div>
 
-<div class="card"><h3>👥 Müştəri Hesabları (birbotuser.patrul.llc)</h3>
+<div class="card"><h3>👥 Müştəri Hesabları</h3>
 <form method="POST" action="/add-client">
 <input type="text" name="username" placeholder="Login" required style="width:24%">
 <input type="text" name="password" placeholder="Şifrə" required style="width:22%">
-<input type="text" name="whatsapp" placeholder="WhatsApp (994...)" style="width:28%">
+<input type="text" name="whatsapp" placeholder="WhatsApp" style="width:28%">
 <input type="number" name="days" value="30" style="width:14%">
 <button type="submit">+ Yarat</button></form>
 <table><tr><th>Login / Şifrə</th><th>WhatsApp</th><th>Bitmə</th><th>Status</th><th>Əməliyyat</th></tr>
@@ -57,18 +57,18 @@ th{color:#94a3b8;background:#0f172a}
 </div>
 {% endif %}
 
-<div class="card"><h3>🏪 Birmarket Mağazası Qoş (Login və Şifrə ilə Avtomatik)</h3>
+<div class="card"><h3>🏪 Birmarket Mağazası Qoş</h3>
 <form method="POST" action="/add-store">
-<input type="text" name="bm_login" placeholder="Birmarket Login (E-poçt və ya Telefon)" required style="width:32%">
-<input type="password" name="bm_password" placeholder="Birmarket Şifrə" required style="width:28%">
+<input type="text" name="bm_login" placeholder="Mağaza logini (994XXXXXXXXX-XXXXX)" required style="width:32%">
+<input type="password" name="bm_password" placeholder="Mağaza şifrəsi" required style="width:28%">
 <button type="submit">+ Qoş və Məhsulları Çək</button></form>
 <table><tr><th>Mağaza</th><th>Login</th><th>UUID</th><th>Əməliyyat</th></tr>
 {% for s in stores %}<tr><td><b>{{ s['name'] }}</b></td><td>{{ s['bm_login'] }}</td><td>{{ s['merchant_uuid'] }}</td>
 <td><a href="/sync-store/{{ s['id'] }}"><button class="btn-blue" style="padding:5px 9px;font-size:12px">🔄 Məhsulları Yenilə</button></a> <a href="/delete-store/{{ s['id'] }}"><button class="btn-red">Sil</button></a></td></tr>{% endfor %}
 </table></div>
 
-<div class="card"><h3>📦 Mağaza Məhsulları (Maya dəyəri və Marjanı yazın)</h3>
-<table><tr><th>Mağaza</th><th>Məhsul / Kateqoriya</th><th>Ölçü/Çəki</th><th>Maya Dəyəri (₼)</th><th>Marja</th><th>Alt Limit</th><th>Sizin Qiymət</th><th>Rəqib</th><th>Status</th><th>Yadda Saxla</th></tr>
+<div class="card"><h3>📦 Mağaza Məhsulları</h3>
+<table><tr><th>Mağaza</th><th>Məhsul / Kateqoriya</th><th>Ölçü/Çəki</th><th>Maya Dəyəri</th><th>Marja</th><th>Alt Limit</th><th>Sizin Qiymət</th><th>Rəqib</th><th>Status</th><th>Yadda Saxla</th></tr>
 {% for p in products %}<tr>
 <form method="POST" action="/update-product/{{ p['id'] }}">
 <td>{{ p['store_name'] }}</td>

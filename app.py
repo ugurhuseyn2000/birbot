@@ -64,33 +64,48 @@ def fetch_store_info(token):
     return "", ""
 def parse_product(url, own_names, target_store=""):
     info = {"name": "Məhsul", "sub_category": "", "l": 15.0, "w": 15.0, "h": 15.0, "weight": 0.5, "own_price": 0.0, "offer_id": "", "competitors": []}
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36", "Accept-Language": "az,en;q=0.9"}
     try:
-        resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=12)
+        resp = requests.get(url, headers=headers, timeout=15)
         if resp.status_code != 200: return info
         html = resp.text
-        tm = re.search(r'<title>([^<|]+)', html)
+
+        tm = re.search(r'<h1[^>]*>([^<]+)</h1>', html) or re.search(r'<title>([^<|✅]+)', html)
         if tm: info["name"] = tm.group(1).strip()
-        cm = re.search(r'"category_name"\s*:\s*"([^"]+)"', html)
-        if cm: info["sub_category"] = cm.group(1).strip()
-        for k, f in [(r'"length"\s*:\s*([0-9.]+)', "l"), (r'"width"\s*:\s*([0-9.]+)', "w"), (r'"height"\s*:\s*([0-9.]+)', "h"), (r'"weight"\s*:\s*([0-9.]+)', "weight")]:
-            m = re.search(k, html)
-            if m:
+
+        nd = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
+        raw_text = nd.group(1) if nd else html
+
+        for pat in [r'"category"[^}]*?"name"\s*:\s*"([^"]+)"', r'"category_name"\s*:\s*"([^"]+)"']:
+            cm = re.search(pat, raw_text)
+            if cm:
+                info["sub_category"] = cm.group(1).strip()
+                break
+
+        for key, field in [(r'"length"\s*:\s*([0-9.]+)', "l"), (r'"width"\s*:\s*([0-9.]+)', "w"), (r'"height"\s*:\s*([0-9.]+)', "h"), (r'"weight"\s*:\s*([0-9.]+)', "weight")]:
+            m = re.search(key, raw_text)
+            if m and float(m.group(1)) > 0:
                 v = float(m.group(1))
-                info[f] = v / 1000.0 if (f == "weight" and v > 100) else v
-        prices = re.findall(r'"retail_price"\s*:\s*([0-9.]+)', html)
-        merchants = re.findall(r'"merchant_name"\s*:\s*"([^"]+)"', html)
-        ids = re.findall(r'"offer_id"\s*:\s*(\d+)', html)
+                info[field] = round(v / 1000.0, 3) if (field == "weight" and v > 50) else v
+
         comps = []
-        for idx, (m_name, p_val) in enumerate(zip(merchants, prices)):
-            pf = float(p_val)
-            oid = ids[idx] if idx < len(ids) else ""
-            if target_store and m_name.strip().lower() == target_store.strip().lower():
-                info["own_price"] = pf
-                if oid: info["offer_id"] = str(oid)
-            elif m_name.strip().lower() not in [s.strip().lower() for s in own_names]:
-                comps.append(pf)
+        for m_obj in re.finditer(r'"retail_price"\s*:\s*([0-9.]+)|"price"\s*:\s*([0-9.]+)', raw_text):
+            p_val = float(m_obj.group(1) or m_obj.group(2))
+            if p_val <= 0.1: continue
+            snippet = raw_text[max(0, m_obj.start()-300):min(len(raw_text), m_obj.end()+300)]
+            m_name_m = re.search(r'"merchant_name"\s*:\s*"([^"]+)"|"merchant"\s*:\s*\{\s*"[^"]*"\s*:\s*[^,]+,\s*"name"\s*:\s*"([^"]+)"', snippet)
+            oid_m = re.search(r'"offer_id"\s*:\s*(\d+)|"id"\s*:\s*(\d{6,})', snippet)
+            m_name = (m_name_m.group(1) or m_name_m.group(2)).strip() if m_name_m else ""
+            oid = (oid_m.group(1) or oid_m.group(2)) if oid_m else ""
+            if m_name:
+                if target_store and m_name.lower() == target_store.strip().lower():
+                    info["own_price"] = p_val
+                    if oid: info["offer_id"] = str(oid)
+                elif m_name.lower() not in [s.strip().lower() for s in own_names]:
+                    comps.append(p_val)
         info["competitors"] = sorted(list(set(comps)))
-    except Exception: pass
+    except Exception:
+        pass
     return info
 
 def update_price_api(token, offer_id, new_price):

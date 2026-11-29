@@ -83,7 +83,7 @@ def login_and_sync_birmarket(bm_login, bm_password):
         ]
         for url, payload in login_urls:
             r = s.post(url, json=payload, headers=headers, timeout=12)
-            if r.status_code in:
+            if r.status_code in (200, 201):
                 d = r.json()
                 tok = d.get("access_token") or d.get("token") or (d.get("data") or {}).get("access_token") or ""
                 if tok:

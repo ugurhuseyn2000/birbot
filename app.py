@@ -129,42 +129,7 @@ def login_and_sync_birmarket(bm_login, bm_password):
     except Exception as e:
         res["msg"] = str(e)
     return res
-
-        auth_headers = {"Authorization": res["token"], "User-Agent": "Mozilla/5.0", "Origin": "https://umico.az"}
-
-        # 2. Mağaza adı və Merchant UUID çəkirik
-        rc = s.get("https://umico.az/api/company", headers=auth_headers, timeout=10)
-        if rc.status_code == 200:
-            cd = rc.json()
-            res["store_name"] = cd.get("name") or cd.get("company_name") or res["store_name"]
-            res["uuid"] = str(cd.get("uuid") or cd.get("id") or "")
-
-        # 3. Mağazadakı bütün məhsulları Base64 /api/op sorğusu ilə çəkirik
-        op_payload = {"method": "GET", "url": "/merchant-offers?page=1&per_page=100"}
-        b64 = base64.b64encode(json.dumps(op_payload, separators=(',', ':')).encode()).decode()
-        body = ''.join(random.choices(string.ascii_letters + string.digits, k=5)) + b64
-        ro = s.post("https://umico.az/api/op", data=body.encode(), headers={**auth_headers, "Content-Type": "text/plain;charset=UTF-8"}, timeout=15)
-        if ro.status_code == 200:
-            od = ro.json()
-            rows = od if isinstance(od, list) else od.get("data") or od.get("items") or []
-            for it in rows:
-                if isinstance(it, dict) and it.get("id"):
-                    prod = it.get("product") or it
-                    res["items"].append({
-                        "offer_id": str(it.get("id")),
-                        "product_id": str(prod.get("id") or it.get("product_id") or ""),
-                        "name": prod.get("name") or it.get("name") or "Məhsul",
-                        "sub_category": (prod.get("category") or {}).get("name") or "",
-                        "price": float(it.get("retail_price") or 0),
-                        "l": float(prod.get("length") or 15),
-                        "w": float(prod.get("width") or 15),
-                        "h": float(prod.get("height") or 15),
-                        "kg": float(prod.get("weight") or 0.5)
-                    })
-        res["ok"] = True
-    except Exception as e:
-        res["msg"] = str(e)
-    return res
+def parse_competitors(url, own_names, target_store=""):
     
     info = {"own_price": 0.0, "competitors": []}
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Accept-Language": "az,en;q=0.9"}

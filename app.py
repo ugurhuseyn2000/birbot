@@ -209,22 +209,34 @@ def delete_store(sid):
     conn = get_db(); conn.execute("DELETE FROM stores WHERE id=?", (sid,)); conn.commit(); conn.close()
     return redirect(url_for('index'))
 @app.route('/upload-tariffs', methods=['POST'])
+@app.route('/upload-tariffs', methods=['POST'])
 def upload_tariffs():
-    f = request.files['file']
+    f = request.files.get('file')
     if not f: return redirect(url_for('index'))
     conn = get_db(); c = conn.cursor(); count = 0
-    if f.filename.endswith('.csv'):
-        for row in csv.DictReader(io.StringIO(f.stream.read().decode("UTF8"))):
-            sub, tarif = row.get('Alt kategoriya') or row.get('Alt kateqoriya'), row.get('Tarif')
-            if sub and tarif: c.execute("INSERT OR REPLACE INTO categories (sub_category, commission_pct) VALUES (?, ?)", (sub.strip(), float(tarif))); count += 1
-    elif f.filename.endswith('.xlsx'):
-        wb = openpyxl.load_workbook(f); sheet = wb.active; headers = [cell.value for cell in sheet]
-        si = headers.index('Alt kategoriya') if 'Alt kategoriya' in headers else 2
-        ti = headers.index('Tarif') if 'Tarif' in headers else 3
-        for row in sheet.iter_rows(min_row=2, values_only=True):
-            if row[si] and row[ti] is not None: c.execute("INSERT OR REPLACE INTO categories (sub_category, commission_pct) VALUES (?, ?)", (str(row[si]).strip(), float(row[ti]))); count += 1
-    conn.commit(); conn.close()
-    flash(f"{count} kateqoriya yeniləndi!")
+    try:
+        if f.filename.endswith('.csv'):
+            for row in csv.reader(io.StringIO(f.stream.read().decode("UTF8", errors="ignore"))):
+                if len(row) >= 4:
+                    try:
+                        val = float(str(row).replace('%', '').replace(',', '.').strip())
+                        c.execute("INSERT OR REPLACE INTO categories (sub_category, commission_pct) VALUES (?, ?)", (str(row).strip(), val))
+                        count += 1
+                    except Exception: pass
+        elif f.filename.endswith('.xlsx'):
+            wb = openpyxl.load_workbook(f, data_only=True)
+            for row in wb.active.iter_rows(values_only=True):
+                if row and len(row) >= 4 and row and row is not None:
+                    try:
+                        val = float(str(row).replace('%', '').replace(',', '.').strip())
+                        c.execute("INSERT OR REPLACE INTO categories (sub_category, commission_pct) VALUES (?, ?)", (str(row).strip(), val))
+                        count += 1
+                    except Exception: pass
+        conn.commit()
+        flash(f"{count} kateqoriya uğurla yükləndi!")
+    except Exception as e:
+        flash(f"Fayl xətası: {e}")
+    conn.close()
     return redirect(url_for('index'))
 
 @app.route('/add-product', methods=['POST'])

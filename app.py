@@ -2,28 +2,41 @@ import os, re, json, base64, random, string, sqlite3, smtplib, requests, openpyx
 from email.mime.text import MIMEText
 from datetime import datetime, timedelta
 from flask import Flask, render_template, request, redirect, url_for, flash, session
+import psycopg2
+from psycopg2.extras import RealDictCursor
 
 app = Flask(__name__)
 app.secret_key = "birmarket_patrul_saas_key"
-DB_NAME = "patrul_saas.db"
+DB_URL = os.environ.get("DATABASE_URL")
+
+class DBWrap:
+    def __init__(self, conn):
+        self.conn = conn
+    def execute(self, sql, params=()):
+        cur = self.conn.cursor(cursor_factory=RealDictCursor)
+        cur.execute(sql.replace("?", "%s"), params)
+        return cur
+    def cursor(self):
+        return self
+    def commit(self):
+        self.conn.commit()
+    def close(self):
+        self.conn.close()
 
 def get_db():
-    conn = sqlite3.connect(DB_NAME)
-    conn.row_factory = sqlite3.Row
-    return conn
+    return DBWrap(psycopg2.connect(DB_URL))
 
 def init_db():
     conn = get_db()
-    c = conn.cursor()
-    c.execute('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)')
-    c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('site_name', 'Birmarket Qiymət Patrulu')")
-    c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('admin_email', '')")
-    c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('smtp_pass', '')")
-    c.execute('CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, role TEXT DEFAULT "client", whatsapp TEXT DEFAULT "", is_active INTEGER DEFAULT 1, expires_at TEXT, notified_2d INTEGER DEFAULT 0)')
-    c.execute("INSERT OR IGNORE INTO users (username, password, role, is_active, expires_at) VALUES ('admin', 'admin123', 'admin', 1, '2099-12-31')")
-    c.execute('CREATE TABLE IF NOT EXISTS stores (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT NOT NULL, merchant_uuid TEXT NOT NULL, bearer_token TEXT NOT NULL)')
-    c.execute('CREATE TABLE IF NOT EXISTS categories (id INTEGER PRIMARY KEY AUTOINCREMENT, sub_category TEXT UNIQUE NOT NULL, commission_pct REAL NOT NULL)')
-    c.execute('CREATE TABLE IF NOT EXISTS products (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, store_id INTEGER NOT NULL, offer_id TEXT NOT NULL, product_url TEXT NOT NULL, name TEXT NOT NULL, sub_category TEXT, cost_price REAL NOT NULL, min_profit REAL DEFAULT 0.0, length_cm REAL DEFAULT 10.0, width_cm REAL DEFAULT 10.0, height_cm REAL DEFAULT 10.0, weight_kg REAL DEFAULT 0.5, current_price REAL DEFAULT 0.0, min_allowed_price REAL DEFAULT 0.0, competitor_price REAL DEFAULT 0.0, last_status TEXT DEFAULT "Gözləyir", active INTEGER DEFAULT 1)')
+    conn.execute('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)')
+    conn.execute("INSERT INTO settings (key, value) VALUES ('site_name', 'Birmarket Qiymət Patrulu') ON CONFLICT (key) DO NOTHING")
+    conn.execute("INSERT INTO settings (key, value) VALUES ('admin_email', '') ON CONFLICT (key) DO NOTHING")
+    conn.execute("INSERT INTO settings (key, value) VALUES ('smtp_pass', '') ON CONFLICT (key) DO NOTHING")
+    conn.execute('CREATE TABLE IF NOT EXISTS users (id SERIAL PRIMARY KEY, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, role TEXT DEFAULT \'client\', whatsapp TEXT DEFAULT \'\', is_active INTEGER DEFAULT 1, expires_at TEXT, notified_2d INTEGER DEFAULT 0)')
+    conn.execute("INSERT INTO users (username, password, role, is_active, expires_at) VALUES ('admin', 'admin123', 'admin', 1, '2099-12-31') ON CONFLICT (username) DO NOTHING")
+    conn.execute('CREATE TABLE IF NOT EXISTS stores (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL, merchant_uuid TEXT NOT NULL, bearer_token TEXT NOT NULL)')
+    conn.execute('CREATE TABLE IF NOT EXISTS categories (id SERIAL PRIMARY KEY, sub_category TEXT UNIQUE NOT NULL, commission_pct REAL NOT NULL)')
+    conn.execute('CREATE TABLE IF NOT EXISTS products (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, store_id INTEGER NOT NULL, offer_id TEXT NOT NULL, product_url TEXT NOT NULL, name TEXT NOT NULL, sub_category TEXT, cost_price REAL NOT NULL, min_profit REAL DEFAULT 0.0, length_cm REAL DEFAULT 10.0, width_cm REAL DEFAULT 10.0, height_cm REAL DEFAULT 10.0, weight_kg REAL DEFAULT 0.5, current_price REAL DEFAULT 0.0, min_allowed_price REAL DEFAULT 0.0, competitor_price REAL DEFAULT 0.0, last_status TEXT DEFAULT \'Gözləyir\', active INTEGER DEFAULT 1)')
     conn.commit()
     conn.close()
 
@@ -69,25 +82,18 @@ def parse_product(url, own_names, target_store=""):
         resp = requests.get(url, headers=headers, timeout=15)
         if resp.status_code != 200: return info
         html = resp.text
-
         tm = re.search(r'<h1[^>]*>([^<]+)</h1>', html) or re.search(r'<title>([^<|✅]+)', html)
         if tm: info["name"] = tm.group(1).strip()
-
         nd = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
         raw_text = nd.group(1) if nd else html
-
         for pat in [r'"category"[^}]*?"name"\s*:\s*"([^"]+)"', r'"category_name"\s*:\s*"([^"]+)"']:
             cm = re.search(pat, raw_text)
-            if cm:
-                info["sub_category"] = cm.group(1).strip()
-                break
-
+            if cm: info["sub_category"] = cm.group(1).strip(); break
         for key, field in [(r'"length"\s*:\s*([0-9.]+)', "l"), (r'"width"\s*:\s*([0-9.]+)', "w"), (r'"height"\s*:\s*([0-9.]+)', "h"), (r'"weight"\s*:\s*([0-9.]+)', "weight")]:
             m = re.search(key, raw_text)
             if m and float(m.group(1)) > 0:
                 v = float(m.group(1))
                 info[field] = round(v / 1000.0, 3) if (field == "weight" and v > 50) else v
-
         comps = []
         for m_obj in re.finditer(r'"retail_price"\s*:\s*([0-9.]+)|"price"\s*:\s*([0-9.]+)', raw_text):
             p_val = float(m_obj.group(1) or m_obj.group(2))
@@ -104,8 +110,7 @@ def parse_product(url, own_names, target_store=""):
                 elif m_name.lower() not in [s.strip().lower() for s in own_names]:
                     comps.append(p_val)
         info["competitors"] = sorted(list(set(comps)))
-    except Exception:
-        pass
+    except Exception: pass
     return info
 
 def update_price_api(token, offer_id, new_price):
@@ -163,13 +168,14 @@ def index():
     stores = conn.execute("SELECT * FROM stores WHERE user_id=?", (user['id'],)).fetchall()
     products = conn.execute("SELECT p.*, s.name as store_name FROM products p JOIN stores s ON p.store_id = s.id WHERE p.user_id=?", (user['id'],)).fetchall()
     clients = conn.execute("SELECT * FROM users WHERE role='client'").fetchall() if user['role'] == 'admin' else []
-    cat_count = conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0]
+    cat_count = conn.execute("SELECT COUNT(*) as cnt FROM categories").fetchone()['cnt']
     conn.close()
     return render_template("index.html", user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, site_name=sn, admin_email=get_setting("admin_email"), smtp_pass=get_setting("smtp_pass"))
+
 @app.route('/save-settings', methods=['POST'])
 def save_settings():
     conn = get_db()
-    for k in ['site_name', 'admin_email', 'smtp_pass']: conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (k, request.form.get(k, '').strip()))
+    for k in ['site_name', 'admin_email', 'smtp_pass']: conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value", (k, request.form.get(k, '').strip()))
     conn.commit(); conn.close()
     flash("Ayarlar yadda saxlanıldı!")
     return redirect(url_for('index'))
@@ -184,7 +190,6 @@ def add_client():
     except Exception: flash("Bu login mövcuddur!")
     conn.close()
     return redirect(url_for('index'))
-
 @app.route('/toggle-client/<int:cid>')
 def toggle_client(cid):
     conn = get_db()
@@ -223,34 +228,32 @@ def add_store():
 def delete_store(sid):
     conn = get_db(); conn.execute("DELETE FROM stores WHERE id=?", (sid,)); conn.commit(); conn.close()
     return redirect(url_for('index'))
-@app.route('/upload-tariffs', methods=['POST'])
+
 @app.route('/upload-tariffs', methods=['POST'])
 def upload_tariffs():
     f = request.files.get('file')
     if not f: return redirect(url_for('index'))
-    conn = get_db(); c = conn.cursor(); count = 0
+    conn = get_db(); count = 0
     try:
         if f.filename.endswith('.csv'):
             for row in csv.reader(io.StringIO(f.stream.read().decode("UTF8", errors="ignore"))):
                 if len(row) >= 4:
                     try:
-                        val = float(str(row).replace('%', '').replace(',', '.').strip())
-                        c.execute("INSERT OR REPLACE INTO categories (sub_category, commission_pct) VALUES (?, ?)", (str(row).strip(), val))
+                        val = float(str(row[3]).replace('%', '').replace(',', '.').strip())
+                        conn.execute("INSERT INTO categories (sub_category, commission_pct) VALUES (?, ?) ON CONFLICT (sub_category) DO UPDATE SET commission_pct=EXCLUDED.commission_pct", (str(row[2]).strip(), val))
                         count += 1
                     except Exception: pass
         elif f.filename.endswith('.xlsx'):
             wb = openpyxl.load_workbook(f, data_only=True)
             for row in wb.active.iter_rows(values_only=True):
-                if row and len(row) >= 4 and row and row is not None:
+                if row and len(row) >= 4 and row[2] and row[3] is not None:
                     try:
-                        val = float(str(row).replace('%', '').replace(',', '.').strip())
-                        c.execute("INSERT OR REPLACE INTO categories (sub_category, commission_pct) VALUES (?, ?)", (str(row).strip(), val))
+                        val = float(str(row[3]).replace('%', '').replace(',', '.').strip())
+                        conn.execute("INSERT INTO categories (sub_category, commission_pct) VALUES (?, ?) ON CONFLICT (sub_category) DO UPDATE SET commission_pct=EXCLUDED.commission_pct", (str(row[2]).strip(), val))
                         count += 1
                     except Exception: pass
-        conn.commit()
-        flash(f"{count} kateqoriya uğurla yükləndi!")
-    except Exception as e:
-        flash(f"Fayl xətası: {e}")
+        conn.commit(); flash(f"{count} kateqoriya uğurla yükləndi!")
+    except Exception as e: flash(f"Fayl xətası: {e}")
     conn.close()
     return redirect(url_for('index'))
 

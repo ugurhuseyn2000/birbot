@@ -65,34 +65,70 @@ def calc_min_price(cost, margin_val, margin_type, comm_pct, l, w, h, kg):
         p = needed
     return round(p, 2)
 def login_and_sync_birmarket(bm_login, bm_password):
-    res = {"ok": False, "token": "", "uuid": "", "store_name": "Birmarket Mağaza", "items": [], "msg": ""}
+    res = {"ok": False, "token": "", "uuid": "", "store_name": bm_login, "items": [], "msg": ""}
     s = requests.Session()
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
         "Accept": "application/json, text/plain, */*",
         "Content-Type": "application/json",
         "Origin": "https://umico.az",
-        "Referer": "https://umico.az/login"
+        "Referer": "https://umico.az/"
     }
     try:
-        # 1. Birmarket / Bir ID API üzərindən birbaşa giriş
-        login_urls = [
-            ("https://umico.az/api/auth/login", {"login": bm_login, "password": bm_password}),
-            ("https://umico.az/api/auth/login", {"username": bm_login, "password": bm_password}),
-            ("https://bir.az", {"username": bm_login, "password": bm_password, "client_id": "umico-business"})
-        ]
-        for url, payload in login_urls:
-            r = s.post(url, json=payload, headers=headers, timeout=12)
-            if r.status_code in (200, 201):
-                d = r.json()
-                tok = d.get("access_token") or d.get("token") or (d.get("data") or {}).get("access_token") or ""
-                if tok:
-                    res["token"] = tok if tok.startswith("Bearer ") else f"Bearer {tok}"
-                    break
-
-        if not res["token"]:
-            res["msg"] = "Birmarket API girişi rədd etdi (Login/şifrəni və ya OTP-ni yoxlayın)"
+        # 1. Rəsmi SBU giriş API-si ilə daxil oluruq
+        r = s.post("https://umico.az", json={"username": bm_login, "password": bm_password}, headers=headers, timeout=15)
+        if r.status_code not in (200, 201):
+            res["msg"] = f"Giriş alınmadı (HTTP {r.status_code})"
             return res
+
+        d = r.json()
+        tok = d.get("access_token") or ""
+        if not tok:
+            res["msg"] = "Token alına bilmədi"
+            return res
+
+        res["token"] = f"Bearer {tok}"
+        res["uuid"] = str(d.get("partner_ext_id") or "")
+        auth_headers = {"Authorization": res["token"], "User-Agent": "Mozilla/5.0", "Origin": "https://umico.az", "Referer": "https://umico.az/account/products/my"}
+
+        # 2. Mağaza adını çəkirik
+        if res["uuid"]:
+            rc = s.get(f"https://umico.az/api/companies/{res['uuid']}", headers=auth_headers, timeout=10)
+            if rc.status_code == 200:
+                cd = rc.json()
+                res["store_name"] = cd.get("marketing_name") or cd.get("name") or res["store_name"]
+
+        # 3. Mağazadakı bütün məhsulları /api/op üzərindən çəkirik
+        for page_num in range(1, 6):
+            op_payload = {"method": "GET", "url": f"/merchant-offers?page={page_num}&per_page=100"}
+            b64 = base64.b64encode(json.dumps(op_payload, separators=(',', ':')).encode()).decode()
+            body = ''.join(random.choices(string.ascii_letters + string.digits, k=5)) + b64
+            ro = s.post("https://umico.az/api/op", data=body.encode(), headers={**auth_headers, "Content-Type": "text/plain;charset=UTF-8"}, timeout=15)
+            if ro.status_code == 200:
+                od = ro.json()
+                rows = od if isinstance(od, list) else od.get("data") or od.get("items") or []
+                if not rows:
+                    break
+                for it in rows:
+                    if isinstance(it, dict) and it.get("id"):
+                        prod = it.get("product") or it
+                        res["items"].append({
+                            "offer_id": str(it.get("id")),
+                            "product_id": str(prod.get("id") or it.get("product_id") or ""),
+                            "name": prod.get("name") or it.get("name") or "Məhsul",
+                            "sub_category": (prod.get("category") or {}).get("name") or "",
+                            "price": float(it.get("retail_price") or 0),
+                            "l": float(prod.get("length") or 15),
+                            "w": float(prod.get("width") or 15),
+                            "h": float(prod.get("height") or 15),
+                            "kg": float(prod.get("weight") or 0.5)
+                        })
+            else:
+                break
+        res["ok"] = True
+    except Exception as e:
+        res["msg"] = str(e)
+    return res
 
         auth_headers = {"Authorization": res["token"], "User-Agent": "Mozilla/5.0", "Origin": "https://umico.az"}
 

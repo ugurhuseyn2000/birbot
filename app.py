@@ -68,8 +68,8 @@ def login_and_sync_birmarket(bm_login, bm_password):
     res = {"ok": False, "token": "", "uuid": "", "store_name": "Birmarket Mağaza", "items": [], "msg": ""}
     try:
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
-            context = browser.new_context(user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+            browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled"])
+            context = browser.new_context(user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
             page = context.new_page()
 
             def handle_req(req):
@@ -88,7 +88,7 @@ def login_and_sync_birmarket(bm_login, bm_password):
                         if not res["uuid"]: res["uuid"] = str(d.get("uuid") or d.get("id") or "")
                     if "merchant-offers" in resp.url or "/api/op" in resp.url:
                         txt = resp.text()
-                        if "retail_price" in txt and ("product_id" in txt or "offer" in txt):
+                        if "retail_price" in txt:
                             data = json.loads(txt)
                             rows = data if isinstance(data, list) else data.get("data") or data.get("items") or []
                             for it in rows:
@@ -109,27 +109,27 @@ def login_and_sync_birmarket(bm_login, bm_password):
 
             page.on("request", handle_req)
             page.on("response", handle_resp)
-            page.goto("https://umico.az", timeout=35000)
-            page.wait_for_timeout(3000)
+            page.goto("https://umico.az", wait_until="domcontentloaded", timeout=45000)
+            page.wait_for_timeout(4000)
 
             if page.locator("input[type='password']").count() > 0:
-                page.locator("input[type='text'], input[type='email'], input[type='tel']").first.fill(bm_login)
+                page.locator("input:not([type='hidden']):not([type='password'])").first.fill(bm_login)
                 page.locator("input[type='password']").first.fill(bm_password)
                 page.locator("button[type='submit']").first.click()
-                page.wait_for_timeout(7000)
+                page.wait_for_timeout(8000)
 
-            page.goto("https://umico.az", timeout=30000)
-            page.wait_for_timeout(5000)
+            page.goto("https://umico.az", wait_until="domcontentloaded", timeout=45000)
+            page.wait_for_timeout(6000)
             browser.close()
 
             if res["token"]:
                 res["ok"] = True
             else:
-                res["msg"] = "Giriş alınmadı (Login/şifrə səhvdir və ya OTP tələb olunur)"
+                res["msg"] = "Giriş alınmadı (Login/şifrəni yoxlayın)"
     except Exception as e:
         res["msg"] = str(e)
     return res
-def parse_competitors(url, own_names, target_store=""):
+
     info = {"own_price": 0.0, "competitors": []}
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Accept-Language": "az,en;q=0.9"}
     try:

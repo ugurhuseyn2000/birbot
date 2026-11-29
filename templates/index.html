@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="UTF-8">
+<title>{{ site_name }}</title>
+<style>
+body{font-family:Arial,sans-serif;background:#0b1120;color:#e2e8f0;margin:0;padding:20px}
+.container{max-width:1200px;margin:auto}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;background:#1e293b;padding:15px 20px;border-radius:12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.card{background:#1e293b;padding:20px;border-radius:12px;border:1px solid #334155;margin-bottom:20px}
+input,select{padding:9px;margin:4px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#fff}
+button{padding:9px 14px;border:none;border-radius:6px;background:#22c55e;color:#fff;cursor:pointer;font-weight:bold}
+.btn-blue{background:#0284c7}.btn-red{background:#dc2626;padding:5px 9px;font-size:12px}.btn-warn{background:#d97706;padding:5px 9px;font-size:12px}
+table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
+th,td{padding:9px;text-align:left;border-bottom:1px solid #334155}
+th{color:#94a3b8;background:#0f172a}
+.alert{background:#0369a1;padding:10px;border-radius:8px;margin-bottom:15px}
+</style>
+</head>
+<body>
+<div class="container">
+{% if not user %}
+<div style="max-width:340px;margin:80px auto;background:#1e293b;padding:30px;border-radius:12px;text-align:center">
+<h2>🛡️ {{ site_name }}</h2>
+{% with m=get_flashed_messages() %}{% if m %}<p style="color:#f87171">{{ m }}</p>{% endif %}{% endwith %}
+<form method="POST" action="/login">
+<input type="text" name="username" placeholder="İstifadəçi adı" required style="width:90%"><br>
+<input type="password" name="password" placeholder="Şifrə" required style="width:90%"><br>
+<button type="submit" class="btn-blue" style="width:96%;margin-top:10px">Daxil Ol</button>
+</form></div>
+{% else %}
+<div class="top">
+<div><h2 style="margin:0;color:#38bdf8">🛡️ {{ site_name }}</h2>
+<small>İstifadəçi: <b>{{ user['username'] }}</b> {% if user['role']=='client' %}| Bitmə tarixi: <b>{{ user['expires_at'] }}</b>{% endif %}</small></div>
+<div><a href="/run-bot"><button class="btn-blue">🚀 Qiymətləri Tənzimlə</button></a> <a href="/logout"><button class="btn-red" style="padding:9px 14px">Çıxış</button></a></div>
+</div>
+{% with m=get_flashed_messages() %}{% if m %}{% for msg in m %}<div class="alert">{{ msg }}</div>{% endfor %}{% endif %}{% endwith %}
+
+{% if user['role'] == 'admin' %}
+<div class="grid">
+<div class="card"><h3>⚙️ Platforma Ayarları</h3>
+<form method="POST" action="/save-settings">
+<input type="text" name="site_name" value="{{ site_name }}" placeholder="Botun adı" style="width:92%">
+<input type="email" name="admin_email" value="{{ admin_email }}" placeholder="Sizin Gmail (2 gün qalmış bildiriş)" style="width:92%">
+<input type="password" name="smtp_pass" value="{{ smtp_pass }}" placeholder="Gmail App Password" style="width:92%">
+<button type="submit" class="btn-blue">Yadda Saxla</button></form>
+<hr style="border-color:#334155">
+<form method="POST" action="/upload-tariffs" enctype="multipart/form-data"><b>Komissiya Excel/CSV ({{ cat_count }}):</b> <input type="file" name="file" accept=".xlsx,.csv" required><button type="submit">Yüklə</button></form>
+</div>
+
+<div class="card"><h3>👥 Müştəri Hesabları</h3>
+<form method="POST" action="/add-client">
+<input type="text" name="username" placeholder="Login" required style="width:26%">
+<input type="text" name="password" placeholder="Şifrə" required style="width:24%">
+<input type="text" name="whatsapp" placeholder="WhatsApp" style="width:28%">
+<input type="number" name="days" value="30" style="width:14%">
+<button type="submit">+ Yarat</button></form>
+<table><tr><th>Login/Şifrə</th><th>Bitmə</th><th>Status</th><th>Əməliyyat</th></tr>
+{% for c in clients %}<tr><td><b>{{ c['username'] }}</b> / {{ c['password'] }}</td><td>{{ c['expires_at'] }}</td>
+<td>{% if c['is_active'] %}<span style="color:#4ade80">Aktiv</span>{% else %}<span style="color:#f87171">Deaktiv</span>{% endif %}</td>
+<td><a href="/toggle-client/{{ c['id'] }}"><button class="btn-warn">{% if c['is_active'] %}Deaktiv{% else %}Aktiv{% endif %}</button></a> <a href="/extend-client/{{ c['id'] }}"><button class="btn-blue" style="padding:5px 8px">+30g</button></a> <a href="/delete-client/{{ c['id'] }}"><button class="btn-red">X</button></a></td></tr>{% endfor %}
+</table></div>
+</div>
+{% endif %}
+
+<div class="card"><h3>🏪 Mağaza Qoş (Token yazanda ad və UUID avtomatik çəkilir)</h3>
+<form method="POST" action="/add-store">
+<input type="text" name="bearer_token" placeholder="Birmarket Authorization Bearer Token" required style="width:45%">
+<input type="text" name="name" placeholder="Mağaza adı (istəyə bağlı)" style="width:22%">
+<input type="text" name="merchant_uuid" placeholder="UUID (istəyə bağlı)" style="width:20%">
+<button type="submit">+ Qoş</button></form>
+<table><tr><th>Mağaza</th><th>UUID</th><th>Sil</th></tr>
+{% for s in stores %}<tr><td><b>{{ s['name'] }}</b></td><td>{{ s['merchant_uuid'] }}</td><td><a href="/delete-store/{{ s['id'] }}"><button class="btn-red">Sil</button></a></td></tr>{% endfor %}
+</table></div>
+
+<div class="card"><h3>➕ Məhsul Əlavə Et</h3>
+<form method="POST" action="/add-product">
+<select name="store_id" required><option value="">-- Mağaza --</option>{% for s in stores %}<option value="{{ s['id'] }}">{{ s['name'] }}</option>{% endfor %}</select>
+<input type="text" name="product_url" placeholder="Birmarket məhsul linki" required style="width:320px">
+<input type="text" name="offer_id" placeholder="Offer ID (məs: 13046_18810626)" style="width:190px">
+<input type="number" step="0.01" name="cost_price" placeholder="Maya dəyəri (₼)" required style="width:130px">
+<input type="number" step="0.01" name="min_profit" placeholder="Min. Qazanc (₼)" value="0.00" required style="width:130px">
+<button type="submit">+ Əlavə Et</button></form></div>
+
+<div class="card"><h3>📦 İzlənilən Məhsullar</h3>
+<table><tr><th>Mağaza</th><th>Məhsul</th><th>Ölçü/Çəki</th><th>Maya+Qazanc</th><th>Alt Limit</th><th>Sizin Qiymət</th><th>Rəqib</th><th>Status</th><th>Sil</th></tr>
+{% for p in products %}<tr><td>{{ p['store_name'] }}</td><td><b>{{ p['name'] }}</b><br><small>{{ p['sub_category'] }}</small></td><td>{{ p['length_cm'] }}x{{ p['width_cm'] }}x{{ p['height_cm'] }}sm / {{ p['weight_kg'] }}kq</td><td>{{ p['cost_price'] }}+{{ p['min_profit'] }}₼</td><td style="color:#f87171"><b>{{ p['min_allowed_price'] }}₼</b></td><td style="color:#4ade80"><b>{{ p['current_price'] }}₼</b></td><td>{{ p['competitor_price'] }}₼</td><td>{{ p['last_status'] }}</td><td><a href="/delete-product/{{ p['id'] }}"><button class="btn-red">X</button></a></td></tr>{% endfor %}
+</table></div>
+{% endif %}
+</div></body></html>

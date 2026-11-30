@@ -37,6 +37,8 @@ th{color:#94a3b8;background:#0f172a}
 <input type="text" name="site_name" value="{{ site_name }}" placeholder="Botun adı" style="width:92%">
 <input type="email" name="admin_email" value="{{ admin_email }}" placeholder="Sizin Gmail" style="width:92%">
 <input type="password" name="smtp_pass" value="{{ smtp_pass }}" placeholder="Gmail App Password" style="width:92%">
+<br>Alt limitdə taksit: <select name="installment_months">{% for m in ['0','3','6','9','12','18','24'] %}<option value="{{ m }}" {% if installment_months==m %}selected{% endif %}>{% if m=='0' %}nəzərə alma{% else %}{{ m }} ay{% endif %}</option>{% endfor %}</select><br>
+<small>Ödəniş komissiyası yoxlanışı: {{ tariff_status }}</small><br>
 <button type="submit" class="btn-blue">Yadda Saxla</button></form>
 <hr style="border-color:#334155">
 <form method="POST" action="/upload-tariffs" enctype="multipart/form-data"><b>Komissiya Excel/CSV:</b> <input type="file" name="file" accept=".xlsx,.csv" required><button type="submit">Yüklə</button></form>

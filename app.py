@@ -102,18 +102,102 @@ def get_logistics_cost(price, l_cm, w_cm, h_cm, weight_kg, logistics):
             cost = row[cls + 1]
     return cost
 
-def calc_min_price(cost, margin_val, margin_type, comm_pct, l, w, h, kg, logistics=None):
+def calc_min_price(cost, margin_val, margin_type, comm_pct, l, w, h, kg, logistics=None, pay_pct=None):
     if cost <= 0:
         return 0.0
     logistics = logistics or load_logistics()
+    pay_pct = payment_pct() if pay_pct is None else pay_pct
     profit = (cost * (margin_val / 100.0)) if margin_type == 'pct' else margin_val
     p = cost + profit + 0.15
     for _ in range(15):
-        needed = cost + profit + max(p * (comm_pct / 100.0), 0.12) + (p * 0.015) + get_logistics_cost(p, l, w, h, kg, logistics)
+        needed = cost + profit + max(p * (comm_pct / 100.0), 0.12) + (p * (pay_pct / 100.0)) + get_logistics_cost(p, l, w, h, kg, logistics)
         if abs(needed - p) < 0.005:
             return round(needed, 2)
         p = needed
     return round(p, 2)
+
+PAYMENT_PAGE = "https://edu.business.umico.az/api/v2/pages/750452742?body-format=atlas_doc_format"
+DEFAULT_PAYMENT = {"acquiring": 1.5, "credit": 1.5, "installments": {"3": 1.5, "6": 4.0, "9": 5.0, "12": 6.0, "18": 8.2, "24": 10.2}}
+
+def load_payment():
+    raw = get_setting("payment")
+    return json.loads(raw) if raw else DEFAULT_PAYMENT
+
+def payment_pct():
+    """Alt limitdə istifadə olunan ödəniş faizi (seçilmiş taksit müddəti nəzərə alınır)."""
+    pay = load_payment()
+    months = get_setting("installment_months", "0")
+    return max(pay["acquiring"], pay["credit"], pay["installments"].get(months, 0))
+
+def node_text(node):
+    return node.get("text", "") + "".join(node_text(c) for c in node.get("content", []))
+
+def parse_payment_page(doc):
+    """Səhifə dəyişib tanınmaz olubsa xəta verir ki, köhnə faizlər qalsın."""
+    pct = lambda t: float(re.search(r"(\d+(?:[.,]\d+)?)\s*%", t).group(1).replace(",", "."))
+    acquiring, installments, credit, section = [], {}, None, ""
+    for node in doc["content"]:
+        if node["type"] == "heading":
+            section = node_text(node).lower()
+        elif node["type"] == "table":
+            for row in node["content"][1:]:
+                cells = [node_text(c).strip() for c in row["content"]]
+                if "ekvayrinq" in section:
+                    acquiring.append(pct(cells[1]))
+                elif "taksit" in section:
+                    installments[str(int(cells[0]))] = pct(cells[1])
+        elif node["type"] == "paragraph" and "kredit" in section and "%" in node_text(node):
+            credit = pct(node_text(node))
+    values = acquiring + list(installments.values()) + [credit]
+    if not acquiring or not installments or credit is None or any(not 0 <= v < 30 for v in values):
+        raise ValueError("Ödəniş komissiyası səhifəsinin formatı dəyişib")
+    return {"acquiring": max(acquiring), "credit": credit, "installments": installments}
+
+def set_setting(conn, key, value):
+    conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value", (key, value))
+
+def recalc_min_prices(rates=None, logistics=None):
+    conn = get_db()
+    if rates is None:
+        rates = {c['sub_category']: c['commission_pct'] for c in conn.execute("SELECT * FROM categories").fetchall()}
+    logistics = logistics or load_logistics()
+    pay = payment_pct()
+    for p in conn.execute("SELECT * FROM products_v2 WHERE cost_price > 0").fetchall():
+        min_p = calc_min_price(p['cost_price'], p['margin_val'], p['margin_type'], rates.get(p['sub_category'], 15.0), p['length_cm'], p['width_cm'], p['height_cm'], p['weight_kg'], logistics, pay)
+        conn.execute("UPDATE products_v2 SET min_allowed_price=? WHERE id=?", (min_p, p['id']))
+    conn.commit()
+    conn.close()
+
+def sync_tariffs():
+    """Gündə bir dəfə səhifəni yoxlayır; yalnız versiya dəyişəndə faizləri yeniləyir."""
+    now = datetime.now()
+    last = get_setting("tariff_checked")
+    if last and now - datetime.fromisoformat(last) < timedelta(hours=24):
+        return
+    conn = get_db()
+    set_setting(conn, "tariff_checked", now.isoformat(timespec="seconds"))
+    conn.commit()
+    conn.close()
+    try:
+        page = requests.get(PAYMENT_PAGE, timeout=15, headers={"Accept": "application/json"}).json()
+        version = str(page["version"]["number"])
+        if version == get_setting("payment_version"):
+            status = "dəyişiklik yoxdur"
+        else:
+            pay = parse_payment_page(json.loads(page["body"]["atlas_doc_format"]["value"]))
+            conn = get_db()
+            set_setting(conn, "payment", json.dumps(pay))
+            set_setting(conn, "payment_version", version)
+            conn.commit()
+            conn.close()
+            recalc_min_prices()
+            status = "faizlər yeniləndi"
+    except Exception as e:
+        status = f"oxunmadı, köhnə faizlər qalır ({e})"
+    conn = get_db()
+    set_setting(conn, "tariff_status", f"{now:%d.%m.%Y %H:%M} — {status}")
+    conn.commit()
+    conn.close()
 
 def login_and_sync_birmarket(bm_login, bm_password):
     res = {"ok": False, "token": "", "uuid": "", "store_name": bm_login, "items": [], "msg": ""}
@@ -399,16 +483,17 @@ def index():
     clients = conn.execute("SELECT * FROM users WHERE role='client'").fetchall() if user['role'] == 'admin' else []
     cat_count = conn.execute("SELECT COUNT(*) as cnt FROM categories").fetchone()['cnt']
     conn.close()
-    return render_template("index.html", user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, site_name=sn, admin_email=get_setting("admin_email"), smtp_pass=get_setting("smtp_pass"), is_admin_domain=is_admin_dom)
+    return render_template("index.html", user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, site_name=sn, admin_email=get_setting("admin_email"), smtp_pass=get_setting("smtp_pass"), installment_months=get_setting("installment_months", "0"), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
 
 @app.route('/save-settings', methods=['POST'])
 @admin_required
 def save_settings():
     conn = get_db()
-    for k in ['site_name', 'admin_email', 'smtp_pass']:
+    for k in ['site_name', 'admin_email', 'smtp_pass', 'installment_months']:
         conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value", (k, request.form.get(k, '').strip()))
     conn.commit()
     conn.close()
+    recalc_min_prices()
     flash("Ayarlar yadda saxlanıldı!")
     return redirect(url_for('index'))
 
@@ -600,13 +685,10 @@ def upload_tariffs():
                     [x for pair in chunk for x in pair])
             if new_logistics:
                 conn.execute("INSERT INTO settings (key, value) VALUES ('logistics', ?) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value", (json.dumps(new_logistics),))
-            logistics = new_logistics or load_logistics()
-            for p in conn.execute("SELECT * FROM products_v2 WHERE cost_price > 0").fetchall():
-                min_p = calc_min_price(p['cost_price'], p['margin_val'], p['margin_type'], rates.get(p['sub_category'], 15.0), p['length_cm'], p['width_cm'], p['height_cm'], p['weight_kg'], logistics)
-                conn.execute("UPDATE products_v2 SET min_allowed_price=? WHERE id=?", (min_p, p['id']))
             conn.commit()
         finally:
             conn.close()
+        recalc_min_prices()
         flash(f"{len(rates)} kateqoriya yükləndi, alt limitlər yenidən hesablandı!")
     except Exception as e:
         flash(f"Fayl xətası: {e}")
@@ -620,6 +702,7 @@ def run_bot():
     if not is_cron and not me:
         return redirect(url_for('index'))
     check_subs()
+    sync_tariffs()
     conn = get_db()
     upd = 0
     for u in conn.execute("SELECT * FROM users WHERE is_active=1").fetchall():

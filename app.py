@@ -553,6 +553,10 @@ def login():
         session['user_id'] = u['id']
     return redirect(url_for('index'))
 
+@app.context_processor
+def domain_flags():
+    return {"is_users_domain": "birbotusers" in request.host.lower()}
+
 def whatsapp_link(client, site_name):
     phone = re.sub(r"\D", "", client.get('whatsapp') or "")
     if phone.startswith("0"):
@@ -590,7 +594,7 @@ def index():
     days_left = None
     if user['role'] == 'client' and user['expires_at']:
         days_left = (datetime.strptime(user['expires_at'], "%Y-%m-%d").date() - datetime.now().date()).days
-    return render_template("index.html", days_left=days_left, is_users_domain="birbotusers" in request.host.lower(), loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, site_name=sn, admin_email=get_setting("admin_email"), smtp_pass=get_setting("smtp_pass"), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
+    return render_template("index.html", days_left=days_left, loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, site_name=sn, admin_email=get_setting("admin_email"), smtp_pass=get_setting("smtp_pass"), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
 
 @app.route('/save-settings', methods=['POST'])
 @admin_required

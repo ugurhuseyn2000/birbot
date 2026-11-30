@@ -1,4 +1,4 @@
-import os, re, json, base64, random, string, smtplib, requests, openpyxl, csv, io
+import os, re, json, base64, random, string, smtplib, requests, openpyxl, csv, io, threading, time
 from email.mime.text import MIMEText
 from datetime import datetime, timedelta
 from functools import wraps
@@ -21,6 +21,8 @@ class DBWrap:
         return self
     def commit(self):
         self.conn.commit()
+    def rollback(self):
+        self.conn.rollback()
     def close(self):
         self.conn.close()
 
@@ -40,6 +42,7 @@ def init_db():
     conn.execute('CREATE TABLE IF NOT EXISTS stores_v2 (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL, bm_login TEXT NOT NULL, bm_password TEXT NOT NULL, merchant_uuid TEXT NOT NULL, bearer_token TEXT NOT NULL)')
     conn.execute('CREATE TABLE IF NOT EXISTS categories (id SERIAL PRIMARY KEY, sub_category TEXT UNIQUE NOT NULL, commission_pct REAL NOT NULL)')
     conn.execute('CREATE TABLE IF NOT EXISTS products_v2 (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, store_id INTEGER NOT NULL, offer_id TEXT NOT NULL, product_url TEXT NOT NULL, name TEXT NOT NULL, sub_category TEXT, cost_price REAL DEFAULT 0.0, margin_val REAL DEFAULT 0.0, margin_type TEXT DEFAULT \'azn\', length_cm REAL DEFAULT 10.0, width_cm REAL DEFAULT 10.0, height_cm REAL DEFAULT 10.0, weight_kg REAL DEFAULT 0.5, current_price REAL DEFAULT 0.0, min_allowed_price REAL DEFAULT 0.0, competitor_price REAL DEFAULT 0.0, last_status TEXT DEFAULT \'Maya daxil edin\', active INTEGER DEFAULT 1)')
+    conn.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS max_months INTEGER DEFAULT 0")
     conn.commit()
     conn.close()
 
@@ -102,11 +105,11 @@ def get_logistics_cost(price, l_cm, w_cm, h_cm, weight_kg, logistics):
             cost = row[cls + 1]
     return cost
 
-def calc_min_price(cost, margin_val, margin_type, comm_pct, l, w, h, kg, logistics=None, pay_pct=None):
+def calc_min_price(cost, margin_val, margin_type, comm_pct, l, w, h, kg, logistics=None, months=0, pay=None):
     if cost <= 0:
         return 0.0
     logistics = logistics or load_logistics()
-    pay_pct = payment_pct() if pay_pct is None else pay_pct
+    pay_pct = payment_pct(months, pay)
     profit = (cost * (margin_val / 100.0)) if margin_type == 'pct' else margin_val
     p = cost + profit + 0.15
     for _ in range(15):
@@ -123,11 +126,13 @@ def load_payment():
     raw = get_setting("payment")
     return json.loads(raw) if raw else DEFAULT_PAYMENT
 
-def payment_pct():
-    """Alt limitdə istifadə olunan ödəniş faizi (seçilmiş taksit müddəti nəzərə alınır)."""
-    pay = load_payment()
-    months = get_setting("installment_months", "0")
-    return max(pay["acquiring"], pay["credit"], pay["installments"].get(months, 0))
+def payment_pct(months=0, pay=None):
+    """Alıcının ödəniş üsulu əvvəlcədən bilinmədiyi üçün mümkün ən böyük faiz götürülür."""
+    pay = pay or load_payment()
+    options = [pay["acquiring"], pay["credit"]]
+    if months:
+        options += [v for m, v in pay["installments"].items() if int(m) <= months]
+    return max(options)
 
 def node_text(node):
     return node.get("text", "") + "".join(node_text(c) for c in node.get("content", []))
@@ -161,43 +166,67 @@ def recalc_min_prices(rates=None, logistics=None):
     if rates is None:
         rates = {c['sub_category']: c['commission_pct'] for c in conn.execute("SELECT * FROM categories").fetchall()}
     logistics = logistics or load_logistics()
-    pay = payment_pct()
+    pay = load_payment()
     for p in conn.execute("SELECT * FROM products_v2 WHERE cost_price > 0").fetchall():
-        min_p = calc_min_price(p['cost_price'], p['margin_val'], p['margin_type'], rates.get(p['sub_category'], 15.0), p['length_cm'], p['width_cm'], p['height_cm'], p['weight_kg'], logistics, pay)
+        min_p = calc_min_price(p['cost_price'], p['margin_val'], p['margin_type'], rates.get(p['sub_category'], 15.0), p['length_cm'], p['width_cm'], p['height_cm'], p['weight_kg'], logistics, p['max_months'], pay)
         conn.execute("UPDATE products_v2 SET min_allowed_price=? WHERE id=?", (min_p, p['id']))
     conn.commit()
     conn.close()
 
+LOGISTICS_PAGE = "https://edu.business.umico.az/api/v2/pages/751763457?body-format=atlas_doc_format"
+
+def parse_logistics_page(doc, limits):
+    """Tarif cədvəlini oxuyur. Sinif hədləri mətn şəklində olduğu üçün mövcud qalır."""
+    for node in doc["content"]:
+        if node["type"] != "table":
+            continue
+        rows = [[node_text(c).strip() for c in r["content"]] for r in node["content"]]
+        if [c.upper() for c in rows[0][1:]] != CLASSES:
+            continue
+        rates = []
+        for cells in rows[1:]:
+            low = re.search(r"\d+", cells[0].replace(" ", ""))
+            values = [float(c.replace("₼", "").replace(",", ".").strip()) for c in cells[1:]]
+            if not low or len(values) != 4 or any(not 0 <= v < 200 for v in values):
+                raise ValueError("Logistika cədvəlinin formatı dəyişib")
+            rates.append([float(low.group())] + values)
+        if rates:
+            return {"limits": limits, "rates": rates}
+    raise ValueError("Logistika cədvəli tapılmadı")
+
+def save_settings_values(values):
+    conn = get_db()
+    for k, v in values.items():
+        set_setting(conn, k, v)
+    conn.commit()
+    conn.close()
+
 def sync_tariffs():
-    """Gündə bir dəfə səhifəni yoxlayır; yalnız versiya dəyişəndə faizləri yeniləyir."""
+    """Gündə bir dəfə səhifələri yoxlayır; yalnız versiya dəyişəndə yeniləyir."""
     now = datetime.now()
-    last = get_setting("tariff_checked")
+    last = get_setting("tariffs_checked_at")
     if last and now - datetime.fromisoformat(last) < timedelta(hours=24):
         return
-    conn = get_db()
-    set_setting(conn, "tariff_checked", now.isoformat(timespec="seconds"))
-    conn.commit()
-    conn.close()
-    try:
-        page = requests.get(PAYMENT_PAGE, timeout=15, headers={"Accept": "application/json"}).json()
-        version = str(page["version"]["number"])
-        if version == get_setting("payment_version"):
-            status = "dəyişiklik yoxdur"
-        else:
-            pay = parse_payment_page(json.loads(page["body"]["atlas_doc_format"]["value"]))
-            conn = get_db()
-            set_setting(conn, "payment", json.dumps(pay))
-            set_setting(conn, "payment_version", version)
-            conn.commit()
-            conn.close()
+    save_settings_values({"tariffs_checked_at": now.isoformat(timespec="seconds")})
+    sources = [
+        ("Ödəniş komissiyası", PAYMENT_PAGE, "payment", parse_payment_page),
+        ("Logistika", LOGISTICS_PAGE, "logistics", lambda doc: parse_logistics_page(doc, load_logistics()["limits"]))
+    ]
+    report = []
+    for title, url, key, parser in sources:
+        try:
+            page = requests.get(url, timeout=15, headers={"Accept": "application/json"}).json()
+            version = str(page["version"]["number"])
+            if version == get_setting(key + "_version"):
+                report.append(f"{title}: dəyişiklik yoxdur")
+                continue
+            data = parser(json.loads(page["body"]["atlas_doc_format"]["value"]))
+            save_settings_values({key: json.dumps(data), key + "_version": version})
             recalc_min_prices()
-            status = "faizlər yeniləndi"
-    except Exception as e:
-        status = f"oxunmadı, köhnə faizlər qalır ({e})"
-    conn = get_db()
-    set_setting(conn, "tariff_status", f"{now:%d.%m.%Y %H:%M} — {status}")
-    conn.commit()
-    conn.close()
+            report.append(f"{title}: yeniləndi")
+        except Exception as e:
+            report.append(f"{title}: oxunmadı, köhnə qalır ({e})")
+    save_settings_values({"tariff_status": f"{now:%d.%m.%Y %H:%M} — " + "; ".join(report)})
 
 def login_and_sync_birmarket(bm_login, bm_password):
     res = {"ok": False, "token": "", "uuid": "", "store_name": bm_login, "items": [], "msg": ""}
@@ -236,7 +265,10 @@ def login_and_sync_birmarket(bm_login, bm_password):
             info = umico_get(s, res["token"], "/partners/info", {})
             node = info.get("data") or info
             node = node.get("attributes") or node
-            res["store_name"] = node.get("marketing_name") or node.get("name") or res["store_name"]
+            sname = node.get("marketing_name") or node.get("name") or res["store_name"]
+            if isinstance(sname, dict):
+                sname = sname.get("az") or sname.get("name") or res["store_name"]
+            res["store_name"] = str(sname)
         except Exception:
             pass
         page, total_pages = 1, 1
@@ -308,6 +340,7 @@ def parse_products(od, uuid):
             "name": a.get("name_az") or a.get("name_ru") or "Məhsul",
             "sub_category": cats[0].get("name_az") or cats[0].get("name") or "",
             "price": float(offer.get("retail_price") or 0),
+            "months": int(offer.get("max_installment_months") or 0) if offer.get("installment_enabled") else 0,
             # ölçülər millimetrlə gəlir, bazada santimetrlə saxlanılır
             "l": float(a.get("l_length") or 150) / 10,
             "w": float(a.get("l_width") or 150) / 10,
@@ -436,12 +469,12 @@ def check_subs():
                 try:
                     msg = MIMEText(f"'{u['username']}' müştərisinin {sn} abunəliyinə {days} gün qalıb ({u['expires_at']}).")
                     msg['Subject'], msg['From'], msg['To'] = f"Abunəlik: {u['username']}", ae, ae
-                    with smtplib.SMTP_SSL('smtp.gmail.com', 465) as s:
+                    with smtplib.SMTP_SSL('smtp.gmail.com', 465, timeout=10) as s:
                         s.login(ae, sp)
                         s.send_message(msg)
-                except Exception:
-                    pass
-            conn.execute("UPDATE users SET notified_2d=1 WHERE id=?", (u['id'],))
+                    conn.execute("UPDATE users SET notified_2d=1 WHERE id=?", (u['id'],))
+                except Exception as e:
+                    print("Bildiriş göndərilmədi:", e)
     conn.commit()
     conn.close()
 @app.route('/login', methods=['POST'])
@@ -483,13 +516,15 @@ def index():
     clients = conn.execute("SELECT * FROM users WHERE role='client'").fetchall() if user['role'] == 'admin' else []
     cat_count = conn.execute("SELECT COUNT(*) as cnt FROM categories").fetchone()['cnt']
     conn.close()
-    return render_template("index.html", user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, site_name=sn, admin_email=get_setting("admin_email"), smtp_pass=get_setting("smtp_pass"), installment_months=get_setting("installment_months", "0"), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
+    soon = (datetime.now() + timedelta(days=2)).strftime("%Y-%m-%d")
+    expiring = [c for c in clients if c['expires_at'] and c['expires_at'] <= soon]
+    return render_template("index.html", expiring=expiring, user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, site_name=sn, admin_email=get_setting("admin_email"), smtp_pass=get_setting("smtp_pass"), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
 
 @app.route('/save-settings', methods=['POST'])
 @admin_required
 def save_settings():
     conn = get_db()
-    for k in ['site_name', 'admin_email', 'smtp_pass', 'installment_months']:
+    for k in ['site_name', 'admin_email', 'smtp_pass']:
         conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value", (k, request.form.get(k, '').strip()))
     conn.commit()
     conn.close()
@@ -546,10 +581,11 @@ def save_synced_items(conn, uid, sid, items):
         purl = f"https://birmarket.az/product/{it['product_id']}" if it["product_id"] else "https://birmarket.az"
         kg = round(it["kg"] / 1000.0, 3) if it["kg"] > 50 else it["kg"]
         if ex:
-            conn.execute("UPDATE products_v2 SET name=?, current_price=?, product_url=? WHERE id=?", (it["name"], it["price"], purl, ex["id"]))
+            conn.execute("UPDATE products_v2 SET name=?, current_price=?, product_url=?, sub_category=?, length_cm=?, width_cm=?, height_cm=?, weight_kg=?, max_months=? WHERE id=?",
+                (it["name"], it["price"], purl, it["sub_category"], it["l"], it["w"], it["h"], kg, it["months"], ex["id"]))
         else:
-            conn.execute("INSERT INTO products_v2 (user_id, store_id, offer_id, product_url, name, sub_category, length_cm, width_cm, height_cm, weight_kg, current_price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (uid, sid, it["offer_id"], purl, it["name"], it["sub_category"], it["l"], it["w"], it["h"], kg, it["price"]))
+            conn.execute("INSERT INTO products_v2 (user_id, store_id, offer_id, product_url, name, sub_category, length_cm, width_cm, height_cm, weight_kg, current_price, max_months) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (uid, sid, it["offer_id"], purl, it["name"], it["sub_category"], it["l"], it["w"], it["h"], kg, it["price"], it["months"]))
 
 @app.route('/add-store', methods=['POST'])
 @login_required
@@ -612,7 +648,7 @@ def update_product(pid):
         mtype = request.form.get('margin_type', 'azn')
         crow = conn.execute("SELECT commission_pct FROM categories WHERE sub_category=?", (p['sub_category'],)).fetchone()
         cpct = crow['commission_pct'] if crow else 15.0
-        min_p = calc_min_price(cost, mval, mtype, cpct, p['length_cm'], p['width_cm'], p['height_cm'], p['weight_kg'])
+        min_p = calc_min_price(cost, mval, mtype, cpct, p['length_cm'], p['width_cm'], p['height_cm'], p['weight_kg'], months=p['max_months'])
         conn.execute("UPDATE products_v2 SET cost_price=?, margin_val=?, margin_type=?, min_allowed_price=?, last_status=? WHERE id=?",
             (cost, mval, mtype, min_p, "Aktiv (İzlənilir)" if cost > 0 else "Maya daxil edin", pid))
         conn.commit()
@@ -697,6 +733,101 @@ def upload_tariffs():
         flash(f"Fayl xətası: {e}")
     return redirect(url_for('index'))
 
+cycle_lock = threading.Lock()
+last_run = {}  # tapşırığın son işləmə vaxtı
+
+def due(key, seconds):
+    if time.time() - last_run.get(key, 0) < seconds:
+        return False
+    last_run[key] = time.time()
+    return True
+
+def resync_stores():
+    """Saatda bir: tokenlər, yeni məhsullar, ölçülər və taksit müddətləri yenilənir."""
+    conn = get_db()
+    stores = conn.execute("SELECT s.* FROM stores_v2 s JOIN users u ON u.id = s.user_id WHERE u.is_active=1").fetchall()
+    for st in stores:
+        res = login_and_sync_birmarket(st['bm_login'], st['bm_password'])
+        if res["ok"]:
+            conn.execute("UPDATE stores_v2 SET bearer_token=?, name=? WHERE id=?", (res["token"], res["store_name"], st['id']))
+            save_synced_items(conn, st['user_id'], st['id'], res["items"])
+        else:
+            conn.execute("UPDATE products_v2 SET last_status=? WHERE store_id=? AND cost_price > 0", (f"Mağazaya giriş xətası: {res['msg']}"[:200], st['id']))
+        conn.commit()
+    conn.close()
+    recalc_min_prices()
+
+def process_product(conn, p, st, own):
+    info = parse_competitors(p['product_url'], own, st['merchant_uuid'])
+    if not info["competitors"]:
+        conn.execute("UPDATE products_v2 SET last_status=? WHERE id=?", ("Rəqib tapılmadı", p['id']))
+        return 0
+    lcomp = info["competitors"][0]
+    cp = info["own_price"] or p['current_price']
+    tp = max(round(lcomp - 0.01, 2), p['min_allowed_price'])
+    if abs(tp - cp) < 0.01:
+        status = "1-ci yerdədir" if cp < lcomp else "Alt limitdədir"
+        conn.execute("UPDATE products_v2 SET current_price=?, competitor_price=?, last_status=? WHERE id=?", (cp, lcomp, status, p['id']))
+        return 0
+    ok, msg = update_price_api(st['bearer_token'], st['merchant_uuid'], p['offer_id'], tp)
+    # token köhnəlibsə yenidən giriş (səhv şifrə ilə hesab bloklanmasın deyə 10 dəqiqədə bir)
+    if not ok and "401" in msg and due(f"login-{st['id']}", 600):
+        res = login_and_sync_birmarket(st['bm_login'], st['bm_password'])
+        if res["ok"]:
+            st['bearer_token'] = res["token"]
+            conn.execute("UPDATE stores_v2 SET bearer_token=? WHERE id=?", (res["token"], st['id']))
+            ok, msg = update_price_api(res["token"], st['merchant_uuid'], p['offer_id'], tp)
+    if ok:
+        conn.execute("UPDATE products_v2 SET current_price=?, competitor_price=?, last_status=? WHERE id=?", (tp, lcomp, f"Yeniləndi: {tp}₼", p['id']))
+        return 1
+    conn.execute("UPDATE products_v2 SET competitor_price=?, last_status=? WHERE id=?", (lcomp, f"Xəta: {msg}"[:200], p['id']))
+    return 0
+
+def run_cycle(only_user=None):
+    if not cycle_lock.acquire(blocking=False):
+        return 0
+    upd = 0
+    try:
+        if due("subs", 3600):
+            check_subs()
+        sync_tariffs()
+        if due("resync", 3600):
+            resync_stores()
+        conn = get_db()
+        try:
+            today = datetime.now().strftime("%Y-%m-%d")
+            users = conn.execute("SELECT * FROM users WHERE is_active=1 AND (role='admin' OR expires_at IS NULL OR expires_at >= ?)", (today,)).fetchall()
+            for u in users:
+                if only_user and u['id'] != only_user:
+                    continue
+                stores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (u['id'],)).fetchall()
+                # eyni hesabdakı mağazalar bir-birinə rəqib sayılmır
+                own = [s['merchant_uuid'] for s in stores]
+                smap = {s['id']: s for s in stores}
+                for p in conn.execute("SELECT * FROM products_v2 WHERE user_id=? AND active=1 AND cost_price > 0 AND min_allowed_price > 0", (u['id'],)).fetchall():
+                    if p['store_id'] not in smap:
+                        continue
+                    try:
+                        upd += process_product(conn, p, smap[p['store_id']], own)
+                        conn.commit()
+                    except Exception as e:
+                        conn.rollback()
+                        print("Məhsul xətası:", p['id'], e)
+        finally:
+            conn.close()
+    finally:
+        cycle_lock.release()
+    return upd
+
+def auto_loop():
+    interval = max(int(os.environ.get("RUN_INTERVAL", 20)), 15)
+    while True:
+        try:
+            run_cycle()
+        except Exception as e:
+            print("Dövr xətası:", e)
+        time.sleep(interval)
+
 @app.route('/run-bot')
 def run_bot():
     key = os.environ.get("CRON_KEY")
@@ -704,48 +835,13 @@ def run_bot():
     me = current_user()
     if not is_cron and not me:
         return redirect(url_for('index'))
-    check_subs()
-    sync_tariffs()
-    conn = get_db()
-    upd = 0
-    for u in conn.execute("SELECT * FROM users WHERE is_active=1").fetchall():
-        if not is_cron and me['role'] != 'admin' and u['id'] != me['id']:
-            continue
-        uid = u['id']
-        ustores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (uid,)).fetchall()
-        own = [s['merchant_uuid'] for s in ustores]
-        smap = {s['id']: s for s in ustores}
-        for p in conn.execute("SELECT * FROM products_v2 WHERE user_id=? AND active=1 AND cost_price > 0", (uid,)).fetchall():
-            st = smap.get(p['store_id'])
-            if not st:
-                continue
-            info = parse_competitors(p['product_url'], own, st['merchant_uuid'])
-            if not info["competitors"]:
-                conn.execute("UPDATE products_v2 SET last_status=? WHERE id=?", ("Rəqib tapılmadı", p['id']))
-                continue
-            lcomp = info["competitors"]
-            cp = info["own_price"] if info["own_price"] > 0 else p['current_price']
-            tp = max(round(lcomp[0] - 0.01, 2), p['min_allowed_price'])
-            if abs(tp - cp) >= 0.01:
-                ok, msg = update_price_api(st['bearer_token'], st['merchant_uuid'], p['offer_id'], tp)
-                if not ok and "401" in msg:
-                    sync_r = login_and_sync_birmarket(st['bm_login'], st['bm_password'])
-                    if sync_r["ok"]:
-                        conn.execute("UPDATE stores_v2 SET bearer_token=? WHERE id=?", (sync_r["token"], st['id']))
-                        ok, msg = update_price_api(sync_r["token"], st['merchant_uuid'], p['offer_id'], tp)
-                if ok:
-                    upd += 1
-                    conn.execute("UPDATE products_v2 SET current_price=?, competitor_price=?, last_status=? WHERE id=?", (tp, lcomp[0], f"Yeniləndi: {tp}₼", p['id']))
-                else:
-                    conn.execute("UPDATE products_v2 SET competitor_price=?, last_status=? WHERE id=?", (lcomp[0], f"Xəta: {msg}", p['id']))
-            else:
-                conn.execute("UPDATE products_v2 SET current_price=?, competitor_price=?, last_status=? WHERE id=?", (cp, lcomp[0], "1-ci yerdədir", p['id']))
-    conn.commit()
-    conn.close()
+    upd = run_cycle(None if is_cron or me['role'] == 'admin' else me['id'])
     if request.args.get('cron') == '1':
         return {"status": "ok", "updated": upd}
     flash(f"Yoxlama bitdi! {upd} məhsul yeniləndi.")
     return redirect(url_for('index'))
 
 if __name__ == '__main__':
+    if os.environ.get("AUTO_RUN", "1") != "0":
+        threading.Thread(target=auto_loop, daemon=True).start()
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))

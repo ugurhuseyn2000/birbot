@@ -1,5 +1,4 @@
 <!DOCTYPE html><html lang="az"><head><meta charset="UTF-8"><title>{{ site_name }}</title>
-{% if user %}<meta http-equiv="refresh" content="20">{% endif %}
 <style>
 body{font-family:Arial,sans-serif;background:#0b1120;color:#e2e8f0;margin:0;padding:20px}
 .container{max-width:1300px;margin:auto}
@@ -26,19 +25,19 @@ th{color:#94a3b8;background:#0f172a}
 {% else %}
 <div class="top">
 <div><h2 style="margin:0;color:#38bdf8">🛡️ {{ site_name }}</h2>
-<small>Hesab: <b>{{ user['username'] }}</b> {% if user['role']=='client' %}| Bitmə tarixi: <b>{{ user['expires_at'] }}</b>{% endif %} • <span style="color:#4ade80">● Canlı</span></small></div>
-<div><a href="/run-bot"><button class="btn-blue">🚀 Qiymətləri Tənzimlə</button></a> <a href="/logout"><button class="btn-red" style="padding:8px 14px">Çıxış</button></a></div>
+<small>Hesab: <b>{{ user['username'] }}</b> {% if user['role']=='client' %}| Bitmə tarixi: <b>{{ user['expires_at'] }}</b>{% endif %} • <span style="color:#4ade80">● Avtomatik rejim</span></small></div>
+<div><a href="/logout"><button class="btn-red" style="padding:8px 14px">Çıxış</button></a></div>
 </div>
 {% with m=get_flashed_messages() %}{% if m %}{% for msg in m %}<div class="alert">{{ msg }}</div>{% endfor %}{% endif %}{% endwith %}
 {% if user['role'] == 'admin' %}
+{% for c in expiring %}<div class="alert" style="background:#b45309">⏰ {{ c['username'] }}: abunəlik {{ c['expires_at'] }} tarixində bitir{% if not c['is_active'] %} (deaktivdir){% endif %}</div>{% endfor %}
 <div class="grid">
 <div class="card"><h3>⚙️ Platforma Ayarları və Bildirişlər</h3>
 <form method="POST" action="/save-settings">
 <input type="text" name="site_name" value="{{ site_name }}" placeholder="Botun adı" style="width:92%">
 <input type="email" name="admin_email" value="{{ admin_email }}" placeholder="Sizin Gmail" style="width:92%">
 <input type="password" name="smtp_pass" value="{{ smtp_pass }}" placeholder="Gmail App Password" style="width:92%">
-<br>Alt limitdə taksit: <select name="installment_months">{% for m in ['0','3','6','9','12','18','24'] %}<option value="{{ m }}" {% if installment_months==m %}selected{% endif %}>{% if m=='0' %}nəzərə alma{% else %}{{ m }} ay{% endif %}</option>{% endfor %}</select><br>
-<small>Ödəniş komissiyası yoxlanışı: {{ tariff_status }}</small><br>
+<br><small>Tarif yoxlanışı: {{ tariff_status }}</small><br>
 <button type="submit" class="btn-blue">Yadda Saxla</button></form>
 <hr style="border-color:#334155">
 <form method="POST" action="/upload-tariffs" enctype="multipart/form-data"><b>Komissiya Excel/CSV:</b> <input type="file" name="file" accept=".xlsx,.csv" required><button type="submit">Yüklə</button></form>
@@ -87,4 +86,11 @@ th{color:#94a3b8;background:#0f172a}
 </form></tr>{% endfor %}
 </table></div>
 {% endif %}
-</div></body></html>
+</div>
+{% if user %}<script>
+// yazı yazılarkən səhifə yenilənmir
+let dirty = false;
+document.addEventListener('input', () => dirty = true);
+setInterval(() => { if (!dirty && !document.activeElement.matches('input,select')) location.reload(); }, 20000);
+</script>{% endif %}
+</body></html>

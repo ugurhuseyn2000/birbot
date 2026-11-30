@@ -79,7 +79,7 @@ def login_and_sync_birmarket(bm_login, bm_password):
     res = {"ok": False, "token": "", "uuid": "", "store_name": bm_login, "items": [], "msg": ""}
     s = requests.Session()
     headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         "Accept": "application/json, text/plain, */*",
         "Content-Type": "application/json",
         "Origin": "https://umico.az",
@@ -88,7 +88,10 @@ def login_and_sync_birmarket(bm_login, bm_password):
     try:
         r = s.post("https://umico.az", json={"username": bm_login, "password": bm_password}, headers=headers, timeout=15)
         if r.status_code not in (200, 201):
-            res["msg"] = f"Giriş alınmadı (HTTP {r.status_code})"
+            res["msg"] = f"Giriş rədd edildi (HTTP {r.status_code})"
+            return res
+        if not r.text.strip():
+            res["msg"] = "Server boş cavab qaytardı"
             return res
         d = r.json()
         tok = d.get("access_token") or ""
@@ -97,7 +100,13 @@ def login_and_sync_birmarket(bm_login, bm_password):
             return res
         res["token"] = f"Bearer {tok}"
         res["uuid"] = str(d.get("partner_ext_id") or "")
-        auth_headers = {"Authorization": res["token"], "User-Agent": "Mozilla/5.0", "Origin": "https://umico.az", "Referer": "https://umico.az/account/products/my"}
+        auth_headers = {
+            "Authorization": res["token"],
+            "User-Agent": headers["User-Agent"],
+            "Accept": "application/json, text/plain, */*",
+            "Origin": "https://umico.az",
+            "Referer": "https://umico.az/account/products/my"
+        }
         if res["uuid"]:
             try:
                 rc = s.get(f"https://umico.az/api/companies/{res['uuid']}", headers=auth_headers, timeout=10)
@@ -112,24 +121,27 @@ def login_and_sync_birmarket(bm_login, bm_password):
             body = ''.join(random.choices(string.ascii_letters + string.digits, k=5)) + b64
             ro = s.post("https://umico.az/api/op", data=body.encode(), headers={**auth_headers, "Content-Type": "text/plain;charset=UTF-8"}, timeout=15)
             if ro.status_code == 200 and ro.text.strip():
-                od = ro.json()
-                rows = od if isinstance(od, list) else od.get("data") or od.get("items") or []
-                if not rows:
+                try:
+                    od = ro.json()
+                    rows = od if isinstance(od, list) else od.get("data") or od.get("items") or []
+                    if not rows:
+                        break
+                    for it in rows:
+                        if isinstance(it, dict) and it.get("id"):
+                            prod = it.get("product") or it
+                            res["items"].append({
+                                "offer_id": str(it.get("id")),
+                                "product_id": str(prod.get("id") or it.get("product_id") or ""),
+                                "name": prod.get("name") or it.get("name") or "Məhsul",
+                                "sub_category": (prod.get("category") or {}).get("name") or "",
+                                "price": float(it.get("retail_price") or 0),
+                                "l": float(prod.get("length") or 15),
+                                "w": float(prod.get("width") or 15),
+                                "h": float(prod.get("height") or 15),
+                                "kg": float(prod.get("weight") or 0.5)
+                            })
+                except Exception:
                     break
-                for it in rows:
-                    if isinstance(it, dict) and it.get("id"):
-                        prod = it.get("product") or it
-                        res["items"].append({
-                            "offer_id": str(it.get("id")),
-                            "product_id": str(prod.get("id") or it.get("product_id") or ""),
-                            "name": prod.get("name") or it.get("name") or "Məhsul",
-                            "sub_category": (prod.get("category") or {}).get("name") or "",
-                            "price": float(it.get("retail_price") or 0),
-                            "l": float(prod.get("length") or 15),
-                            "w": float(prod.get("width") or 15),
-                            "h": float(prod.get("height") or 15),
-                            "kg": float(prod.get("weight") or 0.5)
-                        })
             else:
                 break
         res["ok"] = True

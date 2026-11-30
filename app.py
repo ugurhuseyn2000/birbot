@@ -145,16 +145,7 @@ def login_and_sync_birmarket(bm_login, bm_password):
             pass
         page, total_pages = 1, 1
         while page <= total_pages and page <= 100:
-            od = umico_get(s, res["token"], "/products", {
-                "q[s]": "updated_at desc",
-                "q[status_in]": "active,out_of_stock,ready_to_publish",
-                "q[product_offers_active_eq]": True,
-                "q[product_offers_deleted_eq]": False,
-                "q[product_offers_merchant_uuid_eq]": res["uuid"],
-                "per_page": 20,
-                "page": page,
-                "include_fields": "id,categories,product_offers,name_az,name_ru,retail_price,l_length,l_width,l_height,l_brutto_weight"
-            })
+            od = get_products_page(s, res["token"], res["uuid"], page)
             res["items"].extend(parse_products(od, res["uuid"]))
             total_pages = int((od.get("meta") or {}).get("total_pages") or 1)
             page += 1
@@ -162,6 +153,33 @@ def login_and_sync_birmarket(bm_login, bm_password):
     except Exception as e:
         res["msg"] = str(e)
     return res
+
+def get_products_page(s, token, uuid, page):
+    return umico_get(s, token, "/products", {
+        "q[s]": "updated_at desc",
+        "q[status_in]": "active,out_of_stock,ready_to_publish",
+        "q[product_offers_active_eq]": True,
+        "q[product_offers_deleted_eq]": False,
+        "q[product_offers_merchant_uuid_eq]": uuid,
+        "per_page": 20,
+        "page": page,
+        "include_fields": "id,categories,product_offers,name_az,name_ru,retail_price,l_length,l_width,l_height,l_brutto_weight"
+    })
+
+def find_offer(s, token, uuid, offer_id):
+    page, total_pages = 1, 1
+    while page <= total_pages and page <= 100:
+        od = get_products_page(s, token, uuid, page)
+        for row in od.get("data") or []:
+            for o in (row.get("attributes") or {}).get("product_offers") or []:
+                if str(o.get("id")) == str(offer_id) and o.get("merchant_uuid") == uuid and not o.get("deleted"):
+                    return o
+        total_pages = int((od.get("meta") or {}).get("total_pages") or 1)
+        page += 1
+    return None
+
+def num(v):
+    return f"{float(v):.2f}".rstrip("0").rstrip(".")
 
 def umico_get(s, token, path, query):
     raw = json.dumps({"prefix": "bbu/v1", "path": path, "query": query}, separators=(',', ':'))
@@ -230,8 +248,32 @@ def parse_competitors(url, own_names, target_store=""):
         pass
     return info
 
-def update_price_api(token, offer_id, new_price):
-    return False, "Qiymət dəyişmə hələ qoşulmayıb"
+def update_price_api(token, uuid, offer_id, new_price):
+    token = token.replace("Bearer ", "", 1)
+    try:
+        if float(new_price) <= 0:
+            return False, "Qiymət sıfır ola bilməz"
+        s = requests.Session()
+        # stok və köhnə qiymət dəyişməsin deyə göndərməzdən əvvəl təzə oxunur
+        o = find_offer(s, token, uuid, offer_id)
+        if not o or o.get("qty") is None or not o.get("sku"):
+            return False, "Təklif tapılmadı"
+        body = {"retail_price": num(new_price), "qty": num(o["qty"]), "sku": o["sku"], "deleted": False}
+        if o.get("old_price") is not None:
+            body["old_price"] = num(o["old_price"])
+        raw = json.dumps({"method": "put", "path": f"/product_offers/{o['id']}", "prefix": "bbu/v1", "query": {}, "body": body}, separators=(',', ':'))
+        pad = lambda: ''.join(random.choices(string.ascii_letters + string.digits, k=3))
+        r = s.post("https://business.umico.az/api/op", data=(pad() + base64.b64encode(raw.encode()).decode() + pad()).encode(), timeout=20, headers={
+            "Authorization": token,
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "Content-Type": "text/plain;charset=UTF-8",
+            "Accept-Language": "az",
+            "Origin": "https://business.umico.az",
+            "Referer": "https://business.umico.az/account/products/my"
+        })
+        return r.status_code in (200, 201, 204), f"HTTP {r.status_code}"
+    except Exception as e:
+        return False, str(e)
 
 def check_subs():
     conn = get_db()
@@ -491,12 +533,12 @@ def run_bot():
             cp = info["own_price"] if info["own_price"] > 0 else p['current_price']
             tp = max(round(lcomp[0] - 0.01, 2), p['min_allowed_price'])
             if abs(tp - cp) >= 0.01:
-                ok, msg = update_price_api(st['bearer_token'], p['offer_id'], tp)
+                ok, msg = update_price_api(st['bearer_token'], st['merchant_uuid'], p['offer_id'], tp)
                 if not ok and "401" in msg:
                     sync_r = login_and_sync_birmarket(st['bm_login'], st['bm_password'])
                     if sync_r["ok"]:
                         conn.execute("UPDATE stores_v2 SET bearer_token=? WHERE id=?", (sync_r["token"], st['id']))
-                        ok, msg = update_price_api(sync_r["token"], p['offer_id'], tp)
+                        ok, msg = update_price_api(sync_r["token"], st['merchant_uuid'], p['offer_id'], tp)
                 if ok:
                     upd += 1
                     conn.execute("UPDATE products_v2 SET current_price=?, competitor_price=?, last_status=? WHERE id=?", (tp, lcomp[0], f"Yeniləndi: {tp}₼", p['id']))

@@ -82,11 +82,11 @@ def login_and_sync_birmarket(bm_login, bm_password):
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         "Accept": "application/json, text/plain, */*",
         "Content-Type": "application/json",
-        "Origin": "https://umico.az",
-        "Referer": "https://umico.az/"
+        "Origin": "https://business.umico.az",
+        "Referer": "https://business.umico.az/"
     }
     try:
-        r = s.post("https://umico.az", json={"username": bm_login, "password": bm_password}, headers=headers, timeout=15)
+        r = s.post("https://business.umico.az", json={"username": bm_login, "password": bm_password}, headers=headers, timeout=15)
         if r.status_code not in (200, 201):
             res["msg"] = f"Giriş rədd edildi (HTTP {r.status_code})"
             return res
@@ -104,12 +104,12 @@ def login_and_sync_birmarket(bm_login, bm_password):
             "Authorization": res["token"],
             "User-Agent": headers["User-Agent"],
             "Accept": "application/json, text/plain, */*",
-            "Origin": "https://umico.az",
-            "Referer": "https://umico.az/account/products/my"
+            "Origin": "https://business.umico.az",
+            "Referer": "https://business.umico.az/account/products/my"
         }
         if res["uuid"]:
             try:
-                rc = s.get(f"https://umico.az/api/companies/{res['uuid']}", headers=auth_headers, timeout=10)
+                rc = s.get(f"https://business.umico.az/api/companies/{res['uuid']}", headers=auth_headers, timeout=10)
                 if rc.status_code == 200 and rc.text.strip():
                     cd = rc.json()
                     res["store_name"] = cd.get("marketing_name") or cd.get("name") or res["store_name"]
@@ -119,7 +119,7 @@ def login_and_sync_birmarket(bm_login, bm_password):
             op_payload = {"method": "GET", "url": f"/merchant-offers?page={page_num}&per_page=100"}
             b64 = base64.b64encode(json.dumps(op_payload, separators=(',', ':')).encode()).decode()
             body = ''.join(random.choices(string.ascii_letters + string.digits, k=5)) + b64
-            ro = s.post("https://umico.az/api/op", data=body.encode(), headers={**auth_headers, "Content-Type": "text/plain;charset=UTF-8"}, timeout=15)
+            ro = s.post("https://business.umico.azz/api/op", data=body.encode(), headers={**auth_headers, "Content-Type": "text/plain;charset=UTF-8"}, timeout=15)
             if ro.status_code == 200 and ro.text.strip():
                 try:
                     od = ro.json()
@@ -182,7 +182,7 @@ def update_price_api(token, offer_id, new_price):
     body = ''.join(random.choices(string.ascii_letters + string.digits, k=5)) + b64
     t = token if token.startswith("Bearer ") else f"Bearer {token}"
     try:
-        r = requests.post("https://umico.az", data=body.encode(), headers={"Authorization": t, "Content-Type": "text/plain;charset=UTF-8", "Origin": "https://umico.az"}, timeout=10)
+        r = requests.post("https://business.umico.az", data=body.encode(), headers={"Authorization": t, "Content-Type": "text/plain;charset=UTF-8", "Origin": "https://business.umico.az"}, timeout=10)
         return r.status_code == 200, f"HTTP {r.status_code}"
     except Exception as e:
         return False, str(e)

@@ -1,12 +1,13 @@
 import os, re, json, base64, random, string, smtplib, requests, openpyxl, csv, io
 from email.mime.text import MIMEText
 from datetime import datetime, timedelta
+from functools import wraps
 from flask import Flask, render_template, request, redirect, url_for, flash, session
 import psycopg2
 from psycopg2.extras import RealDictCursor
 
 app = Flask(__name__)
-app.secret_key = "birmarket_patrul_saas_pro_key"
+app.secret_key = os.environ.get("SECRET_KEY") or os.urandom(32)
 DB_URL = os.environ.get("DATABASE_URL")
 
 class DBWrap:
@@ -33,7 +34,9 @@ def init_db():
     conn.execute("INSERT INTO settings (key, value) VALUES ('admin_email', '') ON CONFLICT (key) DO NOTHING")
     conn.execute("INSERT INTO settings (key, value) VALUES ('smtp_pass', '') ON CONFLICT (key) DO NOTHING")
     conn.execute('CREATE TABLE IF NOT EXISTS users (id SERIAL PRIMARY KEY, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, role TEXT DEFAULT \'client\', whatsapp TEXT DEFAULT \'\', is_active INTEGER DEFAULT 1, expires_at TEXT, notified_2d INTEGER DEFAULT 0)')
-    conn.execute("INSERT INTO users (username, password, role, is_active, expires_at) VALUES ('admin', 'admin123', 'admin', 1, '2099-12-31') ON CONFLICT (username) DO NOTHING")
+    admin_pw = os.environ.get("ADMIN_PASSWORD")
+    if admin_pw:
+        conn.execute("INSERT INTO users (username, password, role, is_active, expires_at) VALUES ('admin', ?, 'admin', 1, '2099-12-31') ON CONFLICT (username) DO UPDATE SET password=EXCLUDED.password", (admin_pw,))
     conn.execute('CREATE TABLE IF NOT EXISTS stores_v2 (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL, bm_login TEXT NOT NULL, bm_password TEXT NOT NULL, merchant_uuid TEXT NOT NULL, bearer_token TEXT NOT NULL)')
     conn.execute('CREATE TABLE IF NOT EXISTS categories (id SERIAL PRIMARY KEY, sub_category TEXT UNIQUE NOT NULL, commission_pct REAL NOT NULL)')
     conn.execute('CREATE TABLE IF NOT EXISTS products_v2 (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, store_id INTEGER NOT NULL, offer_id TEXT NOT NULL, product_url TEXT NOT NULL, name TEXT NOT NULL, sub_category TEXT, cost_price REAL DEFAULT 0.0, margin_val REAL DEFAULT 0.0, margin_type TEXT DEFAULT \'azn\', length_cm REAL DEFAULT 10.0, width_cm REAL DEFAULT 10.0, height_cm REAL DEFAULT 10.0, weight_kg REAL DEFAULT 0.5, current_price REAL DEFAULT 0.0, min_allowed_price REAL DEFAULT 0.0, competitor_price REAL DEFAULT 0.0, last_status TEXT DEFAULT \'Maya daxil edin\', active INTEGER DEFAULT 1)')
@@ -41,6 +44,31 @@ def init_db():
     conn.close()
 
 init_db()
+def current_user():
+    if 'user_id' not in session:
+        return None
+    conn = get_db()
+    u = conn.execute("SELECT * FROM users WHERE id=? AND is_active=1", (session['user_id'],)).fetchone()
+    conn.close()
+    return u
+
+def login_required(f):
+    @wraps(f)
+    def wrapper(*args, **kwargs):
+        if not current_user():
+            return redirect(url_for('index'))
+        return f(*args, **kwargs)
+    return wrapper
+
+def admin_required(f):
+    @wraps(f)
+    def wrapper(*args, **kwargs):
+        u = current_user()
+        if not u or u['role'] != 'admin':
+            return redirect(url_for('index'))
+        return f(*args, **kwargs)
+    return wrapper
+
 def get_setting(key, default=""):
     conn = get_db()
     row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
@@ -119,7 +147,7 @@ def login_and_sync_birmarket(bm_login, bm_password):
             op_payload = {"method": "GET", "url": f"/merchant-offers?page={page_num}&per_page=100"}
             b64 = base64.b64encode(json.dumps(op_payload, separators=(',', ':')).encode()).decode()
             body = ''.join(random.choices(string.ascii_letters + string.digits, k=5)) + b64
-            ro = s.post("https://business.umico.azz/api/op", data=body.encode(), headers={**auth_headers, "Content-Type": "text/plain;charset=UTF-8"}, timeout=15)
+            ro = s.post("https://business.umico.az/api/op", data=body.encode(), headers={**auth_headers, "Content-Type": "text/plain;charset=UTF-8"}, timeout=15)
             if ro.status_code == 200 and ro.text.strip():
                 try:
                     od = ro.json()
@@ -202,7 +230,7 @@ def check_subs():
                 try:
                     msg = MIMEText(f"'{u['username']}' müştərisinin {sn} abunəliyinə {days} gün qalıb ({u['expires_at']}).")
                     msg['Subject'], msg['From'], msg['To'] = f"Abunəlik: {u['username']}", ae, ae
-                    with smtplib.SMTP_SSL('://gmail.com', 465) as s:
+                    with smtplib.SMTP_SSL('smtp.gmail.com', 465) as s:
                         s.login(ae, sp)
                         s.send_message(msg)
                 except Exception:
@@ -252,6 +280,7 @@ def index():
     return render_template("index.html", user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, site_name=sn, admin_email=get_setting("admin_email"), smtp_pass=get_setting("smtp_pass"), is_admin_domain=is_admin_dom)
 
 @app.route('/save-settings', methods=['POST'])
+@admin_required
 def save_settings():
     conn = get_db()
     for k in ['site_name', 'admin_email', 'smtp_pass']:
@@ -262,6 +291,7 @@ def save_settings():
     return redirect(url_for('index'))
 
 @app.route('/add-client', methods=['POST'])
+@admin_required
 def add_client():
     conn = get_db()
     exp = (datetime.now() + timedelta(days=int(request.form.get('days', 30)))).strftime("%Y-%m-%d")
@@ -275,6 +305,7 @@ def add_client():
     return redirect(url_for('index'))
 
 @app.route('/toggle-client/<int:cid>')
+@admin_required
 def toggle_client(cid):
     conn = get_db()
     u = conn.execute("SELECT is_active FROM users WHERE id=?", (cid,)).fetchone()
@@ -285,6 +316,7 @@ def toggle_client(cid):
     return redirect(url_for('index'))
 
 @app.route('/extend-client/<int:cid>')
+@admin_required
 def extend_client(cid):
     conn = get_db()
     conn.execute("UPDATE users SET is_active=1, expires_at=?, notified_2d=0 WHERE id=?", ((datetime.now() + timedelta(days=30)).strftime("%Y-%m-%d"), cid))
@@ -294,6 +326,7 @@ def extend_client(cid):
     return redirect(url_for('index'))
 
 @app.route('/delete-client/<int:cid>')
+@admin_required
 def delete_client(cid):
     conn = get_db()
     conn.execute("DELETE FROM users WHERE id=?", (cid,))
@@ -310,6 +343,7 @@ def save_synced_items(conn, uid, sid, items):
                 (uid, sid, it["offer_id"], purl, it["name"], it["sub_category"], it["l"], it["w"], it["h"], kg, it["price"]))
 
 @app.route('/add-store', methods=['POST'])
+@login_required
 def add_store():
     if 'user_id' not in session:
         return redirect(url_for('index'))
@@ -329,9 +363,10 @@ def add_store():
     return redirect(url_for('index'))
 
 @app.route('/sync-store/<int:sid>')
+@login_required
 def sync_store(sid):
     conn = get_db()
-    st = conn.execute("SELECT * FROM stores_v2 WHERE id=?", (sid,)).fetchone()
+    st = conn.execute("SELECT * FROM stores_v2 WHERE id=? AND user_id=?", (sid, session['user_id'])).fetchone()
     if st:
         res = login_and_sync_birmarket(st['bm_login'], st['bm_password'])
         if res["ok"]:
@@ -345,18 +380,20 @@ def sync_store(sid):
     return redirect(url_for('index'))
 
 @app.route('/delete-store/<int:sid>')
+@login_required
 def delete_store(sid):
     conn = get_db()
-    conn.execute("DELETE FROM products_v2 WHERE store_id=?", (sid,))
-    conn.execute("DELETE FROM stores_v2 WHERE id=?", (sid,))
+    conn.execute("DELETE FROM products_v2 WHERE store_id=? AND user_id=?", (sid, session['user_id']))
+    conn.execute("DELETE FROM stores_v2 WHERE id=? AND user_id=?", (sid, session['user_id']))
     conn.commit()
     conn.close()
     return redirect(url_for('index'))
 
 @app.route('/update-product/<int:pid>', methods=['POST'])
+@login_required
 def update_product(pid):
     conn = get_db()
-    p = conn.execute("SELECT * FROM products_v2 WHERE id=?", (pid,)).fetchone()
+    p = conn.execute("SELECT * FROM products_v2 WHERE id=? AND user_id=?", (pid, session['user_id'])).fetchone()
     if p:
         cost = float(request.form.get('cost_price') or 0)
         mval = float(request.form.get('margin_val') or 0)
@@ -371,6 +408,7 @@ def update_product(pid):
     return redirect(url_for('index'))
 
 @app.route('/upload-tariffs', methods=['POST'])
+@admin_required
 def upload_tariffs():
     f = request.files.get('file')
     if not f:
@@ -406,10 +444,17 @@ def upload_tariffs():
 
 @app.route('/run-bot')
 def run_bot():
+    key = os.environ.get("CRON_KEY")
+    is_cron = bool(key) and request.args.get('key') == key
+    me = current_user()
+    if not is_cron and not me:
+        return redirect(url_for('index'))
     check_subs()
     conn = get_db()
     upd = 0
     for u in conn.execute("SELECT * FROM users WHERE is_active=1").fetchall():
+        if not is_cron and me['role'] != 'admin' and u['id'] != me['id']:
+            continue
         uid = u['id']
         ustores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (uid,)).fetchall()
         own = [s['name'] for s in ustores]
@@ -424,7 +469,7 @@ def run_bot():
                 continue
             lcomp = info["competitors"]
             cp = info["own_price"] if info["own_price"] > 0 else p['current_price']
-            tp = max(round(lcomp - 0.01, 2), p['min_allowed_price'])
+            tp = max(round(lcomp[0] - 0.01, 2), p['min_allowed_price'])
             if abs(tp - cp) >= 0.01:
                 ok, msg = update_price_api(st['bearer_token'], p['offer_id'], tp)
                 if not ok and "401" in msg:
@@ -434,11 +479,11 @@ def run_bot():
                         ok, msg = update_price_api(sync_r["token"], p['offer_id'], tp)
                 if ok:
                     upd += 1
-                    conn.execute("UPDATE products_v2 SET current_price=?, competitor_price=?, last_status=? WHERE id=?", (tp, lcomp, f"Yeniləndi: {tp}₼", p['id']))
+                    conn.execute("UPDATE products_v2 SET current_price=?, competitor_price=?, last_status=? WHERE id=?", (tp, lcomp[0], f"Yeniləndi: {tp}₼", p['id']))
                 else:
-                    conn.execute("UPDATE products_v2 SET competitor_price=?, last_status=? WHERE id=?", (lcomp, f"Xəta: {msg}", p['id']))
+                    conn.execute("UPDATE products_v2 SET competitor_price=?, last_status=? WHERE id=?", (lcomp[0], f"Xəta: {msg}", p['id']))
             else:
-                conn.execute("UPDATE products_v2 SET current_price=?, competitor_price=?, last_status=? WHERE id=?", (cp, lcomp, "1-ci yerdədir", p['id']))
+                conn.execute("UPDATE products_v2 SET current_price=?, competitor_price=?, last_status=? WHERE id=?", (cp, lcomp[0], "1-ci yerdədir", p['id']))
     conn.commit()
     conn.close()
     if request.args.get('cron') == '1':

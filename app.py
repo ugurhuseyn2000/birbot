@@ -761,15 +761,27 @@ def resync_stores():
 
 def process_product(conn, p, st, own):
     info = parse_competitors(p['product_url'], own, st['merchant_uuid'])
-    if not info["competitors"]:
-        conn.execute("UPDATE products_v2 SET last_status=? WHERE id=?", (info.get("error") or "Rəqib tapılmadı", p['id']))
-        return 0
-    lcomp = info["competitors"][0]
+    lcomp = info["competitors"][0] if info["competitors"] else 0.0
     cp = info["own_price"] or p['current_price']
-    tp = max(round(lcomp - 0.01, 2), p['min_allowed_price'])
+    floor = p['min_allowed_price']
+    note = info.get("error") or "Rəqib tapılmadı"
+
+    def save(price, status):
+        conn.execute("UPDATE products_v2 SET current_price=?, competitor_price=?, last_status=? WHERE id=?", (price, lcomp, status, p['id']))
+
+    # maya yazılmayıbsa yalnız rəqib qiyməti göstərilir, qiymətə toxunulmur
+    if p['cost_price'] <= 0 or floor <= 0:
+        save(cp, "Maya daxil edin" if lcomp else note)
+        return 0
+    if lcomp:
+        tp = max(round(lcomp - 0.01, 2), floor)
+    elif 0 < cp < floor:
+        tp = floor  # maya artıbsa rəqib olmasa da alt limitə qaldırılır
+    else:
+        save(cp, note)
+        return 0
     if abs(tp - cp) < 0.01:
-        status = "1-ci yerdədir" if cp < lcomp else "Alt limitdədir"
-        conn.execute("UPDATE products_v2 SET current_price=?, competitor_price=?, last_status=? WHERE id=?", (cp, lcomp, status, p['id']))
+        save(cp, "1-ci yerdədir" if cp < lcomp else "Alt limitdədir")
         return 0
     ok, msg = update_price_api(st['bearer_token'], st['merchant_uuid'], p['offer_id'], tp)
     # token köhnəlibsə yenidən giriş (səhv şifrə ilə hesab bloklanmasın deyə 10 dəqiqədə bir)
@@ -780,9 +792,9 @@ def process_product(conn, p, st, own):
             conn.execute("UPDATE stores_v2 SET bearer_token=? WHERE id=?", (res["token"], st['id']))
             ok, msg = update_price_api(res["token"], st['merchant_uuid'], p['offer_id'], tp)
     if ok:
-        conn.execute("UPDATE products_v2 SET current_price=?, competitor_price=?, last_status=? WHERE id=?", (tp, lcomp, f"Yeniləndi: {tp}₼", p['id']))
+        save(tp, f"Yeniləndi: {tp}₼")
         return 1
-    conn.execute("UPDATE products_v2 SET competitor_price=?, last_status=? WHERE id=?", (lcomp, f"Xəta: {msg}"[:200], p['id']))
+    save(cp, f"Xəta: {msg}"[:200])
     return 0
 
 def run_cycle(only_user=None):
@@ -811,7 +823,7 @@ def run_cycle(only_user=None):
                 # eyni hesabdakı mağazalar bir-birinə rəqib sayılmır
                 own = [s['merchant_uuid'] for s in stores]
                 smap = {s['id']: s for s in stores}
-                for p in conn.execute("SELECT * FROM products_v2 WHERE user_id=? AND active=1 AND cost_price > 0 AND min_allowed_price > 0", (u['id'],)).fetchall():
+                for p in conn.execute("SELECT * FROM products_v2 WHERE user_id=? AND active=1 ORDER BY (cost_price > 0) DESC, id", (u['id'],)).fetchall():
                     if p['store_id'] not in smap:
                         continue
                     checked += 1

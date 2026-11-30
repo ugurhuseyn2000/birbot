@@ -430,6 +430,10 @@ def parse_offers(html):
         if price and supplier:
             offers[o.group(1)] = {"price": float(price), "supplier_id": str(supplier)}
     total = re.search(r'"offerCount":\s*(\d+)', html)
+    if not offers and total and int(total.group(1)) == 1:
+        d = re.search(r'default_offer=\{uuid:' + val + r',(?:(?!\{uuid:).){0,800}?retail_price:' + val + r',supplier_id:' + val, body, re.S)
+        if d and value(d.group(2)) and value(d.group(3)):
+            offers[d.group(1)] = {"price": float(value(d.group(2))), "supplier_id": str(value(d.group(3)))}
     if total and int(total.group(1)) != len(offers):
         return []
     return list(offers.values())
@@ -442,13 +446,19 @@ def parse_competitors(url, own_uuids, my_uuid):
         if resp.status_code != 200:
             info["error"] = f"Məhsul səhifəsi açılmadı (HTTP {resp.status_code})"
             return info
-        offers = parse_offers(resp.content.decode("utf-8", errors="replace"))
-        mine = [o["price"] for o in offers if o["supplier_id"] == my_uuid]
-        if not mine:
-            info["error"] = "Səhifədən satıcılar oxunmadı" if not offers else "Satıcı siyahısında mağazanız yoxdur"
-            return info
-        info["own_price"] = min(mine)
+        html = resp.content.decode("utf-8", errors="replace")
+        offers = parse_offers(html)
         info["competitors"] = sorted({o["price"] for o in offers if o["supplier_id"] not in own_uuids})
+        mine = [o["price"] for o in offers if o["supplier_id"] == my_uuid]
+        if not offers:
+            count = re.search(r'"offerCount":\s*(\d+)', html)
+            title = re.search(r"<title>(.*?)</title>", html, re.S)
+            info["error"] = (f"Satıcılar oxunmadı ({len(html) // 1024} KB, data: {'var' if '__UMICO__' in html else 'yox'}, "
+                             f"satıcı sayı: {count.group(1) if count else '?'}, başlıq: {title.group(1).strip()[:30] if title else '?'})")
+        elif not mine:
+            info["error"] = f"Satıcı siyahısında mağazanız yoxdur ({len(offers)} satıcı)"
+        else:
+            info["own_price"] = min(mine)
     except Exception as e:
         info["error"] = f"Səhifə xətası: {type(e).__name__}"
     return info
@@ -902,7 +912,7 @@ def process_product(conn, p, st, own):
     if p['cost_price'] <= 0 or floor <= 0:
         save(cp, "Maya daxil edin" if lcomp else note)
         return 0
-    if lcomp:
+    if lcomp and info["own_price"]:
         tp = max(round(lcomp - 0.01, 2), floor)
     elif 0 < cp < floor:
         tp = floor  # maya artıbsa rəqib olmasa da alt limitə qaldırılır

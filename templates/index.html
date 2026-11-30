@@ -16,7 +16,7 @@ th{color:#94a3b8;background:#0f172a}
 {% if not user %}
 <div style="max-width:350px;margin:80px auto;background:#1e293b;padding:30px;border-radius:12px;text-align:center">
 <h2>🛡️ {{ site_name }}</h2>
-{% with m=get_flashed_messages() %}{% if m %}<p style="color:#f87171">{{ m }}</p>{% endif %}{% endwith %}
+{% with m=get_flashed_messages() %}{% if m %}<p style="color:#f87171">{{ m|join(" ") }}</p>{% endif %}{% endwith %}
 {% if is_users_domain %}<p style="color:#94a3b8"><small>Birmarket satıcı login və şifrənizlə daxil olun. Bot qiymətləri sizin adınızdan dəyişəcək, giriş məlumatları bunun üçün saxlanılır.</small></p>{% endif %}
 <form method="POST" action="/login">
 <input type="text" name="username" placeholder="{% if is_users_domain %}Birmarket mağaza logini{% else %}İstifadəçi adı{% endif %}" required style="width:90%"><br>
@@ -46,14 +46,9 @@ th{color:#94a3b8;background:#0f172a}
 </div>
 
 <div class="card"><h3>👥 Müştəri Hesabları</h3>
-<form method="POST" action="/add-client">
-<input type="text" name="username" placeholder="Login" required style="width:24%">
-<input type="text" name="password" placeholder="Şifrə" required style="width:22%">
-<input type="text" name="whatsapp" placeholder="WhatsApp" style="width:28%">
-<input type="number" name="days" value="30" style="width:14%">
-<button type="submit">+ Yarat</button></form>
-<table><tr><th>Login / Şifrə</th><th>WhatsApp</th><th>Bitmə</th><th>Status</th><th>Əməliyyat</th></tr>
-{% for c in clients %}<tr><td><b>{{ c['username'] }}</b> / {{ c['password'] }}</td><td>{{ c['whatsapp'] }}</td><td>{{ c['expires_at'] }}</td>
+<small>Müştərilər birbotuser.patrul.llc ünvanından özləri qeydiyyatdan keçir. Ödənişdən sonra +30g basın.</small>
+<table><tr><th>Login</th><th>WhatsApp</th><th>Bitmə</th><th>Status</th><th>Əməliyyat</th></tr>
+{% for c in clients %}<tr><td><b>{{ c['username'] }}</b></td><td>{{ c['whatsapp'] }}</td><td>{{ c['expires_at'] }}</td>
 <td>{% if c['is_active'] %}<span style="color:#4ade80">Aktiv</span>{% else %}<span style="color:#f87171">Deaktiv</span>{% endif %}</td>
 <td><a href="/toggle-client/{{ c['id'] }}"><button class="btn-warn">{% if c['is_active'] %}Deaktiv{% else %}Aktiv{% endif %}</button></a> <a href="/extend-client/{{ c['id'] }}"><button class="btn-blue" style="padding:5px 8px">+30g</button></a> <a href="/delete-client/{{ c['id'] }}"><button class="btn-red">X</button></a></td></tr>{% endfor %}
 </table></div>

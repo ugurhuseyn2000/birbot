@@ -229,6 +229,18 @@ def sync_tariffs():
             report.append(f"{title}: oxunmadı, köhnə qalır ({e})")
     save_settings_values({"tariff_status": f"{now:%d.%m.%Y %H:%M} — " + "; ".join(report)})
 
+def umico_reason(r, secret):
+    """Birmarket-in rədd səbəbi (varsa); şifrə heç vaxt göstərilmir."""
+    try:
+        body = r.json()
+        reason = body.get("message") or body.get("error") or body.get("errors") or body.get("detail")
+    except Exception:
+        return ""
+    if not reason:
+        return ""
+    text = reason if isinstance(reason, str) else json.dumps(reason, ensure_ascii=False)
+    return ": " + (text.replace(secret, "***") if secret else text)[:150]
+
 def login_and_sync_birmarket(bm_login, bm_password):
     res = {"ok": False, "token": "", "uuid": "", "store_name": bm_login, "items": [], "msg": ""}
     s = requests.Session()
@@ -242,7 +254,7 @@ def login_and_sync_birmarket(bm_login, bm_password):
     try:
         r = s.post("https://bbu.umico.az/api/v1/auth/sign-in", json={"username": bm_login, "password": bm_password}, headers={**headers, "Authorization": "Bearer null", "Accept-Language": "az", "Content-Language": "az", "Referer": "https://business.umico.az/sign-in"}, timeout=15)
         if r.status_code not in (200, 201):
-            res["msg"] = f"Giriş rədd edildi (HTTP {r.status_code})"
+            res["msg"] = f"Giriş rədd edildi (HTTP {r.status_code}){umico_reason(r, bm_password)}"
             return res
         if not r.text.strip():
             res["msg"] = "Server boş cavab qaytardı"
@@ -555,7 +567,7 @@ def login():
 
 @app.context_processor
 def domain_flags():
-    return {"is_users_domain": "birbotusers" in request.host.lower()}
+    return {"is_users_domain": "birbotuser" in request.host.lower()}
 
 def whatsapp_link(client, site_name):
     phone = re.sub(r"\D", "", client.get('whatsapp') or "")
@@ -606,20 +618,6 @@ def save_settings():
     conn.close()
     recalc_min_prices()
     flash("Ayarlar yadda saxlanıldı!")
-    return redirect(url_for('index'))
-
-@app.route('/add-client', methods=['POST'])
-@admin_required
-def add_client():
-    conn = get_db()
-    exp = (datetime.now() + timedelta(days=int(request.form.get('days', 30)))).strftime("%Y-%m-%d")
-    try:
-        conn.execute("INSERT INTO users (username, password, role, whatsapp, is_active, expires_at) VALUES (?, ?, 'client', ?, 1, ?)", (request.form['username'].strip(), request.form['password'].strip(), request.form.get('whatsapp', '').strip(), exp))
-        conn.commit()
-        flash("Müştəri yaradıldı!")
-    except Exception:
-        flash("Bu login mövcuddur!")
-    conn.close()
     return redirect(url_for('index'))
 
 @app.route('/toggle-client/<int:cid>')

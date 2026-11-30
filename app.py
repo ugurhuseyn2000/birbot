@@ -519,39 +519,60 @@ def update_product(pid):
     conn.close()
     return redirect(url_for('index'))
 
+def parse_tariffs(filename, data):
+    """'Alt kategoriya' və 'Tarif' sütunlarını başlığa görə oxuyur."""
+    if filename.lower().endswith('.xlsx'):
+        rows = list(openpyxl.load_workbook(io.BytesIO(data), data_only=True, read_only=True).worksheets[0].iter_rows(values_only=True))
+    elif filename.lower().endswith('.csv'):
+        text = data.decode("utf-8-sig", errors="replace")
+        first = text.split("\n", 1)[0]
+        rows = list(csv.reader(io.StringIO(text), delimiter=";" if ";" in first else ","))
+    else:
+        raise ValueError("Yalnız .xlsx və ya .csv faylı")
+    header = [str(c or "").strip().lower() for c in rows[0]] if rows else []
+    if "alt kategoriya" not in header or "tarif" not in header:
+        raise ValueError("Faylda 'Alt kategoriya' və 'Tarif' sütunları olmalıdır")
+    ci, ti = header.index("alt kategoriya"), header.index("tarif")
+    result = {}
+    for row in rows[1:]:
+        if len(row) <= max(ci, ti) or not row[ci]:
+            continue
+        try:
+            rate = float(str(row[ti]).replace('%', '').replace(',', '.').strip())
+        except ValueError:
+            continue
+        if 0 <= rate < 100:
+            result[str(row[ci]).strip()] = rate
+    return result
+
 @app.route('/upload-tariffs', methods=['POST'])
 @admin_required
 def upload_tariffs():
     f = request.files.get('file')
     if not f:
         return redirect(url_for('index'))
-    conn = get_db()
-    count = 0
     try:
-        if f.filename.endswith('.csv'):
-            for row in csv.reader(io.StringIO(f.stream.read().decode("UTF8", errors="ignore"))):
-                if len(row) >= 4:
-                    try:
-                        val = float(str(row).replace('%', '').replace(',', '.').strip())
-                        conn.execute("INSERT INTO categories (sub_category, commission_pct) VALUES (?, ?) ON CONFLICT (sub_category) DO UPDATE SET commission_pct=EXCLUDED.commission_pct", (str(row).strip(), val))
-                        count += 1
-                    except Exception:
-                        pass
-        elif f.filename.endswith('.xlsx'):
-            wb = openpyxl.load_workbook(f, data_only=True)
-            for row in wb.active.iter_rows(values_only=True):
-                if row and len(row) >= 4 and row and row is not None:
-                    try:
-                        val = float(str(row).replace('%', '').replace(',', '.').strip())
-                        conn.execute("INSERT INTO categories (sub_category, commission_pct) VALUES (?, ?) ON CONFLICT (sub_category) DO UPDATE SET commission_pct=EXCLUDED.commission_pct", (str(row).strip(), val))
-                        count += 1
-                    except Exception:
-                        pass
-        conn.commit()
-        flash(f"{count} kateqoriya uğurla yükləndi!")
+        rates = parse_tariffs(f.filename, f.read())
+        if not rates:
+            raise ValueError("Faylda tarif tapılmadı, köhnə tariflər saxlanıldı")
+        conn = get_db()
+        try:
+            # köhnə cədvəl yenisi ilə tam əvəz olunur (bir tranzaksiyada)
+            conn.execute("DELETE FROM categories")
+            values = list(rates.items())
+            for i in range(0, len(values), 500):
+                chunk = values[i:i + 500]
+                conn.execute("INSERT INTO categories (sub_category, commission_pct) VALUES " + ",".join(["(?, ?)"] * len(chunk)),
+                    [x for pair in chunk for x in pair])
+            for p in conn.execute("SELECT * FROM products_v2 WHERE cost_price > 0").fetchall():
+                min_p = calc_min_price(p['cost_price'], p['margin_val'], p['margin_type'], rates.get(p['sub_category'], 15.0), p['length_cm'], p['width_cm'], p['height_cm'], p['weight_kg'])
+                conn.execute("UPDATE products_v2 SET min_allowed_price=? WHERE id=?", (min_p, p['id']))
+            conn.commit()
+        finally:
+            conn.close()
+        flash(f"{len(rates)} kateqoriya yükləndi, alt limitlər yenidən hesablandı!")
     except Exception as e:
         flash(f"Fayl xətası: {e}")
-    conn.close()
     return redirect(url_for('index'))
 
 @app.route('/run-bot')

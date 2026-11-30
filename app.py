@@ -561,14 +561,17 @@ def add_store():
     if not res["ok"]:
         flash(f"Xəta: {res['msg']}")
         return redirect(url_for('index'))
+    sname = res["store_name"]
+    if isinstance(sname, dict):
+        sname = sname.get("az") or sname.get("name") or lgn
     conn = get_db()
     cur = conn.execute("INSERT INTO stores_v2 (user_id, name, bm_login, bm_password, merchant_uuid, bearer_token) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
-        (session['user_id'], res["store_name"], lgn, pwd, res["uuid"] or "auto", res["token"]))
+        (session['user_id'], str(sname), lgn, pwd, str(res["uuid"] or "auto"), str(res["token"])))
     sid = cur.fetchone()['id']
     save_synced_items(conn, session['user_id'], sid, res["items"])
     conn.commit()
     conn.close()
-    flash(f"Mağaza qoşuldu ({res['store_name']}) və {len(res['items'])} məhsul çəkildi!")
+    flash(f"Mağaza qoşuldu ({sname}) və {len(res['items'])} məhsul çəkildi!")
     return redirect(url_for('index'))
 
 @app.route('/sync-store/<int:sid>')

@@ -128,56 +128,80 @@ def login_and_sync_birmarket(bm_login, bm_password):
             # yalnız sahə adları göstərilir, dəyərlər yox
             res["msg"] = f"Token alına bilmədi. Cavab sahələri: {', '.join(d.keys())} / {', '.join(inner.keys())}"
             return res
-        res["token"] = f"Bearer {tok}"
-        res["uuid"] = str(inner.get("partner_ext_id") or "")
-        auth_headers = {
-            "Authorization": res["token"],
-            "User-Agent": headers["User-Agent"],
-            "Accept": "application/json, text/plain, */*",
-            "Origin": "https://business.umico.az",
-            "Referer": "https://business.umico.az/account/products/my"
-        }
-        if res["uuid"]:
-            try:
-                rc = s.get(f"https://business.umico.az/api/companies/{res['uuid']}", headers=auth_headers, timeout=10)
-                if rc.status_code == 200 and rc.text.strip():
-                    cd = rc.json()
-                    res["store_name"] = cd.get("marketing_name") or cd.get("name") or res["store_name"]
-            except Exception:
-                pass
-        for page_num in range(1, 6):
-            op_payload = {"method": "GET", "url": f"/merchant-offers?page={page_num}&per_page=100"}
-            b64 = base64.b64encode(json.dumps(op_payload, separators=(',', ':')).encode()).decode()
-            body = ''.join(random.choices(string.ascii_letters + string.digits, k=5)) + b64
-            ro = s.post("https://business.umico.az/api/op", data=body.encode(), headers={**auth_headers, "Content-Type": "text/plain;charset=UTF-8"}, timeout=15)
-            if ro.status_code == 200 and ro.text.strip():
-                try:
-                    od = ro.json()
-                    rows = od if isinstance(od, list) else od.get("data") or od.get("items") or []
-                    if not rows:
-                        break
-                    for it in rows:
-                        if isinstance(it, dict) and it.get("id"):
-                            prod = it.get("product") or it
-                            res["items"].append({
-                                "offer_id": str(it.get("id")),
-                                "product_id": str(prod.get("id") or it.get("product_id") or ""),
-                                "name": prod.get("name") or it.get("name") or "Məhsul",
-                                "sub_category": (prod.get("category") or {}).get("name") or "",
-                                "price": float(it.get("retail_price") or 0),
-                                "l": float(prod.get("length") or 15),
-                                "w": float(prod.get("width") or 15),
-                                "h": float(prod.get("height") or 15),
-                                "kg": float(prod.get("weight") or 0.5)
-                            })
-                except Exception:
-                    break
-            else:
-                break
+        # business.umico.az tokeni "Bearer" sözü olmadan qəbul edir
+        res["token"] = tok.replace("Bearer ", "", 1)
+        # mağaza ID-si siyahı cavabının meta hissəsindən götürülür
+        first = umico_get(s, res["token"], "/products", {"per_page": 1, "page": 1})
+        res["uuid"] = str((first.get("meta") or {}).get("partner_ext_id") or "")
+        if not res["uuid"]:
+            res["msg"] = "Mağaza ID-si tapılmadı"
+            return res
+        try:
+            info = umico_get(s, res["token"], "/partners/info", {})
+            node = info.get("data") or info
+            node = node.get("attributes") or node
+            res["store_name"] = node.get("marketing_name") or node.get("name") or res["store_name"]
+        except Exception:
+            pass
+        page, total_pages = 1, 1
+        while page <= total_pages and page <= 100:
+            od = umico_get(s, res["token"], "/products", {
+                "q[s]": "updated_at desc",
+                "q[status_in]": "active,out_of_stock,ready_to_publish",
+                "q[product_offers_active_eq]": True,
+                "q[product_offers_deleted_eq]": False,
+                "q[product_offers_merchant_uuid_eq]": res["uuid"],
+                "per_page": 20,
+                "page": page,
+                "include_fields": "id,categories,product_offers,name_az,name_ru,retail_price,l_length,l_width,l_height,l_brutto_weight"
+            })
+            res["items"].extend(parse_products(od, res["uuid"]))
+            total_pages = int((od.get("meta") or {}).get("total_pages") or 1)
+            page += 1
         res["ok"] = True
     except Exception as e:
         res["msg"] = str(e)
     return res
+
+def umico_get(s, token, path, query):
+    raw = json.dumps({"prefix": "bbu/v1", "path": path, "query": query}, separators=(',', ':'))
+    pad = lambda: ''.join(random.choices(string.ascii_letters + string.digits, k=3))
+    t = pad() + base64.b64encode(raw.encode()).decode() + pad()
+    r = s.get("https://business.umico.az/api/q", params={"t": t}, timeout=20, headers={
+        "Authorization": token,
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "*/*",
+        "Accept-Language": "az",
+        "Content-Language": "az",
+        "Content-Type": "application/json",
+        "Referer": "https://business.umico.az/account/products/my"
+    })
+    if r.status_code != 200:
+        raise RuntimeError(f"{path} sorğusu HTTP {r.status_code}")
+    return r.json()
+
+def parse_products(od, uuid):
+    items = []
+    for row in od.get("data") or []:
+        a = row.get("attributes") or {}
+        offer = next((o for o in a.get("product_offers") or [] if o.get("merchant_uuid") == uuid and not o.get("deleted")), None)
+        if not offer:
+            continue
+        cats = a.get("categories") or [{}]
+        items.append({
+            "offer_id": str(offer["id"]),
+            "product_id": str(a.get("id") or ""),
+            "name": a.get("name_az") or a.get("name_ru") or "Məhsul",
+            "sub_category": cats[0].get("name_az") or cats[0].get("name") or "",
+            "price": float(offer.get("retail_price") or 0),
+            # ölçülər millimetrlə gəlir, bazada santimetrlə saxlanılır
+            "l": float(a.get("l_length") or 150) / 10,
+            "w": float(a.get("l_width") or 150) / 10,
+            "h": float(a.get("l_height") or 150) / 10,
+            "kg": float(a.get("l_brutto_weight") or 0.5)
+        })
+    return items
+
 def parse_competitors(url, own_names, target_store=""):
     info = {"own_price": 0.0, "competitors": []}
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Accept-Language": "az,en;q=0.9"}
@@ -207,15 +231,7 @@ def parse_competitors(url, own_names, target_store=""):
     return info
 
 def update_price_api(token, offer_id, new_price):
-    cid = offer_id.split("_")[-1] if "_" in offer_id else offer_id
-    b64 = base64.b64encode(json.dumps({"method": "PATCH", "url": f"/merchant-offers/{cid}", "data": {"retail_price": round(float(new_price), 2)}}, separators=(',', ':')).encode()).decode()
-    body = ''.join(random.choices(string.ascii_letters + string.digits, k=5)) + b64
-    t = token if token.startswith("Bearer ") else f"Bearer {token}"
-    try:
-        r = requests.post("https://business.umico.az", data=body.encode(), headers={"Authorization": t, "Content-Type": "text/plain;charset=UTF-8", "Origin": "https://business.umico.az"}, timeout=10)
-        return r.status_code == 200, f"HTTP {r.status_code}"
-    except Exception as e:
-        return False, str(e)
+    return False, "Qiymət dəyişmə hələ qoşulmayıb"
 
 def check_subs():
     conn = get_db()
@@ -340,7 +356,9 @@ def save_synced_items(conn, uid, sid, items):
         ex = conn.execute("SELECT id FROM products_v2 WHERE store_id=? AND offer_id=?", (sid, it["offer_id"])).fetchone()
         purl = f"https://birmarket.az{it['product_id']}" if it["product_id"] else "https://birmarket.az"
         kg = round(it["kg"] / 1000.0, 3) if it["kg"] > 50 else it["kg"]
-        if not ex:
+        if ex:
+            conn.execute("UPDATE products_v2 SET name=?, current_price=? WHERE id=?", (it["name"], it["price"], ex["id"]))
+        else:
             conn.execute("INSERT INTO products_v2 (user_id, store_id, offer_id, product_url, name, sub_category, length_cm, width_cm, height_cm, weight_kg, current_price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (uid, sid, it["offer_id"], purl, it["name"], it["sub_category"], it["l"], it["w"], it["h"], kg, it["price"]))
 

@@ -8,7 +8,7 @@ import psycopg2
 from psycopg2.extras import RealDictCursor
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY") or os.urandom(32)
+app.config.update(PERMANENT_SESSION_LIFETIME=timedelta(days=30), SESSION_COOKIE_SAMESITE="Lax")
 DB_URL = os.environ.get("DATABASE_URL")
 
 class DBWrap:
@@ -90,6 +90,15 @@ DEFAULT_LOGISTICS = {
     # [məbləğ bundan çoxdursa, PACKAGE, STANDARD, OVERSIZED, EXTRA]
     "rates": [[0, 0, 0, 0, 0], [10, 1, 2, 7, 12], [50, 2, 5, 11, 15]]
 }
+
+def load_secret_key():
+    conn = get_db()
+    conn.execute("INSERT INTO settings (key, value) VALUES ('secret_key', ?) ON CONFLICT (key) DO NOTHING", (base64.b64encode(os.urandom(32)).decode(),))
+    conn.commit()
+    conn.close()
+    return get_setting("secret_key")
+
+app.secret_key = os.environ.get("SECRET_KEY") or load_secret_key()
 
 def load_logistics():
     raw = get_setting("logistics")
@@ -552,6 +561,7 @@ def login():
         if uid:
             session.clear()
             session['user_id'] = uid
+            session.permanent = True
         else:
             flash(message)
     elif not u:
@@ -565,6 +575,7 @@ def login():
     else:
         session.clear()
         session['user_id'] = u['id']
+        session.permanent = True
     return redirect(url_for('index'))
 
 @app.context_processor
@@ -698,7 +709,15 @@ def add_store():
         sname = sname.get("az") or sname.get("name") or lgn
     approved = 1 if current_user()['role'] == 'admin' else 0
     conn = get_db()
-    if conn.execute("SELECT id FROM stores_v2 WHERE bm_login=? OR merchant_uuid=?", (lgn, str(res["uuid"]))).fetchone():
+    old = conn.execute("SELECT id, user_id FROM stores_v2 WHERE bm_login=? OR merchant_uuid=?", (lgn, str(res["uuid"]))).fetchone()
+    if old:
+        if old['user_id'] == session['user_id']:
+            conn.execute("UPDATE stores_v2 SET bm_login=?, bm_password=?, bearer_token=?, name=? WHERE id=?", (lgn, pwd, str(res["token"]), str(sname), old['id']))
+            save_synced_items(conn, session['user_id'], old['id'], res["items"])
+            conn.commit()
+            conn.close()
+            flash("Mağazanın parolu və məhsulları yeniləndi.")
+            return redirect(url_for('index'))
         conn.close()
         flash("Bu mağaza artıq sistemdə var.")
         return redirect(url_for('index'))
@@ -846,17 +865,25 @@ def due(key, seconds):
     last_run[key] = time.time()
     return True
 
+rejected_passwords = set()
+
 def resync_stores():
     """Saatda bir: tokenlər, yeni məhsullar, ölçülər və taksit müddətləri yenilənir."""
     conn = get_db()
     stores = conn.execute("SELECT s.* FROM stores_v2 s JOIN users u ON u.id = s.user_id WHERE u.is_active=1").fetchall()
     for st in stores:
+        if (st['id'], st['bm_password']) in rejected_passwords:
+            continue
         res = login_and_sync_birmarket(st['bm_login'], st['bm_password'])
         if res["ok"]:
             conn.execute("UPDATE stores_v2 SET bearer_token=?, name=? WHERE id=?", (res["token"], res["store_name"], st['id']))
             save_synced_items(conn, st['user_id'], st['id'], res["items"])
         else:
-            conn.execute("UPDATE products_v2 SET last_status=? WHERE store_id=? AND cost_price > 0", (f"Mağazaya giriş xətası: {res['msg']}"[:200], st['id']))
+            msg = f"Mağazaya giriş xətası: {res['msg']}"
+            if "HTTP 400" in res['msg'] or "HTTP 401" in res['msg']:
+                rejected_passwords.add((st['id'], st['bm_password']))
+                msg = "Birmarket parolu qəbul edilmədi. Yeni parolla yenidən daxil olun."
+            conn.execute("UPDATE products_v2 SET last_status=? WHERE store_id=?", (msg[:200], st['id']))
         conn.commit()
     conn.close()
     recalc_min_prices()
@@ -887,7 +914,7 @@ def process_product(conn, p, st, own):
         return 0
     ok, msg = update_price_api(st['bearer_token'], st['merchant_uuid'], p['offer_id'], tp)
     # token köhnəlibsə yenidən giriş (səhv şifrə ilə hesab bloklanmasın deyə 10 dəqiqədə bir)
-    if not ok and "401" in msg and due(f"login-{st['id']}", 600):
+    if not ok and "401" in msg and (st['id'], st['bm_password']) not in rejected_passwords and due(f"login-{st['id']}", 600):
         res = login_and_sync_birmarket(st['bm_login'], st['bm_password'])
         if res["ok"]:
             st['bearer_token'] = res["token"]

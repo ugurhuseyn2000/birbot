@@ -19,8 +19,8 @@ th{color:#94a3b8;background:#0f172a}
 {% with m=get_flashed_messages() %}{% if m %}<p style="color:#f87171">{{ m|join(" ") }}</p>{% endif %}{% endwith %}
 {% if is_users_domain %}<p style="color:#94a3b8"><small>Birmarket satıcı login və şifrənizlə daxil olun. Bot qiymətləri sizin adınızdan dəyişəcək, giriş məlumatları bunun üçün saxlanılır.</small></p>{% endif %}
 <form method="POST" action="/login">
-<input type="text" name="username" placeholder="{% if is_users_domain %}Birmarket mağaza logini{% else %}İstifadəçi adı{% endif %}" required style="width:90%"><br>
-<input type="password" name="password" placeholder="{% if is_users_domain %}Birmarket şifrəsi{% else %}Şifrə{% endif %}" required style="width:90%"><br>
+<input type="text" name="username" autocomplete="username" placeholder="{% if is_users_domain %}Birmarket mağaza logini{% else %}İstifadəçi adı{% endif %}" required style="width:90%"><br>
+<input type="password" name="password" autocomplete="current-password" placeholder="{% if is_users_domain %}Birmarket şifrəsi{% else %}Şifrə{% endif %}" required style="width:90%"><br>
 <button type="submit" class="btn-blue" style="width:96%;margin-top:10px">Daxil Ol</button>
 </form></div>
 {% else %}

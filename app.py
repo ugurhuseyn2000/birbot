@@ -4,21 +4,24 @@ from datetime import datetime, timedelta
 from flask import Flask, render_template, request, redirect, url_for, flash, session
 import psycopg2
 from psycopg2.extras import RealDictCursor
-from playwright.sync_api import sync_playwright
 
 app = Flask(__name__)
 app.secret_key = "birmarket_patrul_saas_pro_key"
 DB_URL = os.environ.get("DATABASE_URL")
 
 class DBWrap:
-    def __init__(self, conn): self.conn = conn
+    def __init__(self, conn):
+        self.conn = conn
     def execute(self, sql, params=()):
         cur = self.conn.cursor(cursor_factory=RealDictCursor)
         cur.execute(sql.replace("?", "%s"), params)
         return cur
-    def cursor(self): return self
-    def commit(self): self.conn.commit()
-    def close(self): self.conn.close()
+    def cursor(self):
+        return self
+    def commit(self):
+        self.conn.commit()
+    def close(self):
+        self.conn.close()
 
 def get_db():
     return DBWrap(psycopg2.connect(DB_URL))
@@ -45,41 +48,69 @@ def get_setting(key, default=""):
     return row['value'] if row else default
 
 def get_logistics_cost(price, l_cm, w_cm, h_cm, weight_kg):
-    if price <= 10.0: return 0.0
+    if price <= 10.0:
+        return 0.0
     l_m, w_m, h_m = l_cm / 100.0, w_cm / 100.0, h_cm / 100.0
     vol, side = l_m * w_m * h_m, max(l_m, w_m, h_m)
-    if weight_kg > 60.0 or vol > 0.46: cls = "EXTRA"
-    elif weight_kg > 30.0 or vol > 0.12 or side > 1.2: cls = "OVERSIZED"
-    elif weight_kg > 1.0 or vol > 0.0038 or side > 0.35: cls = "STANDARD"
-    else: cls = "PACKAGE"
+    if weight_kg > 60.0 or vol > 0.46:
+        cls = "EXTRA"
+    elif weight_kg > 30.0 or vol > 0.12 or side > 1.2:
+        cls = "OVERSIZED"
+    elif weight_kg > 1.0 or vol > 0.0038 or side > 0.35:
+        cls = "STANDARD"
+    else:
+        cls = "PACKAGE"
     rates = {"PACKAGE": 1.0, "STANDARD": 2.0, "OVERSIZED": 7.0, "EXTRA": 12.0} if price <= 50.0 else {"PACKAGE": 2.0, "STANDARD": 5.0, "OVERSIZED": 11.0, "EXTRA": 15.0}
     return rates[cls]
 
 def calc_min_price(cost, margin_val, margin_type, comm_pct, l, w, h, kg):
-    if cost <= 0: return 0.0
+    if cost <= 0:
+        return 0.0
     profit = (cost * (margin_val / 100.0)) if margin_type == 'pct' else margin_val
     p = cost + profit + 0.15
     for _ in range(15):
         needed = cost + profit + max(p * (comm_pct / 100.0), 0.12) + (p * 0.015) + get_logistics_cost(p, l, w, h, kg)
-        if abs(needed - p) < 0.005: return round(needed, 2)
+        if abs(needed - p) < 0.005:
+            return round(needed, 2)
         p = needed
     return round(p, 2)
-        # 2. Mağaza adını çəkirik
+
+def login_and_sync_birmarket(bm_login, bm_password):
+    res = {"ok": False, "token": "", "uuid": "", "store_name": bm_login, "items": [], "msg": ""}
+    s = requests.Session()
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Accept": "application/json, text/plain, */*",
+        "Content-Type": "application/json",
+        "Origin": "https://umico.az",
+        "Referer": "https://umico.az/"
+    }
+    try:
+        r = s.post("https://umico.az", json={"username": bm_login, "password": bm_password}, headers=headers, timeout=15)
+        if r.status_code not in (200, 201):
+            res["msg"] = f"Giriş alınmadı (HTTP {r.status_code})"
+            return res
+        d = r.json()
+        tok = d.get("access_token") or ""
+        if not tok:
+            res["msg"] = "Token alına bilmədi"
+            return res
+        res["token"] = f"Bearer {tok}"
+        res["uuid"] = str(d.get("partner_ext_id") or "")
+        auth_headers = {"Authorization": res["token"], "User-Agent": "Mozilla/5.0", "Origin": "https://umico.az", "Referer": "https://umico.az/account/products/my"}
         if res["uuid"]:
             try:
-                rc = s.get(f"https://umico.az{res['uuid']}", headers=auth_headers, timeout=10)
+                rc = s.get(f"https://umico.az/api/companies/{res['uuid']}", headers=auth_headers, timeout=10)
                 if rc.status_code == 200 and rc.text.strip():
                     cd = rc.json()
                     res["store_name"] = cd.get("marketing_name") or cd.get("name") or res["store_name"]
             except Exception:
                 pass
-
-        # 3. Mağazadakı bütün məhsulları /api/op üzərindən çəkirik
         for page_num in range(1, 6):
             op_payload = {"method": "GET", "url": f"/merchant-offers?page={page_num}&per_page=100"}
             b64 = base64.b64encode(json.dumps(op_payload, separators=(',', ':')).encode()).decode()
             body = ''.join(random.choices(string.ascii_letters + string.digits, k=5)) + b64
-            ro = s.post("https://umico.az", data=body.encode(), headers={**auth_headers, "Content-Type": "text/plain;charset=UTF-8"}, timeout=15)
+            ro = s.post("https://umico.az/api/op", data=body.encode(), headers={**auth_headers, "Content-Type": "text/plain;charset=UTF-8"}, timeout=15)
             if ro.status_code == 200 and ro.text.strip():
                 od = ro.json()
                 rows = od if isinstance(od, list) else od.get("data") or od.get("items") or []
@@ -102,32 +133,35 @@ def calc_min_price(cost, margin_val, margin_type, comm_pct, l, w, h, kg):
             else:
                 break
         res["ok"] = True
-
     except Exception as e:
         res["msg"] = str(e)
     return res
 def parse_competitors(url, own_names, target_store=""):
-    
     info = {"own_price": 0.0, "competitors": []}
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Accept-Language": "az,en;q=0.9"}
     try:
         resp = requests.get(url, headers=headers, timeout=15)
-        if resp.status_code != 200: return info
+        if resp.status_code != 200:
+            return info
         html = resp.text
         nd = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
         raw = nd.group(1) if nd else html
         comps = []
         for m_obj in re.finditer(r'"retail_price"\s*:\s*([0-9.]+)|"price"\s*:\s*([0-9.]+)', raw):
             p_val = float(m_obj.group(1) or m_obj.group(2))
-            if p_val <= 0.1: continue
+            if p_val <= 0.1:
+                continue
             snip = raw[max(0, m_obj.start()-300):min(len(raw), m_obj.end()+300)]
             mn = re.search(r'"merchant_name"\s*:\s*"([^"]+)"|"merchant"\s*:\s*\{\s*"[^"]*"\s*:\s*[^,]+,\s*"name"\s*:\s*"([^"]+)"', snip)
             m_name = (mn.group(1) or mn.group(2)).strip() if mn else ""
             if m_name:
-                if target_store and m_name.lower() == target_store.strip().lower(): info["own_price"] = p_val
-                elif m_name.lower() not in [s.strip().lower() for s in own_names]: comps.append(p_val)
+                if target_store and m_name.lower() == target_store.strip().lower():
+                    info["own_price"] = p_val
+                elif m_name.lower() not in [s.strip().lower() for s in own_names]:
+                    comps.append(p_val)
         info["competitors"] = sorted(list(set(comps)))
-    except Exception: pass
+    except Exception:
+        pass
     return info
 
 def update_price_api(token, offer_id, new_price):
@@ -138,23 +172,29 @@ def update_price_api(token, offer_id, new_price):
     try:
         r = requests.post("https://umico.az", data=body.encode(), headers={"Authorization": t, "Content-Type": "text/plain;charset=UTF-8", "Origin": "https://umico.az"}, timeout=10)
         return r.status_code == 200, f"HTTP {r.status_code}"
-    except Exception as e: return False, str(e)
+    except Exception as e:
+        return False, str(e)
 
 def check_subs():
     conn = get_db()
     today = datetime.now().date()
     ae, sp, sn = get_setting("admin_email"), get_setting("smtp_pass"), get_setting("site_name")
     for u in conn.execute("SELECT * FROM users WHERE role='client' AND is_active=1").fetchall():
-        if not u['expires_at']: continue
+        if not u['expires_at']:
+            continue
         days = (datetime.strptime(u['expires_at'], "%Y-%m-%d").date() - today).days
-        if days < 0: conn.execute("UPDATE users SET is_active=0 WHERE id=?", (u['id'],))
+        if days < 0:
+            conn.execute("UPDATE users SET is_active=0 WHERE id=?", (u['id'],))
         elif days <= 2 and u['notified_2d'] == 0:
             if ae and sp:
                 try:
                     msg = MIMEText(f"'{u['username']}' müştərisinin {sn} abunəliyinə {days} gün qalıb ({u['expires_at']}).")
                     msg['Subject'], msg['From'], msg['To'] = f"Abunəlik: {u['username']}", ae, ae
-                    with smtplib.SMTP_SSL('://gmail.com', 465) as s: s.login(ae, sp); s.send_message(msg)
-                except Exception: pass
+                    with smtplib.SMTP_SSL('://gmail.com', 465) as s:
+                        s.login(ae, sp)
+                        s.send_message(msg)
+                except Exception:
+                    pass
             conn.execute("UPDATE users SET notified_2d=1 WHERE id=?", (u['id'],))
     conn.commit()
     conn.close()
@@ -164,11 +204,16 @@ def login():
     u = conn.execute("SELECT * FROM users WHERE username=? AND password=?", (request.form['username'].strip(), request.form['password'].strip())).fetchone()
     conn.close()
     is_admin_dom = "birbotadmin" in request.host.lower()
-    if not u: flash("Login və ya şifrə yanlışdır!")
-    elif is_admin_dom and u['role'] != 'admin': flash("Bu ünvan yalnız Admin üçündür!")
-    elif not is_admin_dom and u['role'] == 'admin': flash("Admin girişi üçün birbotadmin.patrul.llc istifadə edin!")
-    elif u['is_active'] == 0: flash("Abunəliyiniz deaktiv edilib!")
-    else: session['user_id'] = u['id']
+    if not u:
+        flash("Login və ya şifrə yanlışdır!")
+    elif is_admin_dom and u['role'] != 'admin':
+        flash("Bu ünvan yalnız Admin üçündür!")
+    elif not is_admin_dom and u['role'] == 'admin':
+        flash("Admin girişi üçün birbotadmin.patrul.llc istifadə edin!")
+    elif u['is_active'] == 0:
+        flash("Abunəliyiniz deaktiv edilib!")
+    else:
+        session['user_id'] = u['id']
     return redirect(url_for('index'))
 
 @app.route('/logout')
@@ -180,7 +225,8 @@ def logout():
 def index():
     sn = get_setting("site_name", "Birmarket Qiymət Patrulu")
     is_admin_dom = "birbotadmin" in request.host.lower()
-    if 'user_id' not in session: return render_template("index.html", user=None, site_name=sn, is_admin_domain=is_admin_dom)
+    if 'user_id' not in session:
+        return render_template("index.html", user=None, site_name=sn, is_admin_domain=is_admin_dom)
     conn = get_db()
     user = conn.execute("SELECT * FROM users WHERE id=?", (session['user_id'],)).fetchone()
     if not user or user['is_active'] == 0:
@@ -196,8 +242,10 @@ def index():
 @app.route('/save-settings', methods=['POST'])
 def save_settings():
     conn = get_db()
-    for k in ['site_name', 'admin_email', 'smtp_pass']: conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value", (k, request.form.get(k, '').strip()))
-    conn.commit(); conn.close()
+    for k in ['site_name', 'admin_email', 'smtp_pass']:
+        conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value", (k, request.form.get(k, '').strip()))
+    conn.commit()
+    conn.close()
     flash("Ayarlar yadda saxlanıldı!")
     return redirect(url_for('index'))
 
@@ -207,8 +255,10 @@ def add_client():
     exp = (datetime.now() + timedelta(days=int(request.form.get('days', 30)))).strftime("%Y-%m-%d")
     try:
         conn.execute("INSERT INTO users (username, password, role, whatsapp, is_active, expires_at) VALUES (?, ?, 'client', ?, 1, ?)", (request.form['username'].strip(), request.form['password'].strip(), request.form.get('whatsapp', '').strip(), exp))
-        conn.commit(); flash("Müştəri yaradıldı!")
-    except Exception: flash("Bu login mövcuddur!")
+        conn.commit()
+        flash("Müştəri yaradıldı!")
+    except Exception:
+        flash("Bu login mövcuddur!")
     conn.close()
     return redirect(url_for('index'))
 
@@ -216,7 +266,9 @@ def add_client():
 def toggle_client(cid):
     conn = get_db()
     u = conn.execute("SELECT is_active FROM users WHERE id=?", (cid,)).fetchone()
-    if u: conn.execute("UPDATE users SET is_active=? WHERE id=?", (0 if u['is_active'] else 1, cid)); conn.commit()
+    if u:
+        conn.execute("UPDATE users SET is_active=? WHERE id=?", (0 if u['is_active'] else 1, cid))
+        conn.commit()
     conn.close()
     return redirect(url_for('index'))
 
@@ -224,26 +276,31 @@ def toggle_client(cid):
 def extend_client(cid):
     conn = get_db()
     conn.execute("UPDATE users SET is_active=1, expires_at=?, notified_2d=0 WHERE id=?", ((datetime.now() + timedelta(days=30)).strftime("%Y-%m-%d"), cid))
-    conn.commit(); conn.close()
+    conn.commit()
+    conn.close()
     flash("Abunəlik +30 gün uzadıldı!")
     return redirect(url_for('index'))
 
 @app.route('/delete-client/<int:cid>')
 def delete_client(cid):
-    conn = get_db(); conn.execute("DELETE FROM users WHERE id=?", (cid,)); conn.commit(); conn.close()
+    conn = get_db()
+    conn.execute("DELETE FROM users WHERE id=?", (cid,))
+    conn.commit()
+    conn.close()
     return redirect(url_for('index'))
 def save_synced_items(conn, uid, sid, items):
     for it in items:
         ex = conn.execute("SELECT id FROM products_v2 WHERE store_id=? AND offer_id=?", (sid, it["offer_id"])).fetchone()
         purl = f"https://birmarket.az{it['product_id']}" if it["product_id"] else "https://birmarket.az"
-        kg = round(it["kg"]/1000.0, 3) if it["kg"] > 50 else it["kg"]
+        kg = round(it["kg"] / 1000.0, 3) if it["kg"] > 50 else it["kg"]
         if not ex:
             conn.execute("INSERT INTO products_v2 (user_id, store_id, offer_id, product_url, name, sub_category, length_cm, width_cm, height_cm, weight_kg, current_price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (uid, sid, it["offer_id"], purl, it["name"], it["sub_category"], it["l"], it["w"], it["h"], kg, it["price"]))
 
 @app.route('/add-store', methods=['POST'])
 def add_store():
-    if 'user_id' not in session: return redirect(url_for('index'))
+    if 'user_id' not in session:
+        return redirect(url_for('index'))
     lgn, pwd = request.form['bm_login'].strip(), request.form['bm_password'].strip()
     res = login_and_sync_birmarket(lgn, pwd)
     if not res["ok"]:
@@ -254,7 +311,8 @@ def add_store():
         (session['user_id'], res["store_name"], lgn, pwd, res["uuid"] or "auto", res["token"]))
     sid = cur.fetchone()['id']
     save_synced_items(conn, session['user_id'], sid, res["items"])
-    conn.commit(); conn.close()
+    conn.commit()
+    conn.close()
     flash(f"Mağaza qoşuldu ({res['store_name']}) və {len(res['items'])} məhsul çəkildi!")
     return redirect(url_for('index'))
 
@@ -269,7 +327,8 @@ def sync_store(sid):
             save_synced_items(conn, st['user_id'], sid, res["items"])
             conn.commit()
             flash(f"Token yeniləndi və {len(res['items'])} məhsul sinxronlaşdırıldı!")
-        else: flash(f"Yeniləmə xətası: {res['msg']}")
+        else:
+            flash(f"Yeniləmə xətası: {res['msg']}")
     conn.close()
     return redirect(url_for('index'))
 
@@ -278,7 +337,8 @@ def delete_store(sid):
     conn = get_db()
     conn.execute("DELETE FROM products_v2 WHERE store_id=?", (sid,))
     conn.execute("DELETE FROM stores_v2 WHERE id=?", (sid,))
-    conn.commit(); conn.close()
+    conn.commit()
+    conn.close()
     return redirect(url_for('index'))
 
 @app.route('/update-product/<int:pid>', methods=['POST'])
@@ -301,43 +361,56 @@ def update_product(pid):
 @app.route('/upload-tariffs', methods=['POST'])
 def upload_tariffs():
     f = request.files.get('file')
-    if not f: return redirect(url_for('index'))
-    conn = get_db(); count = 0
+    if not f:
+        return redirect(url_for('index'))
+    conn = get_db()
+    count = 0
     try:
         if f.filename.endswith('.csv'):
             for row in csv.reader(io.StringIO(f.stream.read().decode("UTF8", errors="ignore"))):
                 if len(row) >= 4:
                     try:
-                        val = float(str(row[3]).replace('%', '').replace(',', '.').strip())
-                        conn.execute("INSERT INTO categories (sub_category, commission_pct) VALUES (?, ?) ON CONFLICT (sub_category) DO UPDATE SET commission_pct=EXCLUDED.commission_pct", (str(row[2]).strip(), val))
+                        val = float(str(row).replace('%', '').replace(',', '.').strip())
+                        conn.execute("INSERT INTO categories (sub_category, commission_pct) VALUES (?, ?) ON CONFLICT (sub_category) DO UPDATE SET commission_pct=EXCLUDED.commission_pct", (str(row).strip(), val))
                         count += 1
-                    except Exception: pass
+                    except Exception:
+                        pass
         elif f.filename.endswith('.xlsx'):
             wb = openpyxl.load_workbook(f, data_only=True)
             for row in wb.active.iter_rows(values_only=True):
-                if row and len(row) >= 4 and row[2] and row[3] is not None:
+                if row and len(row) >= 4 and row and row is not None:
                     try:
-                        val = float(str(row[3]).replace('%', '').replace(',', '.').strip())
-                        conn.execute("INSERT INTO categories (sub_category, commission_pct) VALUES (?, ?) ON CONFLICT (sub_category) DO UPDATE SET commission_pct=EXCLUDED.commission_pct", (str(row[2]).strip(), val))
+                        val = float(str(row).replace('%', '').replace(',', '.').strip())
+                        conn.execute("INSERT INTO categories (sub_category, commission_pct) VALUES (?, ?) ON CONFLICT (sub_category) DO UPDATE SET commission_pct=EXCLUDED.commission_pct", (str(row).strip(), val))
                         count += 1
-                    except Exception: pass
-        conn.commit(); flash(f"{count} kateqoriya uğurla yükləndi!")
-    except Exception as e: flash(f"Fayl xətası: {e}")
+                    except Exception:
+                        pass
+        conn.commit()
+        flash(f"{count} kateqoriya uğurla yükləndi!")
+    except Exception as e:
+        flash(f"Fayl xətası: {e}")
     conn.close()
     return redirect(url_for('index'))
 
 @app.route('/run-bot')
 def run_bot():
-    check_subs(); conn = get_db(); upd = 0
+    check_subs()
+    conn = get_db()
+    upd = 0
     for u in conn.execute("SELECT * FROM users WHERE is_active=1").fetchall():
-        uid = u['id']; ustores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (uid,)).fetchall()
-        own = [s['name'] for s in ustores]; smap = {s['id']: s for s in ustores}
+        uid = u['id']
+        ustores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (uid,)).fetchall()
+        own = [s['name'] for s in ustores]
+        smap = {s['id']: s for s in ustores}
         for p in conn.execute("SELECT * FROM products_v2 WHERE user_id=? AND active=1 AND cost_price > 0", (uid,)).fetchall():
             st = smap.get(p['store_id'])
-            if not st: continue
+            if not st:
+                continue
             info = parse_competitors(p['product_url'], own, st['name'])
-            if not info["competitors"]: conn.execute("UPDATE products_v2 SET last_status=? WHERE id=?", ("Rəqib tapılmadı", p['id'])); continue
-            lcomp = info["competitors"][0]
+            if not info["competitors"]:
+                conn.execute("UPDATE products_v2 SET last_status=? WHERE id=?", ("Rəqib tapılmadı", p['id']))
+                continue
+            lcomp = info["competitors"]
             cp = info["own_price"] if info["own_price"] > 0 else p['current_price']
             tp = max(round(lcomp - 0.01, 2), p['min_allowed_price'])
             if abs(tp - cp) >= 0.01:
@@ -347,11 +420,17 @@ def run_bot():
                     if sync_r["ok"]:
                         conn.execute("UPDATE stores_v2 SET bearer_token=? WHERE id=?", (sync_r["token"], st['id']))
                         ok, msg = update_price_api(sync_r["token"], p['offer_id'], tp)
-                if ok: upd += 1; conn.execute("UPDATE products_v2 SET current_price=?, competitor_price=?, last_status=? WHERE id=?", (tp, lcomp, f"Yeniləndi: {tp}₼", p['id']))
-                else: conn.execute("UPDATE products_v2 SET competitor_price=?, last_status=? WHERE id=?", (lcomp, f"Xəta: {msg}", p['id']))
-            else: conn.execute("UPDATE products_v2 SET current_price=?, competitor_price=?, last_status=? WHERE id=?", (cp, lcomp, "1-ci yerdədir", p['id']))
-    conn.commit(); conn.close()
-    if request.args.get('cron') == '1': return {"status": "ok", "updated": upd}
+                if ok:
+                    upd += 1
+                    conn.execute("UPDATE products_v2 SET current_price=?, competitor_price=?, last_status=? WHERE id=?", (tp, lcomp, f"Yeniləndi: {tp}₼", p['id']))
+                else:
+                    conn.execute("UPDATE products_v2 SET competitor_price=?, last_status=? WHERE id=?", (lcomp, f"Xəta: {msg}", p['id']))
+            else:
+                conn.execute("UPDATE products_v2 SET current_price=?, competitor_price=?, last_status=? WHERE id=?", (cp, lcomp, "1-ci yerdədir", p['id']))
+    conn.commit()
+    conn.close()
+    if request.args.get('cron') == '1':
+        return {"status": "ok", "updated": upd}
     flash(f"Yoxlama bitdi! {upd} məhsul yeniləndi.")
     return redirect(url_for('index'))
 

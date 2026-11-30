@@ -220,30 +220,80 @@ def parse_products(od, uuid):
         })
     return items
 
-def parse_competitors(url, own_names, target_store=""):
+def split_js_args(text):
+    """JS arqument siyahısını icra etmədən üst səviyyəli vergüllərə görə bölür."""
+    parts, depth, start, quote, i = [], 0, 0, None, 0
+    while i < len(text):
+        c = text[i]
+        if quote:
+            if c == "\\":
+                i += 1
+            elif c == quote:
+                quote = None
+        elif c in "\"'":
+            quote = c
+        elif c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        elif c == "," and depth == 0:
+            parts.append(text[start:i])
+            start = i + 1
+        i += 1
+    parts.append(text[start:])
+    return parts
+
+def parse_offers(html):
+    """Məhsul səhifəsindəki bütün satıcı təkliflərini qaytarır; natamam oxunsa boş siyahı."""
+    m = re.search(r'window\.__UMICO__=\(function\(([^)]*)\)\{(.*?)</script>', html, re.S)
+    if not m:
+        return []
+    names, rest = m.group(1).split(","), m.group(2)
+    cut = rest.rfind("}(")
+    if cut < 0:
+        return []
+    body = rest[:cut]
+    args = rest[cut + 2:].rstrip().rstrip(";").rstrip()
+    if not args.endswith("))"):
+        return []
+    env = dict(zip(names, split_js_args(args[:-2])))
+
+    def value(tok):
+        tok = env.get(tok, tok).strip()
+        try:
+            return json.loads(tok)
+        except ValueError:
+            try:
+                return float(tok)
+            except ValueError:
+                return None
+
+    val = r'("(?:[^"\\]|\\.)*"|[\w$.]+)'
+    pattern = (r'\{uuid:' + val + r',installment_enabled:(?:(?!\{uuid:).){0,800}?retail_price:' + val +
+               r',supplier_id:' + val + r',seller:\{(?:(?!\{uuid:).){0,800}?allow_qty:')
+    offers = {}
+    for o in re.finditer(pattern, body, re.S):
+        price, supplier = value(o.group(2)), value(o.group(3))
+        if price and supplier:
+            offers[o.group(1)] = {"price": float(price), "supplier_id": str(supplier)}
+    total = re.search(r'"offerCount":\s*(\d+)', html)
+    if total and int(total.group(1)) != len(offers):
+        return []
+    return list(offers.values())
+
+def parse_competitors(url, own_uuids, my_uuid):
     info = {"own_price": 0.0, "competitors": []}
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Accept-Language": "az,en;q=0.9"}
     try:
         resp = requests.get(url, headers=headers, timeout=15)
         if resp.status_code != 200:
             return info
-        html = resp.text
-        nd = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
-        raw = nd.group(1) if nd else html
-        comps = []
-        for m_obj in re.finditer(r'"retail_price"\s*:\s*([0-9.]+)|"price"\s*:\s*([0-9.]+)', raw):
-            p_val = float(m_obj.group(1) or m_obj.group(2))
-            if p_val <= 0.1:
-                continue
-            snip = raw[max(0, m_obj.start()-300):min(len(raw), m_obj.end()+300)]
-            mn = re.search(r'"merchant_name"\s*:\s*"([^"]+)"|"merchant"\s*:\s*\{\s*"[^"]*"\s*:\s*[^,]+,\s*"name"\s*:\s*"([^"]+)"', snip)
-            m_name = (mn.group(1) or mn.group(2)).strip() if mn else ""
-            if m_name:
-                if target_store and m_name.lower() == target_store.strip().lower():
-                    info["own_price"] = p_val
-                elif m_name.lower() not in [s.strip().lower() for s in own_names]:
-                    comps.append(p_val)
-        info["competitors"] = sorted(list(set(comps)))
+        offers = parse_offers(resp.content.decode("utf-8", errors="replace"))
+        mine = [o["price"] for o in offers if o["supplier_id"] == my_uuid]
+        if not mine:
+            return info
+        info["own_price"] = min(mine)
+        info["competitors"] = sorted({o["price"] for o in offers if o["supplier_id"] not in own_uuids})
     except Exception:
         pass
     return info
@@ -396,10 +446,10 @@ def delete_client(cid):
 def save_synced_items(conn, uid, sid, items):
     for it in items:
         ex = conn.execute("SELECT id FROM products_v2 WHERE store_id=? AND offer_id=?", (sid, it["offer_id"])).fetchone()
-        purl = f"https://birmarket.az{it['product_id']}" if it["product_id"] else "https://birmarket.az"
+        purl = f"https://birmarket.az/product/{it['product_id']}" if it["product_id"] else "https://birmarket.az"
         kg = round(it["kg"] / 1000.0, 3) if it["kg"] > 50 else it["kg"]
         if ex:
-            conn.execute("UPDATE products_v2 SET name=?, current_price=? WHERE id=?", (it["name"], it["price"], ex["id"]))
+            conn.execute("UPDATE products_v2 SET name=?, current_price=?, product_url=? WHERE id=?", (it["name"], it["price"], purl, ex["id"]))
         else:
             conn.execute("INSERT INTO products_v2 (user_id, store_id, offer_id, product_url, name, sub_category, length_cm, width_cm, height_cm, weight_kg, current_price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (uid, sid, it["offer_id"], purl, it["name"], it["sub_category"], it["l"], it["w"], it["h"], kg, it["price"]))
@@ -519,13 +569,13 @@ def run_bot():
             continue
         uid = u['id']
         ustores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (uid,)).fetchall()
-        own = [s['name'] for s in ustores]
+        own = [s['merchant_uuid'] for s in ustores]
         smap = {s['id']: s for s in ustores}
         for p in conn.execute("SELECT * FROM products_v2 WHERE user_id=? AND active=1 AND cost_price > 0", (uid,)).fetchall():
             st = smap.get(p['store_id'])
             if not st:
                 continue
-            info = parse_competitors(p['product_url'], own, st['name'])
+            info = parse_competitors(p['product_url'], own, st['merchant_uuid'])
             if not info["competitors"]:
                 conn.execute("UPDATE products_v2 SET last_status=? WHERE id=?", ("Rəqib tapılmadı", p['id']))
                 continue

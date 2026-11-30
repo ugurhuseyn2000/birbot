@@ -416,15 +416,17 @@ def parse_competitors(url, own_uuids, my_uuid):
     try:
         resp = requests.get(url, headers=headers, timeout=15)
         if resp.status_code != 200:
+            info["error"] = f"Məhsul səhifəsi açılmadı (HTTP {resp.status_code})"
             return info
         offers = parse_offers(resp.content.decode("utf-8", errors="replace"))
         mine = [o["price"] for o in offers if o["supplier_id"] == my_uuid]
         if not mine:
+            info["error"] = "Səhifədən satıcılar oxunmadı" if not offers else "Satıcı siyahısında mağazanız yoxdur"
             return info
         info["own_price"] = min(mine)
         info["competitors"] = sorted({o["price"] for o in offers if o["supplier_id"] not in own_uuids})
-    except Exception:
-        pass
+    except Exception as e:
+        info["error"] = f"Səhifə xətası: {type(e).__name__}"
     return info
 
 def update_price_api(token, uuid, offer_id, new_price):
@@ -518,7 +520,7 @@ def index():
     conn.close()
     soon = (datetime.now() + timedelta(days=2)).strftime("%Y-%m-%d")
     expiring = [c for c in clients if c['expires_at'] and c['expires_at'] <= soon]
-    return render_template("index.html", expiring=expiring, user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, site_name=sn, admin_email=get_setting("admin_email"), smtp_pass=get_setting("smtp_pass"), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
+    return render_template("index.html", loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, site_name=sn, admin_email=get_setting("admin_email"), smtp_pass=get_setting("smtp_pass"), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
 
 @app.route('/save-settings', methods=['POST'])
 @admin_required
@@ -760,7 +762,7 @@ def resync_stores():
 def process_product(conn, p, st, own):
     info = parse_competitors(p['product_url'], own, st['merchant_uuid'])
     if not info["competitors"]:
-        conn.execute("UPDATE products_v2 SET last_status=? WHERE id=?", ("Rəqib tapılmadı", p['id']))
+        conn.execute("UPDATE products_v2 SET last_status=? WHERE id=?", (info.get("error") or "Rəqib tapılmadı", p['id']))
         return 0
     lcomp = info["competitors"][0]
     cp = info["own_price"] or p['current_price']
@@ -788,11 +790,16 @@ def run_cycle(only_user=None):
         return 0
     upd = 0
     try:
-        if due("subs", 3600):
-            check_subs()
-        sync_tariffs()
-        if due("resync", 3600):
-            resync_stores()
+        errors = []
+        tasks = [("abunəlik", 3600, check_subs), ("tarif", 600, sync_tariffs), ("mağaza yeniləmə", 3600, resync_stores)]
+        for title, every, task in tasks:
+            if due(title, every):
+                set_loop_status(f"{title} yoxlanır")
+                try:
+                    task()
+                except Exception as e:
+                    errors.append(f"{title}: {e}")
+        checked = 0
         conn = get_db()
         try:
             today = datetime.now().strftime("%Y-%m-%d")
@@ -807,17 +814,27 @@ def run_cycle(only_user=None):
                 for p in conn.execute("SELECT * FROM products_v2 WHERE user_id=? AND active=1 AND cost_price > 0 AND min_allowed_price > 0", (u['id'],)).fetchall():
                     if p['store_id'] not in smap:
                         continue
+                    checked += 1
+                    set_loop_status(f"məhsul yoxlanır: {p['name'][:40]}")
                     try:
                         upd += process_product(conn, p, smap[p['store_id']], own)
                         conn.commit()
                     except Exception as e:
                         conn.rollback()
-                        print("Məhsul xətası:", p['id'], e)
+                        errors.append(f"məhsul {p['id']}: {e}")
         finally:
             conn.close()
+        set_loop_status(f"dövr bitdi: {checked} məhsul yoxlandı, {upd} qiymət dəyişdi" + (f". Xəta: {'; '.join(errors)[:300]}" if errors else ""))
     finally:
         cycle_lock.release()
     return upd
+
+def set_loop_status(text):
+    now = datetime.utcnow() + timedelta(hours=4)  # Bakı vaxtı
+    try:
+        save_settings_values({"loop_status": f"{now:%d.%m %H:%M:%S} — {text}"})
+    except Exception as e:
+        print("Status yazılmadı:", e)
 
 def auto_loop():
     interval = max(int(os.environ.get("RUN_INTERVAL", 20)), 15)
@@ -825,7 +842,7 @@ def auto_loop():
         try:
             run_cycle()
         except Exception as e:
-            print("Dövr xətası:", e)
+            set_loop_status(f"dövr xətası: {e}"[:300])
         time.sleep(interval)
 
 @app.route('/run-bot')
@@ -841,7 +858,17 @@ def run_bot():
     flash(f"Yoxlama bitdi! {upd} məhsul yeniləndi.")
     return redirect(url_for('index'))
 
-if __name__ == '__main__':
-    if os.environ.get("AUTO_RUN", "1") != "0":
+loop_started = threading.Event()
+
+def start_auto_loop():
+    if os.environ.get("AUTO_RUN", "1") != "0" and not loop_started.is_set():
+        loop_started.set()
         threading.Thread(target=auto_loop, daemon=True).start()
+
+@app.before_request
+def ensure_auto_loop():
+    start_auto_loop()
+
+if __name__ == '__main__':
+    start_auto_loop()
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))

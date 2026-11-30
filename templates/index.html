@@ -69,6 +69,7 @@ th{color:#94a3b8;background:#0f172a}
 </table></div>
 
 <div class="card"><h3>📦 Mağaza Məhsulları</h3>
+<small>Bot: {% if auto_on %}{{ loop_status }}{% else %}avtomatik rejim söndürülüb (AUTO_RUN=0){% endif %}</small>
 <table><tr><th>Mağaza</th><th>Məhsul / Kateqoriya</th><th>Ölçü/Çəki</th><th>Maya Dəyəri</th><th>Marja</th><th>Alt Limit</th><th>Sizin Qiymət</th><th>Rəqib</th><th>Status</th><th>Yadda Saxla</th></tr>
 {% for p in products %}<tr>
 <form method="POST" action="/update-product/{{ p['id'] }}">

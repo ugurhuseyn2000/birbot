@@ -1,5 +1,6 @@
 import os, re, json, base64, random, string, smtplib, requests, openpyxl, csv, io, threading, time
 from email.mime.text import MIMEText
+from urllib.parse import quote
 from datetime import datetime, timedelta
 from functools import wraps
 from flask import Flask, render_template, request, redirect, url_for, flash, session
@@ -479,13 +480,67 @@ def check_subs():
                     print("Bildiriş göndərilmədi:", e)
     conn.commit()
     conn.close()
+BM_LOGIN = re.compile(r"^\+?(\d{9,15})-\d+$")
+login_attempts = {}  # IP -> son cəhdlərin vaxtı
+
+def too_many_attempts():
+    ip = request.headers.get("X-Forwarded-For", request.remote_addr or "").split(",")[-1].strip()
+    recent = [t for t in login_attempts.get(ip, []) if time.time() - t < 600]
+    login_attempts[ip] = recent + [time.time()]
+    return len(recent) >= 8
+
+def find_store_owner(conn, bm_login, uuid):
+    return conn.execute("SELECT s.id AS store_id, u.id AS user_id, u.role, u.is_active FROM stores_v2 s JOIN users u ON u.id = s.user_id WHERE s.bm_login=? OR s.merchant_uuid=? ORDER BY (u.role='admin') DESC, s.id LIMIT 1", (bm_login, uuid)).fetchone()
+
+def birmarket_login(bm_login, bm_password):
+    """Müştəri girişi: şifrəni Birmarket yoxlayır. (user_id, mesaj) qaytarır."""
+    res = login_and_sync_birmarket(bm_login, bm_password)
+    if not res["ok"]:
+        return None, f"Birmarket girişi alınmadı: {res['msg']}"
+    conn = get_db()
+    try:
+        owner = find_store_owner(conn, bm_login, res["uuid"])
+        if owner and owner['role'] == 'admin':
+            return None, "Bu mağaza admin hesabına bağlıdır, admin ünvanından daxil olun."
+        if owner:
+            uid, sid, active = owner['user_id'], owner['store_id'], owner['is_active']
+            conn.execute("UPDATE stores_v2 SET bm_login=?, bm_password=?, bearer_token=?, name=? WHERE id=?", (bm_login, bm_password, res["token"], res["store_name"], sid))
+        else:
+            # yeni müştəri ödəniş edib admin aktivləşdirənə qədər deaktiv qalır
+            phone = BM_LOGIN.match(bm_login).group(1)
+            yesterday = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+            random_pw = base64.urlsafe_b64encode(os.urandom(18)).decode()
+            uid = conn.execute("INSERT INTO users (username, password, role, whatsapp, is_active, expires_at) VALUES (?, ?, 'client', ?, 0, ?) RETURNING id",
+                (bm_login, random_pw, phone, yesterday)).fetchone()['id']
+            sid = conn.execute("INSERT INTO stores_v2 (user_id, name, bm_login, bm_password, merchant_uuid, bearer_token) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+                (uid, res["store_name"], bm_login, bm_password, res["uuid"], res["token"])).fetchone()['id']
+            active = 0
+        save_synced_items(conn, uid, sid, res["items"])
+        conn.commit()
+    finally:
+        conn.close()
+    if not active:
+        return None, "Hesabınız qeydə alındı. Abunəlik aktivləşdirildikdən sonra daxil ola biləcəksiniz."
+    return uid, ""
+
 @app.route('/login', methods=['POST'])
 def login():
-    conn = get_db()
-    u = conn.execute("SELECT * FROM users WHERE username=? AND password=?", (request.form['username'].strip(), request.form['password'].strip())).fetchone()
-    conn.close()
+    name, pwd = request.form['username'].strip(), request.form['password'].strip()
     is_admin_dom = "birbotadmin" in request.host.lower()
-    if not u:
+    if too_many_attempts():
+        flash("Çox sayda cəhd edildi, 10 dəqiqə sonra yoxlayın.")
+        return redirect(url_for('index'))
+    conn = get_db()
+    u = conn.execute("SELECT * FROM users WHERE username=? AND password=?", (name, pwd)).fetchone()
+    conn.close()
+    if not u and not is_admin_dom and BM_LOGIN.match(name):
+        uid, message = birmarket_login(name, pwd)
+        if uid:
+            session.clear()
+            session['user_id'] = uid
+        else:
+            flash(message)
+    elif not u:
         flash("Login və ya şifrə yanlışdır!")
     elif is_admin_dom and u['role'] != 'admin':
         flash("Bu ünvan yalnız Admin üçündür!")
@@ -494,8 +549,18 @@ def login():
     elif u['is_active'] == 0:
         flash("Abunəliyiniz deaktiv edilib!")
     else:
+        session.clear()
         session['user_id'] = u['id']
     return redirect(url_for('index'))
+
+def whatsapp_link(client, site_name):
+    phone = re.sub(r"\D", "", client.get('whatsapp') or "")
+    if phone.startswith("0"):
+        phone = "994" + phone.lstrip("0")
+    if not phone:
+        return ""
+    text = f"Salam! {site_name} abunəliyinizin vaxtı {client['expires_at']} tarixində bitir. Botun işləməsi üçün ödənişi etməyinizi xahiş edirik."
+    return f"https://wa.me/{phone}?text={quote(text)}"
 
 @app.route('/logout')
 def logout():
@@ -520,7 +585,12 @@ def index():
     conn.close()
     soon = (datetime.now() + timedelta(days=2)).strftime("%Y-%m-%d")
     expiring = [c for c in clients if c['expires_at'] and c['expires_at'] <= soon]
-    return render_template("index.html", loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, site_name=sn, admin_email=get_setting("admin_email"), smtp_pass=get_setting("smtp_pass"), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
+    for c in clients:
+        c['wa_link'] = whatsapp_link(c, sn)
+    days_left = None
+    if user['role'] == 'client' and user['expires_at']:
+        days_left = (datetime.strptime(user['expires_at'], "%Y-%m-%d").date() - datetime.now().date()).days
+    return render_template("index.html", days_left=days_left, is_users_domain="birbotusers" in request.host.lower(), loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, site_name=sn, admin_email=get_setting("admin_email"), smtp_pass=get_setting("smtp_pass"), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
 
 @app.route('/save-settings', methods=['POST'])
 @admin_required
@@ -573,7 +643,9 @@ def extend_client(cid):
 @admin_required
 def delete_client(cid):
     conn = get_db()
-    conn.execute("DELETE FROM users WHERE id=?", (cid,))
+    conn.execute("DELETE FROM products_v2 WHERE user_id=?", (cid,))
+    conn.execute("DELETE FROM stores_v2 WHERE user_id=?", (cid,))
+    conn.execute("DELETE FROM users WHERE id=? AND role='client'", (cid,))
     conn.commit()
     conn.close()
     return redirect(url_for('index'))

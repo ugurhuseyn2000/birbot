@@ -17,9 +17,10 @@ th{color:#94a3b8;background:#0f172a}
 <div style="max-width:350px;margin:80px auto;background:#1e293b;padding:30px;border-radius:12px;text-align:center">
 <h2>🛡️ {{ site_name }}</h2>
 {% with m=get_flashed_messages() %}{% if m %}<p style="color:#f87171">{{ m }}</p>{% endif %}{% endwith %}
+{% if is_users_domain %}<p style="color:#94a3b8"><small>Birmarket satıcı login və şifrənizlə daxil olun. Bot qiymətləri sizin adınızdan dəyişəcək, giriş məlumatları bunun üçün saxlanılır.</small></p>{% endif %}
 <form method="POST" action="/login">
-<input type="text" name="username" placeholder="İstifadəçi adı" required style="width:90%"><br>
-<input type="password" name="password" placeholder="Şifrə" required style="width:90%"><br>
+<input type="text" name="username" placeholder="{% if is_users_domain %}Birmarket mağaza logini{% else %}İstifadəçi adı{% endif %}" required style="width:90%"><br>
+<input type="password" name="password" placeholder="{% if is_users_domain %}Birmarket şifrəsi{% else %}Şifrə{% endif %}" required style="width:90%"><br>
 <button type="submit" class="btn-blue" style="width:96%;margin-top:10px">Daxil Ol</button>
 </form></div>
 {% else %}
@@ -29,8 +30,9 @@ th{color:#94a3b8;background:#0f172a}
 <div><a href="/logout"><button class="btn-red" style="padding:8px 14px">Çıxış</button></a></div>
 </div>
 {% with m=get_flashed_messages() %}{% if m %}{% for msg in m %}<div class="alert">{{ msg }}</div>{% endfor %}{% endif %}{% endwith %}
+{% if days_left is not none and days_left <= 2 %}<div class="alert" style="background:#b45309">⏰ Abunəliyinizə {{ days_left }} gün qalıb ({{ user['expires_at'] }}). Ödəniş edilməsə bot dayanacaq.</div>{% endif %}
 {% if user['role'] == 'admin' %}
-{% for c in expiring %}<div class="alert" style="background:#b45309">⏰ {{ c['username'] }}: abunəlik {{ c['expires_at'] }} tarixində bitir{% if not c['is_active'] %} (deaktivdir){% endif %}</div>{% endfor %}
+{% for c in expiring %}<div class="alert" style="background:#b45309">⏰ {{ c['username'] }}: abunəlik {{ c['expires_at'] }} tarixində bitir{% if not c['is_active'] %} (deaktivdir){% endif %}{% if c['wa_link'] %} <a href="{{ c['wa_link'] }}" target="_blank" rel="noopener" style="color:#fff;font-weight:bold">📲 WhatsApp-da xatırlat</a>{% endif %}</div>{% endfor %}
 <div class="grid">
 <div class="card"><h3>⚙️ Platforma Ayarları və Bildirişlər</h3>
 <form method="POST" action="/save-settings">

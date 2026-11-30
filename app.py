@@ -75,29 +75,41 @@ def get_setting(key, default=""):
     conn.close()
     return row['value'] if row else default
 
-def get_logistics_cost(price, l_cm, w_cm, h_cm, weight_kg):
-    if price <= 10.0:
-        return 0.0
-    l_m, w_m, h_m = l_cm / 100.0, w_cm / 100.0, h_cm / 100.0
-    vol, side = l_m * w_m * h_m, max(l_m, w_m, h_m)
-    if weight_kg > 60.0 or vol > 0.46:
-        cls = "EXTRA"
-    elif weight_kg > 30.0 or vol > 0.12 or side > 1.2:
-        cls = "OVERSIZED"
-    elif weight_kg > 1.0 or vol > 0.0038 or side > 0.35:
-        cls = "STANDARD"
-    else:
-        cls = "PACKAGE"
-    rates = {"PACKAGE": 1.0, "STANDARD": 2.0, "OVERSIZED": 7.0, "EXTRA": 12.0} if price <= 50.0 else {"PACKAGE": 2.0, "STANDARD": 5.0, "OVERSIZED": 11.0, "EXTRA": 15.0}
-    return rates[cls]
+CLASSES = ["PACKAGE", "STANDARD", "OVERSIZED", "EXTRA"]
 
-def calc_min_price(cost, margin_val, margin_type, comm_pct, l, w, h, kg):
+# Excel-də "Logistika" vərəqi yüklənməyibsə istifadə olunan tariflər (01.10.2026)
+DEFAULT_LOGISTICS = {
+    # sinfə keçmək üçün aşılmalı hədlər: çəki (kq), həcm (m³), maks. tərəf (m)
+    "limits": {"STANDARD": [1, 0.0038, 0.35], "OVERSIZED": [30, 0.12, 1.2], "EXTRA": [60, 0.46, None]},
+    # [məbləğ bundan çoxdursa, PACKAGE, STANDARD, OVERSIZED, EXTRA]
+    "rates": [[0, 0, 0, 0, 0], [10, 1, 2, 7, 12], [50, 2, 5, 11, 15]]
+}
+
+def load_logistics():
+    raw = get_setting("logistics")
+    return json.loads(raw) if raw else DEFAULT_LOGISTICS
+
+def get_logistics_cost(price, l_cm, w_cm, h_cm, weight_kg, logistics):
+    l_m, w_m, h_m = l_cm / 100.0, w_cm / 100.0, h_cm / 100.0
+    measured = (weight_kg, l_m * w_m * h_m, max(l_m, w_m, h_m))
+    cls = 0
+    for i, name in enumerate(CLASSES[1:], start=1):
+        if any(limit is not None and v > limit for v, limit in zip(measured, logistics["limits"][name])):
+            cls = i
+    cost = 0.0
+    for row in sorted(logistics["rates"]):
+        if price > row[0]:
+            cost = row[cls + 1]
+    return cost
+
+def calc_min_price(cost, margin_val, margin_type, comm_pct, l, w, h, kg, logistics=None):
     if cost <= 0:
         return 0.0
+    logistics = logistics or load_logistics()
     profit = (cost * (margin_val / 100.0)) if margin_type == 'pct' else margin_val
     p = cost + profit + 0.15
     for _ in range(15):
-        needed = cost + profit + max(p * (comm_pct / 100.0), 0.12) + (p * 0.015) + get_logistics_cost(p, l, w, h, kg)
+        needed = cost + profit + max(p * (comm_pct / 100.0), 0.12) + (p * 0.015) + get_logistics_cost(p, l, w, h, kg, logistics)
         if abs(needed - p) < 0.005:
             return round(needed, 2)
         p = needed
@@ -545,6 +557,26 @@ def parse_tariffs(filename, data):
             result[str(row[ci]).strip()] = rate
     return result
 
+def parse_logistics(filename, data):
+    """İstəyə bağlı "Logistika" vərəqini oxuyur; yoxdursa None."""
+    if not filename.lower().endswith('.xlsx'):
+        return None
+    wb = openpyxl.load_workbook(io.BytesIO(data), data_only=True, read_only=True)
+    if "Logistika" not in wb.sheetnames:
+        return None
+    limits, rates = {}, []
+    for row in wb["Logistika"].iter_rows(values_only=True):
+        row = list(row) + [None] * 5
+        if row[0] in CLASSES[1:]:
+            limits[row[0]] = [float(x) if x not in (None, "") else None for x in row[1:4]]
+        elif isinstance(row[0], (int, float)):
+            if any(not isinstance(x, (int, float)) for x in row[1:5]):
+                raise ValueError("Logistika vərəqində boş və ya səhv tarif var")
+            rates.append([float(x) for x in row[:5]])
+    if set(limits) != set(CLASSES[1:]) or not rates:
+        raise ValueError("Logistika vərəqi natamamdır")
+    return {"limits": limits, "rates": rates}
+
 @app.route('/upload-tariffs', methods=['POST'])
 @admin_required
 def upload_tariffs():
@@ -552,7 +584,9 @@ def upload_tariffs():
     if not f:
         return redirect(url_for('index'))
     try:
-        rates = parse_tariffs(f.filename, f.read())
+        data = f.read()
+        rates = parse_tariffs(f.filename, data)
+        new_logistics = parse_logistics(f.filename, data)
         if not rates:
             raise ValueError("Faylda tarif tapılmadı, köhnə tariflər saxlanıldı")
         conn = get_db()
@@ -564,8 +598,11 @@ def upload_tariffs():
                 chunk = values[i:i + 500]
                 conn.execute("INSERT INTO categories (sub_category, commission_pct) VALUES " + ",".join(["(?, ?)"] * len(chunk)),
                     [x for pair in chunk for x in pair])
+            if new_logistics:
+                conn.execute("INSERT INTO settings (key, value) VALUES ('logistics', ?) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value", (json.dumps(new_logistics),))
+            logistics = new_logistics or load_logistics()
             for p in conn.execute("SELECT * FROM products_v2 WHERE cost_price > 0").fetchall():
-                min_p = calc_min_price(p['cost_price'], p['margin_val'], p['margin_type'], rates.get(p['sub_category'], 15.0), p['length_cm'], p['width_cm'], p['height_cm'], p['weight_kg'])
+                min_p = calc_min_price(p['cost_price'], p['margin_val'], p['margin_type'], rates.get(p['sub_category'], 15.0), p['length_cm'], p['width_cm'], p['height_cm'], p['weight_kg'], logistics)
                 conn.execute("UPDATE products_v2 SET min_allowed_price=? WHERE id=?", (min_p, p['id']))
             conn.commit()
         finally:

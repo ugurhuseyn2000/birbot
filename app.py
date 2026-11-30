@@ -44,6 +44,8 @@ def init_db():
     conn.execute('CREATE TABLE IF NOT EXISTS categories (id SERIAL PRIMARY KEY, sub_category TEXT UNIQUE NOT NULL, commission_pct REAL NOT NULL)')
     conn.execute('CREATE TABLE IF NOT EXISTS products_v2 (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, store_id INTEGER NOT NULL, offer_id TEXT NOT NULL, product_url TEXT NOT NULL, name TEXT NOT NULL, sub_category TEXT, cost_price REAL DEFAULT 0.0, margin_val REAL DEFAULT 0.0, margin_type TEXT DEFAULT \'azn\', length_cm REAL DEFAULT 10.0, width_cm REAL DEFAULT 10.0, height_cm REAL DEFAULT 10.0, weight_kg REAL DEFAULT 0.5, current_price REAL DEFAULT 0.0, min_allowed_price REAL DEFAULT 0.0, competitor_price REAL DEFAULT 0.0, last_status TEXT DEFAULT \'Maya daxil edin\', active INTEGER DEFAULT 1)')
     conn.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS max_months INTEGER DEFAULT 0")
+    conn.execute("ALTER TABLE stores_v2 ADD COLUMN IF NOT EXISTS approved INTEGER DEFAULT 1")
+    conn.execute("ALTER TABLE stores_v2 ADD COLUMN IF NOT EXISTS expires_at TEXT")
     conn.commit()
     conn.close()
 
@@ -598,7 +600,11 @@ def index():
     products = conn.execute("SELECT p.*, s.name as store_name FROM products_v2 p JOIN stores_v2 s ON p.store_id = s.id WHERE p.user_id=? ORDER BY p.id DESC", (user['id'],)).fetchall()
     clients = conn.execute("SELECT * FROM users WHERE role='client'").fetchall() if user['role'] == 'admin' else []
     cat_count = conn.execute("SELECT COUNT(*) as cnt FROM categories").fetchone()['cnt']
+    soon_date = (datetime.now() + timedelta(days=2)).strftime("%Y-%m-%d")
+    store_requests = conn.execute("SELECT s.id, s.name, s.bm_login, s.approved, s.expires_at, u.username, u.whatsapp FROM stores_v2 s JOIN users u ON u.id = s.user_id WHERE u.role='client' AND (s.approved=0 OR s.expires_at <= ?)", (soon_date,)).fetchall() if user['role'] == 'admin' else []
     conn.close()
+    for r in store_requests:
+        r['wa_link'] = whatsapp_link(r, sn) if r['approved'] else ""
     soon = (datetime.now() + timedelta(days=2)).strftime("%Y-%m-%d")
     expiring = [c for c in clients if c['expires_at'] and c['expires_at'] <= soon]
     for c in clients:
@@ -606,7 +612,7 @@ def index():
     days_left = None
     if user['role'] == 'client' and user['expires_at']:
         days_left = (datetime.strptime(user['expires_at'], "%Y-%m-%d").date() - datetime.now().date()).days
-    return render_template("index.html", days_left=days_left, loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, site_name=sn, admin_email=get_setting("admin_email"), smtp_pass=get_setting("smtp_pass"), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
+    return render_template("index.html", store_requests=store_requests, today=datetime.now().strftime("%Y-%m-%d"), days_left=days_left, loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, site_name=sn, admin_email=get_setting("admin_email"), smtp_pass=get_setting("smtp_pass"), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
 
 @app.route('/save-settings', methods=['POST'])
 @admin_required
@@ -619,6 +625,20 @@ def save_settings():
     recalc_min_prices()
     flash("Ayarlar yadda saxlanıldı!")
     return redirect(url_for('index'))
+
+@app.route('/approve-store/<int:sid>')
+@admin_required
+def approve_store(sid):
+    conn = get_db()
+    exp = (datetime.now() + timedelta(days=30)).strftime("%Y-%m-%d")
+    conn.execute("UPDATE stores_v2 SET approved=1, expires_at=? WHERE id=?", (exp, sid))
+    conn.commit()
+    conn.close()
+    flash("Mağaza təsdiqləndi: +30 gün")
+    return redirect(url_for('index'))
+
+def store_active(st, today):
+    return bool(st['approved']) and (not st['expires_at'] or st['expires_at'] >= today)
 
 @app.route('/toggle-client/<int:cid>')
 @admin_required
@@ -676,14 +696,22 @@ def add_store():
     sname = res["store_name"]
     if isinstance(sname, dict):
         sname = sname.get("az") or sname.get("name") or lgn
+    approved = 1 if current_user()['role'] == 'admin' else 0
     conn = get_db()
-    cur = conn.execute("INSERT INTO stores_v2 (user_id, name, bm_login, bm_password, merchant_uuid, bearer_token) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
-        (session['user_id'], str(sname), lgn, pwd, str(res["uuid"] or "auto"), str(res["token"])))
+    if conn.execute("SELECT id FROM stores_v2 WHERE bm_login=? OR merchant_uuid=?", (lgn, str(res["uuid"]))).fetchone():
+        conn.close()
+        flash("Bu mağaza artıq sistemdə var.")
+        return redirect(url_for('index'))
+    cur = conn.execute("INSERT INTO stores_v2 (user_id, name, bm_login, bm_password, merchant_uuid, bearer_token, approved) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        (session['user_id'], str(sname), lgn, pwd, str(res["uuid"] or "auto"), str(res["token"]), approved))
     sid = cur.fetchone()['id']
     save_synced_items(conn, session['user_id'], sid, res["items"])
     conn.commit()
     conn.close()
-    flash(f"Mağaza qoşuldu ({sname}) və {len(res['items'])} məhsul çəkildi!")
+    if approved:
+        flash(f"Mağaza qoşuldu ({sname}) və {len(res['items'])} məhsul çəkildi!")
+    else:
+        flash(f"{sname} əlavə edildi ({len(res['items'])} məhsul). Abunəlik təsdiqlənəndən sonra aktivləşəcək.")
     return redirect(url_for('index'))
 
 @app.route('/sync-store/<int:sid>')
@@ -896,7 +924,7 @@ def run_cycle(only_user=None):
                 stores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (u['id'],)).fetchall()
                 # eyni hesabdakı mağazalar bir-birinə rəqib sayılmır
                 own = [s['merchant_uuid'] for s in stores]
-                smap = {s['id']: s for s in stores}
+                smap = {s['id']: s for s in stores if store_active(s, today)}
                 for p in conn.execute("SELECT * FROM products_v2 WHERE user_id=? AND active=1 ORDER BY (cost_price > 0) DESC, id", (u['id'],)).fetchall():
                     if p['store_id'] not in smap:
                         continue

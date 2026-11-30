@@ -32,6 +32,7 @@ th{color:#94a3b8;background:#0f172a}
 {% with m=get_flashed_messages() %}{% if m %}{% for msg in m %}<div class="alert">{{ msg }}</div>{% endfor %}{% endif %}{% endwith %}
 {% if days_left is not none and days_left <= 2 %}<div class="alert" style="background:#b45309">⏰ Abunəliyinizə {{ days_left }} gün qalıb ({{ user['expires_at'] }}). Ödəniş edilməsə bot dayanacaq.</div>{% endif %}
 {% if user['role'] == 'admin' %}
+{% for r in store_requests %}<div class="alert" style="background:#7c3aed">🏪 {{ r['name'] }} ({{ r['bm_login'] }}), müştəri {{ r['username'] }}: {% if not r['approved'] %}təsdiq gözləyir{% else %}abunəlik {{ r['expires_at'] }}{% endif %} <a href="/approve-store/{{ r['id'] }}"><button>Təsdiq et +30g</button></a>{% if r['wa_link'] %} <a href="{{ r['wa_link'] }}" target="_blank" rel="noopener" style="color:#fff">📲 Xatırlat</a>{% endif %}</div>{% endfor %}
 {% for c in expiring %}<div class="alert" style="background:#b45309">⏰ {{ c['username'] }}: abunəlik {{ c['expires_at'] }} tarixində bitir{% if not c['is_active'] %} (deaktivdir){% endif %}{% if c['wa_link'] %} <a href="{{ c['wa_link'] }}" target="_blank" rel="noopener" style="color:#fff;font-weight:bold">📲 WhatsApp-da xatırlat</a>{% endif %}</div>{% endfor %}
 <div class="grid">
 <div class="card"><h3>⚙️ Platforma Ayarları və Bildirişlər</h3>
@@ -60,8 +61,9 @@ th{color:#94a3b8;background:#0f172a}
 <input type="text" name="bm_login" placeholder="Mağaza logini (994XXXXXXXXX-XXXXX)" required style="width:32%">
 <input type="password" name="bm_password" placeholder="Mağaza şifrəsi" required style="width:28%">
 <button type="submit">+ Qoş və Məhsulları Çək</button></form>
-<table><tr><th>Mağaza</th><th>Login</th><th>UUID</th><th>Əməliyyat</th></tr>
+<table><tr><th>Mağaza</th><th>Login</th><th>UUID</th><th>Status</th><th>Əməliyyat</th></tr>
 {% for s in stores %}<tr><td><b>{{ s['name'] }}</b></td><td>{{ s['bm_login'] }}</td><td>{{ s['merchant_uuid'] }}</td>
+<td>{% if not s['approved'] %}<span style="color:#fbbf24">Təsdiq gözləyir</span>{% elif s['expires_at'] and s['expires_at'] < today %}<span style="color:#f87171">Abunəlik bitib</span>{% else %}<span style="color:#4ade80">Aktiv{% if s['expires_at'] %} ({{ s['expires_at'] }}){% endif %}</span>{% endif %}</td>
 <td><a href="/sync-store/{{ s['id'] }}"><button class="btn-blue" style="padding:5px 9px;font-size:12px">🔄 Məhsulları Yenilə</button></a> <a href="/delete-store/{{ s['id'] }}"><button class="btn-red">Sil</button></a></td></tr>{% endfor %}
 </table></div>
 

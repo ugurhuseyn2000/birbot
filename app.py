@@ -114,7 +114,7 @@ def login_and_sync_birmarket(bm_login, bm_password):
         "Referer": "https://business.umico.az/"
     }
     try:
-        r = s.post("https://business.umico.az", json={"username": bm_login, "password": bm_password}, headers=headers, timeout=15)
+        r = s.post("https://bbu.umico.az/api/v1/auth/sign-in", json={"username": bm_login, "password": bm_password}, headers={**headers, "Authorization": "Bearer null", "Accept-Language": "az", "Content-Language": "az", "Referer": "https://business.umico.az/sign-in"}, timeout=15)
         if r.status_code not in (200, 201):
             res["msg"] = f"Giriş rədd edildi (HTTP {r.status_code})"
             return res
@@ -122,12 +122,14 @@ def login_and_sync_birmarket(bm_login, bm_password):
             res["msg"] = "Server boş cavab qaytardı"
             return res
         d = r.json()
-        tok = d.get("access_token") or ""
+        inner = d.get("data") if isinstance(d.get("data"), dict) else d
+        tok = inner.get("access_token") or inner.get("token") or inner.get("accessToken") or ""
         if not tok:
-            res["msg"] = "Token alına bilmədi"
+            # yalnız sahə adları göstərilir, dəyərlər yox
+            res["msg"] = f"Token alına bilmədi. Cavab sahələri: {', '.join(d.keys())} / {', '.join(inner.keys())}"
             return res
         res["token"] = f"Bearer {tok}"
-        res["uuid"] = str(d.get("partner_ext_id") or "")
+        res["uuid"] = str(inner.get("partner_ext_id") or "")
         auth_headers = {
             "Authorization": res["token"],
             "User-Agent": headers["User-Agent"],

@@ -16,6 +16,7 @@
 </header>
 <div class="card">
  <span class="badge {% if o.is_new %}wait{% elif o.cancelled %}bad{% else %}ok{% endif %}">{{ o.state }}</span>
+ {% if o.cancel_reason %}<div class="note warn" style="margin-top:8px">Ləğv səbəbi: {{ o.cancel_reason }}</div>{% endif %}
  <div class="muted" style="margin:8px 0">{{ o.store }} · {{ o.date }}</div>
  {% for i in o["items"] %}<div class="row" style="margin:10px 0">{% if i.img %}<img src="{{ i.img }}" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:8px">{% endif %}<div><b>{{ i.name }}</b><div class="muted">{{ i.brand }} · SKU {{ i.sku }} · {{ i.price }} ₼ × {{ i.qty }}</div></div></div>{% endfor %}
  <table class="products"><tbody>
@@ -28,6 +29,7 @@
   {% if o.to_logistics %}<tr><td>Çatdırılmaya verildi</td><td>{{ o.to_logistics }}</td></tr>{% endif %}
   {% if o.note %}<tr><td>Qeyd</td><td>{{ o.note }}</td></tr>{% endif %}
  </tbody></table>
+ {% if history %}<h3 style="margin:16px 0 6px">Sifariş tarixçəsi</h3>{% for when, name in history %}<div class="row" style="margin:4px 0"><span class="muted">{{ when }}</span> <span class="badge ok">{{ name }}</span></div>{% endfor %}{% endif %}
  <div class="actions" style="margin-top:14px"><a class="btn" target="_blank" href="{{ url_for('order_label', sid=o.sid, oid=o.id) }}">🏷 Etiket (PDF)</a></div>
 </div>
 </div>

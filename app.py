@@ -717,6 +717,7 @@ def parse_order(o, store_name, sid=0):
     ship = o.get("shipping") or {}
     return {
         "id": o.get("id"), "sid": sid, "code": code,
+        "cancel_reason": (o.get("cancel_reason") or {}).get("name") or "" if isinstance(o.get("cancel_reason"), dict) else str(o.get("cancel_reason") or ""),
         "package_id": o.get("package_id") or "",
         "ship_code": (ship.get("method") or {}).get("code") or "",
         "supplier": (o.get("supplier") or {}).get("name") or "",
@@ -869,6 +870,42 @@ def make_act_pdf(orders, store_name, legal):
     doc.build(els)
     return buf
 
+def order_history(st, oid):
+    """Sifariş status tarixçəsi: [(vaxt, status)]."""
+    url = f"https://umico.az/mp-order/api/v1/merchant/orders/{quote(oid, safe='')}/history"
+    token = st['bearer_token'].replace("Bearer ", "", 1)
+    try:
+        for auth in (token, "Bearer " + token):
+            r = requests.get(url, timeout=20, headers={"Authorization": auth, "Accept": "application/json", "Accept-Language": "az",
+                             "Origin": "https://business.umico.az", "Referer": "https://business.umico.az/"})
+            if r.status_code not in (401, 403):
+                break
+        if r.status_code != 200:
+            return []
+        body = r.json()
+        items = body.get("data", body) if isinstance(body, dict) else body
+        if isinstance(items, dict):
+            items = next((v for v in items.values() if isinstance(v, list)), [])
+        out = []
+        for it in items or []:
+            if not isinstance(it, dict):
+                continue
+            when = next((it[k] for k in ("created_at", "changed_at", "updated_at", "date", "time", "timestamp", "at") if it.get(k)), "")
+            name = ""
+            for k in ("state", "status", "name", "title", "to_state"):
+                v = it.get(k)
+                if isinstance(v, dict):
+                    name = v.get("name") or v.get("code") or ""
+                elif isinstance(v, str):
+                    name = v
+                if name:
+                    break
+            out.append((baku_time(when) if when else "", name))
+        out.sort(key=lambda x: x[0], reverse=True)
+        return out
+    except Exception:
+        return []
+
 @app.route('/orders/<int:sid>/<oid>')
 @login_required
 def order_card(sid, oid):
@@ -876,7 +913,7 @@ def order_card(sid, oid):
     o = find_order(st, oid)
     if not o:
         abort(404)
-    return render_template("order.html", o=o, site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"))
+    return render_template("order.html", o=o, history=order_history(st, oid), site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"))
 
 def birmarket_label(st, o):
     """Birmarketin öz etiket PDF-i: (bytes, mənbə)."""

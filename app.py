@@ -717,6 +717,10 @@ def parse_order(o, store_name, sid=0):
     ship = o.get("shipping") or {}
     return {
         "id": o.get("id"), "sid": sid, "code": code,
+        "ship_code": (ship.get("method") or {}).get("code") or "",
+        "supplier": (o.get("supplier") or {}).get("name") or "",
+        "pudo_name": (ship.get("sorting_pudo_point") or {}).get("name") or "",
+        "pudo_addr": ", ".join(str(v) for v in (ship.get("address") or {}).values() if isinstance(v, str) and v),
         "customer": (o.get("customer") or {}).get("name") or "",
         "ship_method": (ship.get("method") or {}).get("name") or "",
         "pickup": f"{baku_time(o.get('pickup_to'))} · {o.get('pickup_eta_range') or ''}" if o.get("pickup_to") else "",
@@ -809,22 +813,33 @@ def make_labels_pdf(orders):
     from io import BytesIO
     from reportlab.pdfgen import canvas
     from reportlab.graphics.barcode import code128
+    from reportlab.lib import colors
     pdf_fonts()
     buf = BytesIO()
-    W, H = 100 * 2.835, 150 * 2.835
+    mm = 2.835
+    W, H = 100 * mm, 70 * mm
     c = canvas.Canvas(buf, pagesize=(W, H))
+    m = 4 * mm
     for o in orders:
-        c.setFont("FB", 13); c.drawString(14, H - 28, "Sifariş № " + str(o["number"]))
-        bc = code128.Code128(str(o["number"]), barHeight=50, barWidth=1.3)
-        bc.drawOn(c, 14, H - 100)
-        c.setFont("F", 9)
-        y = H - 120
-        for line in (o["store"], "Tarix: " + o["date"], "Çatdırılma: " + (o["ship_method"] or "-"), "Təhvil: " + (o["pickup"] or "-"), "Ödəniş: " + (o["payment"] or "-"), "Məbləğ: " + str(o["total"]) + " AZN"):
-            c.drawString(14, y, line[:60]); y -= 13
-        y -= 6; c.setFont("FB", 9); c.drawString(14, y, "Məhsullar:"); y -= 13; c.setFont("F", 9)
-        for i in o["items"]:
-            c.drawString(14, y, f"{i['name']}"[:58] + f"  × {i['qty']}"); y -= 12
-            if y < 20: break
+        code = "00" + str(o["number"]) + "-01"
+        c.setLineWidth(.8); c.setStrokeColor(colors.black)
+        c.rect(m, m, W - 2 * m, H - 2 * m)
+        x0, x1 = m, W - m
+        rows = [H - m - 9 * mm, H - m - 15 * mm, H - m - 20 * mm, H - m - 34 * mm, H - m - 42 * mm, H - m - 47 * mm, H - m - 51 * mm]
+        for y in rows[:-1]:
+            c.line(x0, y, x1, y)
+        c.setFillColor(colors.HexColor("#e6007e")); c.setFont("FB", 10); c.drawString(x0 + 5, H - m - 7 * mm, "birmarket")
+        c.setFillColor(colors.black)
+        c.setFont("F", 7)
+        c.drawString(x0 + 5, rows[0] - 10, "NonDG"); c.drawRightString(x1 - 5, rows[0] - 10, o.get("ship_code") or "")
+        c.setFont("FB", 7); c.drawCentredString(W / 2, rows[1] - 9, (o.get("supplier") or o["store"])[:40])
+        c.setFont("FB", 15); c.drawCentredString(W / 2, rows[2] - 17, code)
+        c.setFont("F", 9); c.drawCentredString(W / 2, rows[3] - 10, (o.get("pudo_name") or "")[:40])
+        c.setFont("F", 5.5); c.drawCentredString(W / 2, rows[4] - 7, (o.get("pudo_addr") or "")[:110])
+        c.setFont("F", 6); c.drawString(x0 + 5, rows[5] - 8, o["date"][:5].replace(".", ".") + "." + "")
+        c.drawRightString(x1 - 5, rows[5] - 8, str(o["total"]) + " AZN")
+        bc = code128.Code128(code, barHeight=11 * mm, barWidth=1.15, quiet=False)
+        bc.drawOn(c, x0 + (x1 - x0 - bc.width) / 2, m + 3)
         c.showPage()
     c.save()
     return buf

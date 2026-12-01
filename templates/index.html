@@ -1,96 +1,251 @@
-<!DOCTYPE html><html lang="az"><head><meta charset="UTF-8"><title>{{ site_name }}</title>
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>{{ site_name }}</title>
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
-body{font-family:Arial,sans-serif;background:#0b1120;color:#e2e8f0;margin:0;padding:20px}
-.container{max-width:1300px;margin:auto}
-.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;background:#1e293b;padding:15px 20px;border-radius:12px}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
-.card{background:#1e293b;padding:20px;border-radius:12px;border:1px solid #334155;margin-bottom:20px}
-input,select{padding:8px;margin:3px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#fff}
-button{padding:8px 14px;border:none;border-radius:6px;background:#22c55e;color:#fff;cursor:pointer;font-weight:bold}
-.btn-blue{background:#0284c7}.btn-red{background:#dc2626;padding:5px 9px;font-size:12px}.btn-warn{background:#d97706;padding:5px 9px;font-size:12px}
-table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
-th,td{padding:8px;text-align:left;border-bottom:1px solid #334155}
-th{color:#94a3b8;background:#0f172a}
-.alert{background:#0369a1;padding:10px;border-radius:8px;margin-bottom:15px}
-</style></head><body><div class="container">
+:root{--bg:#171b24;--card:#1f2430;--soft:#272d3b;--line:#313849;--text:#dde2ec;--muted:#8d97ab;--accent:#6f9bf5;--on:#10141d;--green:#6cc79a;--red:#e88a8a;--amber:#e2b567}
+:root[data-theme="light"]{--bg:#f3f4f7;--card:#fff;--soft:#f0f2f6;--line:#e2e5ec;--text:#28303f;--muted:#69738a;--accent:#3e6fd6;--on:#fff;--green:#23875a;--red:#c24b4b;--amber:#96690f}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--text)}
+.wrap{max-width:1240px;margin:auto;padding:16px}
+h1{font-size:18px;margin:0}h2{font-size:15px;margin:0 0 12px}
+.muted{color:var(--muted);font-size:12.5px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
+header{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:16px}
+.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+form{margin:0}
+input,select{font:inherit;color:var(--text);background:var(--soft);border:1px solid var(--line);border-radius:9px;padding:9px 11px;min-width:0}
+input:focus,select:focus,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button,.btn{font:inherit;font-weight:600;border:1px solid transparent;border-radius:9px;padding:8px 14px;cursor:pointer;background:var(--accent);color:var(--on);text-decoration:none;display:inline-block;white-space:nowrap}
+button:hover,.btn:hover{filter:brightness(1.07)}
+.ghost{background:transparent;color:var(--text);border-color:var(--line)}
+.danger{background:transparent;color:var(--red);border-color:var(--line)}
+.wa{background:var(--green);color:var(--on)}
+.small{padding:5px 10px;font-size:12.5px}
+.note{border-radius:11px;padding:11px 14px;margin-bottom:10px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.note.warn{border-left-color:var(--amber)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.stat b{display:block;font-size:24px;font-variant-numeric:tabular-nums}
+nav{display:flex;gap:4px;margin-bottom:14px;overflow-x:auto;border-bottom:1px solid var(--line)}
+nav button{background:none;color:var(--muted);border:0;border-bottom:2px solid transparent;border-radius:0;padding:10px 14px}
+nav button.on{color:var(--text);border-bottom-color:var(--accent)}
+.tab{display:none}.tab.on{display:block}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:12px;padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
+tbody tr:hover{background:var(--soft)}
+td input{width:84px;padding:7px 9px}td select{padding:7px 4px}
+.name{font-weight:600;min-width:200px;max-width:320px}.name .muted,.products td::before{font-weight:400}
+.price{font-weight:700;white-space:nowrap}
+.badge{display:inline-block;border-radius:99px;padding:2px 10px;font-size:12px;border:1px solid currentColor;color:var(--muted)}
+.ok{color:var(--green)}.bad{color:var(--red)}.wait{color:var(--amber)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.row input[type=text],.row input[type=password],.row input[type=email],.row input[type=search]{flex:1 1 200px}
+.login{max-width:380px;margin:9vh auto;text-align:center;padding:28px}
+.login input,.login button{width:100%;margin-top:10px}
+.support{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+.empty{text-align:center;color:var(--muted);padding:28px}
+@media (max-width:760px){
+ .products thead{display:none}
+ .products,.products tbody,.products tr,.products td{display:block;width:100%}
+ .products tr{border:1px solid var(--line);border-radius:12px;margin-bottom:10px;padding:6px 4px}
+ .products td{border:0;padding:4px 10px;display:flex;justify-content:space-between;gap:12px;align-items:center}
+ .products td::before{content:attr(data-label);color:var(--muted);font-size:12px}
+ .products td.name{display:block;max-width:none}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
 {% if not user %}
-<div style="max-width:350px;margin:80px auto;background:#1e293b;padding:30px;border-radius:12px;text-align:center">
-<h2>🛡️ {{ site_name }}</h2>
-{% with m=get_flashed_messages() %}{% if m %}<p style="color:#f87171">{{ m|join(" ") }}</p>{% endif %}{% endwith %}
-{% if is_users_domain %}<p style="color:#94a3b8"><small>Birmarket satıcı login və şifrənizlə daxil olun. Bot qiymətləri sizin adınızdan dəyişəcək, giriş məlumatları bunun üçün saxlanılır.</small></p>{% endif %}
-<form method="POST" action="/login">
-<input type="text" name="username" autocomplete="username" placeholder="{% if is_users_domain %}Birmarket mağaza logini{% else %}İstifadəçi adı{% endif %}" required style="width:90%"><br>
-<input type="password" name="password" autocomplete="current-password" placeholder="{% if is_users_domain %}Birmarket şifrəsi{% else %}Şifrə{% endif %}" required style="width:90%"><br>
-<button type="submit" class="btn-blue" style="width:96%;margin-top:10px">Daxil Ol</button>
-</form></div>
+<div class="card login">
+ <h1>🛡️ {{ site_name }}</h1>
+ {% with m=get_flashed_messages() %}{% if m %}<div class="note warn" style="margin-top:16px;text-align:left">{{ m|join(" ") }}</div>{% endif %}{% endwith %}
+ {% if is_users_domain %}<p class="muted">Birmarket satıcı login və şifrənizlə daxil olun. Bot qiymətləri sizin adınızdan dəyişəcək, giriş məlumatları bunun üçün saxlanılır.</p>{% endif %}
+ <form method="POST" action="/login">
+  <input type="text" name="username" autocomplete="username" placeholder="{% if is_users_domain %}Birmarket mağaza logini{% else %}İstifadəçi adı{% endif %}" required>
+  <input type="password" name="password" autocomplete="current-password" placeholder="{% if is_users_domain %}Birmarket şifrəsi{% else %}Şifrə{% endif %}" required>
+  <button type="submit">Daxil ol</button>
+ </form>
+ {% if is_users_domain %}<div class="support"><div class="muted">Texniki dəstək xətti</div><a class="btn wa small" href="{{ support_link }}" target="_blank" rel="noopener">WhatsApp {{ support_phone }}</a></div>{% endif %}
+</div>
 {% else %}
-<div class="top">
-<div><h2 style="margin:0;color:#38bdf8">🛡️ {{ site_name }}</h2>
-<small>Hesab: <b>{{ user['username'] }}</b> {% if user['role']=='client' %}| Bitmə tarixi: <b>{{ user['expires_at'] }}</b>{% endif %} • <span style="color:#4ade80">● Avtomatik rejim</span></small></div>
-<div><a href="/logout"><button class="btn-red" style="padding:8px 14px">Çıxış</button></a></div>
-</div>
-{% with m=get_flashed_messages() %}{% if m %}{% for msg in m %}<div class="alert">{{ msg }}</div>{% endfor %}{% endif %}{% endwith %}
-{% if days_left is not none and days_left <= 2 %}<div class="alert" style="background:#b45309">⏰ Abunəliyinizə {{ days_left }} gün qalıb ({{ user['expires_at'] }}). Ödəniş edilməsə bot dayanacaq.</div>{% endif %}
-{% if user['role'] == 'admin' %}
-{% for r in store_requests %}<div class="alert" style="background:#7c3aed">🏪 {{ r['name'] }} ({{ r['bm_login'] }}), müştəri {{ r['username'] }}: {% if not r['approved'] %}təsdiq gözləyir{% else %}abunəlik {{ r['expires_at'] }}{% endif %} <a href="/approve-store/{{ r['id'] }}"><button>Təsdiq et +30g</button></a>{% if r['wa_link'] %} <a href="{{ r['wa_link'] }}" target="_blank" rel="noopener" style="color:#fff">📲 Xatırlat</a>{% endif %}</div>{% endfor %}
-{% for c in expiring %}<div class="alert" style="background:#b45309">⏰ {{ c['username'] }}: abunəlik {{ c['expires_at'] }} tarixində bitir{% if not c['is_active'] %} (deaktivdir){% endif %}{% if c['wa_link'] %} <a href="{{ c['wa_link'] }}" target="_blank" rel="noopener" style="color:#fff;font-weight:bold">📲 WhatsApp-da xatırlat</a>{% endif %}</div>{% endfor %}
-<div class="grid">
-<div class="card"><h3>⚙️ Platforma Ayarları və Bildirişlər</h3>
-<form method="POST" action="/save-settings">
-<input type="text" name="site_name" value="{{ site_name }}" placeholder="Botun adı" style="width:92%">
-<input type="email" name="admin_email" value="{{ admin_email }}" placeholder="Sizin Gmail" style="width:92%">
-<input type="password" name="smtp_pass" value="{{ smtp_pass }}" placeholder="Gmail App Password" style="width:92%">
-<br><small>Tarif yoxlanışı: {{ tariff_status }}</small><br>
-<button type="submit" class="btn-blue">Yadda Saxla</button></form>
-<hr style="border-color:#334155">
-<form method="POST" action="/upload-tariffs" enctype="multipart/form-data"><b>Komissiya Excel/CSV:</b> <input type="file" name="file" accept=".xlsx,.csv" required><button type="submit">Yüklə</button></form>
+{% set is_admin = user['role'] == 'admin' %}
+<header>
+ <div>
+  <h1>🛡️ {{ site_name }}</h1>
+  <div class="muted">{{ user['username'] }}{% if not is_admin %} · abunəlik {{ user['expires_at'] }} tarixinədək{% endif %}</div>
+ </div>
+ <div class="actions">
+  {% if not is_admin %}<a class="btn wa" href="{{ support_link }}" target="_blank" rel="noopener">Texniki dəstək: {{ support_phone }}</a>{% endif %}
+  <button type="button" class="ghost" id="theme" aria-label="İşıqlı və tünd rejim">◐</button>
+  <a class="btn ghost" href="/logout">Çıxış</a>
+ </div>
+</header>
+
+{% with m=get_flashed_messages() %}{% for msg in m %}<div class="note">{{ msg }}</div>{% endfor %}{% endwith %}
+
+<div data-live="alerts">
+ {% if days_left is not none and days_left <= 2 %}<div class="note warn">⏰ Abunəliyinizə {{ days_left }} gün qalıb ({{ user['expires_at'] }}). Ödəniş edilməsə bot dayanacaq.<a class="btn wa small" href="{{ support_link }}" target="_blank" rel="noopener">WhatsApp</a></div>{% endif %}
+ {% if is_admin %}
+  {% for r in store_requests %}<div class="note warn"><span>🏪 <b>{{ r['name'] }}</b> ({{ r['bm_login'] }}) · {{ r['username'] }}: {% if not r['approved'] %}mağaza təsdiq gözləyir{% else %}abunəlik {{ r['expires_at'] }}{% endif %}</span>
+   <span class="actions">{% if r['wa_link'] %}<a class="btn wa small" href="{{ r['wa_link'] }}" target="_blank" rel="noopener">Xatırlat</a>{% endif %}<form method="POST" action="/approve-store/{{ r['id'] }}"><button class="small">Təsdiq et +30g</button></form></span></div>{% endfor %}
+  {% for c in expiring if c['is_active'] %}<div class="note warn"><span>⏰ <b>{{ c['username'] }}</b>: abunəlik {{ c['expires_at'] }} tarixində bitir</span>{% if c['wa_link'] %}<a class="btn wa small" href="{{ c['wa_link'] }}" target="_blank" rel="noopener">WhatsApp-da xatırlat</a>{% endif %}</div>{% endfor %}
+ {% endif %}
 </div>
 
-<div class="card"><h3>👥 Müştəri Hesabları</h3>
-<small>Müştərilər birbotuser.patrul.llc ünvanından özləri qeydiyyatdan keçir. Ödənişdən sonra +30g basın.</small>
-<table><tr><th>Login</th><th>WhatsApp</th><th>Bitmə</th><th>Status</th><th>Əməliyyat</th></tr>
-{% for c in clients %}<tr><td><b>{{ c['username'] }}</b></td><td>{{ c['whatsapp'] }}</td><td>{{ c['expires_at'] }}</td>
-<td>{% if c['is_active'] %}<span style="color:#4ade80">Aktiv</span>{% else %}<span style="color:#f87171">Deaktiv</span>{% endif %}</td>
-<td><a href="/toggle-client/{{ c['id'] }}"><button class="btn-warn">{% if c['is_active'] %}Deaktiv{% else %}Aktiv{% endif %}</button></a> <a href="/extend-client/{{ c['id'] }}"><button class="btn-blue" style="padding:5px 8px">+30g</button></a> <a href="/delete-client/{{ c['id'] }}"><button class="btn-red">X</button></a></td></tr>{% endfor %}
-</table></div>
+<div class="stats" data-live="stats">
+ <div class="stat"><span class="muted">Məhsul</span><b>{{ products|length }}</b></div>
+ <div class="stat"><span class="muted">Rəqibi olan</span><b>{{ products|selectattr('competitor_price')|list|length }}</b></div>
+ <div class="stat"><span class="muted">Maya yazılmayıb</span><b class="wait">{{ products|rejectattr('cost_price')|list|length }}</b></div>
+ <div class="stat"><span class="muted">Mağaza</span><b>{{ stores|length }}</b></div>
+ {% if is_admin %}<div class="stat"><span class="muted">Aktiv müştəri</span><b class="ok">{{ clients|selectattr('is_active')|list|length }} / {{ clients|length }}</b></div>{% endif %}
 </div>
+
+<nav>
+ <button type="button" data-tab="products">Məhsullar</button>
+ <button type="button" data-tab="stores">Mağazalar</button>
+ {% if is_admin %}<button type="button" data-tab="clients">Müştərilər</button><button type="button" data-tab="settings">Ayarlar</button>{% endif %}
+</nav>
+
+<section class="tab card" id="tab-products">
+ <div class="row"><input type="search" id="search" placeholder="Məhsul və ya mağaza axtar"></div>
+ <div class="muted" data-live="bot" style="margin-bottom:10px">Bot: {% if auto_on %}{{ loop_status }}{% else %}avtomatik rejim söndürülüb (AUTO_RUN=0){% endif %}</div>
+ <div class="scroll" data-live="products">
+ {% if products %}
+ <table class="products">
+  <thead><tr><th>Məhsul</th><th>Maya ₼</th><th>Marja</th><th>Alt limit</th><th>Sizin qiymət</th><th>Rəqib</th><th>Vəziyyət</th><th></th></tr></thead>
+  <tbody>
+  {% for p in products %}
+  {% set st = p['last_status'] or '' %}
+  <tr data-search="{{ (p['name'] ~ ' ' ~ p['store_name'])|lower }}">
+   <td class="name">{{ p['name'] }}<div class="muted">{{ p['store_name'] }} · {{ p['sub_category'] }}<br>{{ p['length_cm'] }}×{{ p['width_cm'] }}×{{ p['height_cm'] }} sm · {{ p['weight_kg'] }} kq</div></td>
+   <td data-label="Maya ₼"><input form="p{{ p['id'] }}" type="number" step="0.01" min="0" name="cost_price" value="{{ p['cost_price'] }}"></td>
+   <td data-label="Marja"><span class="actions" style="flex-wrap:nowrap"><input form="p{{ p['id'] }}" type="number" step="0.01" name="margin_val" value="{{ p['margin_val'] }}"><select form="p{{ p['id'] }}" name="margin_type"><option value="azn" {% if p['margin_type']=='azn' %}selected{% endif %}>₼</option><option value="pct" {% if p['margin_type']=='pct' %}selected{% endif %}>%</option></select></span></td>
+   <td data-label="Alt limit" class="price">{{ p['min_allowed_price'] }} ₼</td>
+   <td data-label="Sizin qiymət" class="price ok">{{ p['current_price'] }} ₼</td>
+   <td data-label="Rəqib" class="price">{% if p['competitor_price'] %}{{ p['competitor_price'] }} ₼{% else %}<span class="muted">—</span>{% endif %}</td>
+   <td data-label="Vəziyyət"><span class="badge {% if st.startswith('Xəta') or 'oxunmadı' in st or 'xətası' in st or 'açılmadı' in st %}bad{% elif st.startswith('Yeniləndi') or st == '1-ci yerdədir' %}ok{% elif st == 'Maya daxil edin' or st == 'Alt limitdədir' %}wait{% endif %}">{{ st }}</span></td>
+   <td><form id="p{{ p['id'] }}" method="POST" action="/update-product/{{ p['id'] }}"><button class="small">Saxla</button></form></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+ </table>
+ {% else %}<div class="empty">Hələ məhsul yoxdur. “Mağazalar” bölməsindən mağazanızı qoşun.</div>{% endif %}
+ </div>
+</section>
+
+<section class="tab card" id="tab-stores">
+ <h2>Birmarket mağazası qoş</h2>
+ <form method="POST" action="/add-store" class="row">
+  <input type="text" name="bm_login" placeholder="Mağaza logini (994XXXXXXXXX-XXXXX)" required>
+  <input type="password" name="bm_password" placeholder="Mağaza şifrəsi" autocomplete="new-password" required>
+  <button>Qoş və məhsulları çək</button>
+ </form>
+ <div class="scroll" data-live="stores"><table>
+  <thead><tr><th>Mağaza</th><th>Login</th><th>Vəziyyət</th><th></th></tr></thead>
+  <tbody>
+  {% for s in stores %}<tr><td><b>{{ s['name'] }}</b></td><td>{{ s['bm_login'] }}</td>
+   <td>{% if not s['approved'] %}<span class="badge wait">Təsdiq gözləyir</span>{% elif s['expires_at'] and s['expires_at'] < today %}<span class="badge bad">Abunəlik bitib</span>{% else %}<span class="badge ok">Aktiv{% if s['expires_at'] %} · {{ s['expires_at'] }}{% endif %}</span>{% endif %}</td>
+   <td><div class="actions" style="justify-content:flex-end">
+    <form method="POST" action="/sync-store/{{ s['id'] }}"><button class="ghost small">Məhsulları yenilə</button></form>
+    <form method="POST" action="/delete-store/{{ s['id'] }}" data-confirm="Mağaza və məhsulları silinsin?"><button class="danger small">Sil</button></form>
+   </div></td></tr>{% endfor %}
+  </tbody>
+ </table></div>
+</section>
+
+{% if is_admin %}
+<section class="tab card" id="tab-clients">
+ <h2>Müştəri hesabları</h2>
+ <p class="muted">Müştərilər birbotuser.patrul.llc ünvanından özləri qeydiyyatdan keçir. Ödənişdən sonra “+30 gün” basın.</p>
+ <div class="scroll" data-live="clients">
+ {% if clients %}<table>
+  <thead><tr><th>Login</th><th>WhatsApp</th><th>Bitmə</th><th>Vəziyyət</th><th></th></tr></thead>
+  <tbody>
+  {% for c in clients %}<tr><td><b>{{ c['username'] }}</b></td><td>{{ c['whatsapp'] }}</td><td>{{ c['expires_at'] or '—' }}</td>
+   <td>{% if c['is_active'] %}<span class="badge ok">Aktiv</span>{% elif not c['expires_at'] %}<span class="badge wait">Yeni, gözləyir</span>{% elif c['expires_at'] < today %}<span class="badge bad">Abunəlik bitib</span>{% else %}<span class="badge bad">Bloklanıb</span>{% endif %}</td>
+   <td><div class="actions" style="justify-content:flex-end">
+    <form method="POST" action="/extend-client/{{ c['id'] }}"><button class="small">+30 gün</button></form>
+    <form method="POST" action="/toggle-client/{{ c['id'] }}"><button class="ghost small">{% if c['is_active'] %}Blokla{% else %}Aktivləşdir{% endif %}</button></form>
+    <form method="POST" action="/delete-client/{{ c['id'] }}" data-confirm="Müştəri və bütün məlumatları silinsin?"><button class="danger small">Sil</button></form>
+   </div></td></tr>{% endfor %}
+  </tbody>
+ </table>{% else %}<div class="empty">Hələ müştəri yoxdur.</div>{% endif %}
+ </div>
+</section>
+
+<section class="tab" id="tab-settings">
+ <div class="card"><h2>Platforma və bildirişlər</h2>
+  <form method="POST" action="/save-settings" class="row">
+   <input type="text" name="site_name" value="{{ site_name }}" placeholder="Botun adı">
+   <input type="email" name="admin_email" value="{{ admin_email }}" placeholder="Sizin Gmail">
+   <input type="password" name="smtp_pass" autocomplete="new-password" placeholder="{% if has_smtp %}Gmail App Password saxlanılıb{% else %}Gmail App Password{% endif %}">
+   <button>Yadda saxla</button>
+  </form>
+  <div class="muted">Tarif yoxlanışı: {{ tariff_status }}</div>
+ </div>
+ <div class="card"><h2>Komissiya faylı</h2>
+  <form method="POST" action="/upload-tariffs" enctype="multipart/form-data" class="row"><input type="file" name="file" accept=".xlsx,.csv" required><button>Yüklə</button></form>
+  <div class="muted">Yüklənmiş kateqoriya sayı: {{ cat_count }}</div>
+ </div>
+</section>
 {% endif %}
-
-<div class="card"><h3>🏪 Birmarket Mağazası Qoş</h3>
-<form method="POST" action="/add-store">
-<input type="text" name="bm_login" placeholder="Mağaza logini (994XXXXXXXXX-XXXXX)" required style="width:32%">
-<input type="password" name="bm_password" placeholder="Mağaza şifrəsi" required style="width:28%">
-<button type="submit">+ Qoş və Məhsulları Çək</button></form>
-<table><tr><th>Mağaza</th><th>Login</th><th>UUID</th><th>Status</th><th>Əməliyyat</th></tr>
-{% for s in stores %}<tr><td><b>{{ s['name'] }}</b></td><td>{{ s['bm_login'] }}</td><td>{{ s['merchant_uuid'] }}</td>
-<td>{% if not s['approved'] %}<span style="color:#fbbf24">Təsdiq gözləyir</span>{% elif s['expires_at'] and s['expires_at'] < today %}<span style="color:#f87171">Abunəlik bitib</span>{% else %}<span style="color:#4ade80">Aktiv{% if s['expires_at'] %} ({{ s['expires_at'] }}){% endif %}</span>{% endif %}</td>
-<td><a href="/sync-store/{{ s['id'] }}"><button class="btn-blue" style="padding:5px 9px;font-size:12px">🔄 Məhsulları Yenilə</button></a> <a href="/delete-store/{{ s['id'] }}"><button class="btn-red">Sil</button></a></td></tr>{% endfor %}
-</table></div>
-
-<div class="card"><h3>📦 Mağaza Məhsulları</h3>
-<small>Bot: {% if auto_on %}{{ loop_status }}{% else %}avtomatik rejim söndürülüb (AUTO_RUN=0){% endif %}</small>
-<table><tr><th>Mağaza</th><th>Məhsul / Kateqoriya</th><th>Ölçü/Çəki</th><th>Maya Dəyəri</th><th>Marja</th><th>Alt Limit</th><th>Sizin Qiymət</th><th>Rəqib</th><th>Status</th><th>Yadda Saxla</th></tr>
-{% for p in products %}<tr>
-<form method="POST" action="/update-product/{{ p['id'] }}">
-<td>{{ p['store_name'] }}</td>
-<td><b>{{ p['name'] }}</b><br><small>{{ p['sub_category'] }}</small></td>
-<td>{{ p['length_cm'] }}x{{ p['width_cm'] }}x{{ p['height_cm'] }}sm / {{ p['weight_kg'] }}kq</td>
-<td><input type="number" step="0.01" name="cost_price" value="{{ p['cost_price'] }}" style="width:75px"></td>
-<td><input type="number" step="0.01" name="margin_val" value="{{ p['margin_val'] }}" style="width:65px">
-<select name="margin_type"><option value="azn" {% if p['margin_type']=='azn' %}selected{% endif %}>₼</option><option value="pct" {% if p['margin_type']=='pct' %}selected{% endif %}>%</option></select></td>
-<td style="color:#f87171"><b>{{ p['min_allowed_price'] }}₼</b></td>
-<td style="color:#4ade80"><b>{{ p['current_price'] }}₼</b></td>
-<td>{{ p['competitor_price'] }}₼</td>
-<td><small>{{ p['last_status'] }}</small></td>
-<td><button type="submit" style="padding:6px 10px">💾</button></td>
-</form></tr>{% endfor %}
-</table></div>
 {% endif %}
 </div>
-{% if user %}<script>
-// yazı yazılarkən səhifə yenilənmir
-let dirty = false;
-document.addEventListener('input', () => dirty = true);
-setInterval(() => { if (!dirty && !document.activeElement.matches('input,select')) location.reload(); }, 20000);
-</script>{% endif %}
-</body></html>
+
+{% if user %}
+<script>
+const store = {
+  get(k){try{return sessionStorage.getItem(k)}catch(e){return null}},
+  set(k,v){try{sessionStorage.setItem(k,v)}catch(e){}}
+};
+function show(name){
+  if(!document.getElementById('tab-'+name)) name='products';
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.id==='tab-'+name));
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===name));
+  store.set('tab',name);
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.tab));
+show(store.get('tab')||'products');
+
+const search=document.getElementById('search');
+function filter(){
+  const q=search.value.trim().toLowerCase();
+  document.querySelectorAll('tr[data-search]').forEach(r=>r.hidden=!r.dataset.search.includes(q));
+}
+search.oninput=filter;
+
+document.getElementById('theme').onclick=()=>{
+  const root=document.documentElement, next=root.dataset.theme==='light'?'dark':'light';
+  root.dataset.theme=next; try{localStorage.setItem('theme',next)}catch(e){}
+};
+document.addEventListener('submit',e=>{if(e.target.dataset.confirm && !confirm(e.target.dataset.confirm)) e.preventDefault()});
+
+// yalnız məlumat hissələri yenilənir: səhifə atılmır, yazılan rəqəm itmir
+let dirty=false;
+document.addEventListener('input',e=>{if(e.target.closest('[data-live]')) dirty=true});
+setInterval(async()=>{
+  if(document.hidden) return;
+  try{
+    const html=await (await fetch('/',{cache:'no-store'})).text();
+    const doc=new DOMParser().parseFromString(html,'text/html');
+    if(doc.querySelector('.login')){location.reload();return}
+    document.querySelectorAll('[data-live]').forEach(el=>{
+      const fresh=doc.querySelector('[data-live="'+el.dataset.live+'"]');
+      const busy=el.contains(document.activeElement) && document.activeElement!==document.body;
+      if(fresh && !busy && !(dirty && el.dataset.live==='products')) el.innerHTML=fresh.innerHTML;
+    });
+    filter();
+  }catch(e){}
+},20000);
+</script>
+{% endif %}
+</body>
+</html>

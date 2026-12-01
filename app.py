@@ -1,14 +1,16 @@
-import os, re, json, base64, random, string, smtplib, requests, openpyxl, csv, io, threading, time
+import os, re, hashlib, hmac, json, base64, random, string, smtplib, requests, openpyxl, csv, io, threading, time
 from email.mime.text import MIMEText
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 from datetime import datetime, timedelta
 from functools import wraps
 from flask import Flask, render_template, request, redirect, url_for, flash, session
+from werkzeug.security import generate_password_hash, check_password_hash
+from cryptography.fernet import Fernet, InvalidToken
 import psycopg2
 from psycopg2.extras import RealDictCursor
 
 app = Flask(__name__)
-app.config.update(PERMANENT_SESSION_LIFETIME=timedelta(days=30), SESSION_COOKIE_SAMESITE="Lax")
+app.config.update(PERMANENT_SESSION_LIFETIME=timedelta(days=30), SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=bool(os.environ.get("RENDER")))
 DB_URL = os.environ.get("DATABASE_URL")
 
 class DBWrap:
@@ -30,6 +32,26 @@ class DBWrap:
 def get_db():
     return DBWrap(psycopg2.connect(DB_URL))
 
+# Birmarket şifrələri ENCRYPT_KEY ilə şifrəli saxlanılır (açar bazada yox, serverin mühitindədir)
+ENCRYPT_KEY = os.environ.get("ENCRYPT_KEY")
+cipher = Fernet(base64.urlsafe_b64encode(hashlib.sha256(ENCRYPT_KEY.encode()).digest())) if ENCRYPT_KEY else None
+
+def enc(text):
+    return "enc:" + cipher.encrypt(text.encode()).decode() if cipher and not text.startswith("enc:") else text
+
+def dec(text):
+    if not text.startswith("enc:"):
+        return text
+    try:
+        return cipher.decrypt(text[4:].encode()).decode() if cipher else ""
+    except InvalidToken:
+        return ""
+
+def password_ok(stored, given):
+    if stored.startswith(("scrypt:", "pbkdf2:")):
+        return check_password_hash(stored, given)
+    return hmac.compare_digest(stored.encode(), given.encode())
+
 def init_db():
     conn = get_db()
     conn.execute('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)')
@@ -39,13 +61,17 @@ def init_db():
     conn.execute('CREATE TABLE IF NOT EXISTS users (id SERIAL PRIMARY KEY, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, role TEXT DEFAULT \'client\', whatsapp TEXT DEFAULT \'\', is_active INTEGER DEFAULT 1, expires_at TEXT, notified_2d INTEGER DEFAULT 0)')
     admin_pw = os.environ.get("ADMIN_PASSWORD")
     if admin_pw:
-        conn.execute("INSERT INTO users (username, password, role, is_active, expires_at) VALUES ('admin', ?, 'admin', 1, '2099-12-31') ON CONFLICT (username) DO UPDATE SET password=EXCLUDED.password", (admin_pw,))
+        conn.execute("INSERT INTO users (username, password, role, is_active, expires_at) VALUES ('admin', ?, 'admin', 1, '2099-12-31') ON CONFLICT (username) DO UPDATE SET password=EXCLUDED.password", (generate_password_hash(admin_pw),))
     conn.execute('CREATE TABLE IF NOT EXISTS stores_v2 (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL, bm_login TEXT NOT NULL, bm_password TEXT NOT NULL, merchant_uuid TEXT NOT NULL, bearer_token TEXT NOT NULL)')
     conn.execute('CREATE TABLE IF NOT EXISTS categories (id SERIAL PRIMARY KEY, sub_category TEXT UNIQUE NOT NULL, commission_pct REAL NOT NULL)')
     conn.execute('CREATE TABLE IF NOT EXISTS products_v2 (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, store_id INTEGER NOT NULL, offer_id TEXT NOT NULL, product_url TEXT NOT NULL, name TEXT NOT NULL, sub_category TEXT, cost_price REAL DEFAULT 0.0, margin_val REAL DEFAULT 0.0, margin_type TEXT DEFAULT \'azn\', length_cm REAL DEFAULT 10.0, width_cm REAL DEFAULT 10.0, height_cm REAL DEFAULT 10.0, weight_kg REAL DEFAULT 0.5, current_price REAL DEFAULT 0.0, min_allowed_price REAL DEFAULT 0.0, competitor_price REAL DEFAULT 0.0, last_status TEXT DEFAULT \'Maya daxil edin\', active INTEGER DEFAULT 1)')
     conn.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS max_months INTEGER DEFAULT 0")
     conn.execute("ALTER TABLE stores_v2 ADD COLUMN IF NOT EXISTS approved INTEGER DEFAULT 1")
     conn.execute("ALTER TABLE stores_v2 ADD COLUMN IF NOT EXISTS expires_at TEXT")
+    if cipher:
+        for st in conn.execute("SELECT id, bm_password FROM stores_v2").fetchall():
+            if not st['bm_password'].startswith("enc:"):
+                conn.execute("UPDATE stores_v2 SET bm_password=? WHERE id=?", (enc(st['bm_password']), st['id']))
     conn.commit()
     conn.close()
 
@@ -513,6 +539,19 @@ def check_subs():
                     print("Bildiriş göndərilmədi:", e)
     conn.commit()
     conn.close()
+SUPPORT_PHONE = os.environ.get("SUPPORT_PHONE", "+994512407070")
+REGISTERED_MSG = f"Hesabınız qeydə alındı. Aktivləşdirmək üçün {SUPPORT_PHONE} WhatsApp nömrəsinə mağaza logininizi yazmağınız xahiş olunur."
+BLOCKED_MSG = f"Hesabınız Baş ofis tərəfindən bloklandı. {SUPPORT_PHONE} WhatsApp nömrəsinə mağaza logininizi yazmağınız xahiş olunur."
+EXPIRED_MSG = f"Abunəliyiniz aktiv deyil. {SUPPORT_PHONE} WhatsApp nömrəsinə mağaza logininizi yazmağınız xahiş olunur."
+
+def today_str():
+    return datetime.now().strftime("%Y-%m-%d")
+
+def inactive_message(u):
+    if not u.get('expires_at'):
+        return REGISTERED_MSG
+    return EXPIRED_MSG if u['expires_at'] < today_str() else BLOCKED_MSG
+
 BM_LOGIN = re.compile(r"^\+?(\d{9,15})-\d+$")
 login_attempts = {}  # IP -> son cəhdlərin vaxtı
 
@@ -523,7 +562,7 @@ def too_many_attempts():
     return len(recent) >= 8
 
 def find_store_owner(conn, bm_login, uuid):
-    return conn.execute("SELECT s.id AS store_id, u.id AS user_id, u.role, u.is_active FROM stores_v2 s JOIN users u ON u.id = s.user_id WHERE s.bm_login=? OR s.merchant_uuid=? ORDER BY (u.role='admin') DESC, s.id LIMIT 1", (bm_login, uuid)).fetchone()
+    return conn.execute("SELECT s.id AS store_id, u.id AS user_id, u.role, u.is_active, u.expires_at FROM stores_v2 s JOIN users u ON u.id = s.user_id WHERE s.bm_login=? OR s.merchant_uuid=? ORDER BY (u.role='admin') DESC, s.id LIMIT 1", (bm_login, uuid)).fetchone()
 
 def birmarket_login(bm_login, bm_password):
     """Müştəri girişi: şifrəni Birmarket yoxlayır. (user_id, mesaj) qaytarır."""
@@ -537,23 +576,22 @@ def birmarket_login(bm_login, bm_password):
             return None, "Bu mağaza admin hesabına bağlıdır, admin ünvanından daxil olun."
         if owner:
             uid, sid, active = owner['user_id'], owner['store_id'], owner['is_active']
-            conn.execute("UPDATE stores_v2 SET bm_login=?, bm_password=?, bearer_token=?, name=? WHERE id=?", (bm_login, bm_password, res["token"], res["store_name"], sid))
+            conn.execute("UPDATE stores_v2 SET bm_login=?, bm_password=?, bearer_token=?, name=? WHERE id=?", (bm_login, enc(bm_password), res["token"], res["store_name"], sid))
         else:
             # yeni müştəri ödəniş edib admin aktivləşdirənə qədər deaktiv qalır
             phone = BM_LOGIN.match(bm_login).group(1)
-            yesterday = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
             random_pw = base64.urlsafe_b64encode(os.urandom(18)).decode()
-            uid = conn.execute("INSERT INTO users (username, password, role, whatsapp, is_active, expires_at) VALUES (?, ?, 'client', ?, 0, ?) RETURNING id",
-                (bm_login, random_pw, phone, yesterday)).fetchone()['id']
+            uid = conn.execute("INSERT INTO users (username, password, role, whatsapp, is_active, expires_at) VALUES (?, ?, 'client', ?, 0, NULL) RETURNING id",
+                (bm_login, random_pw, phone)).fetchone()['id']
             sid = conn.execute("INSERT INTO stores_v2 (user_id, name, bm_login, bm_password, merchant_uuid, bearer_token) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
-                (uid, res["store_name"], bm_login, bm_password, res["uuid"], res["token"])).fetchone()['id']
+                (uid, res["store_name"], bm_login, enc(bm_password), res["uuid"], res["token"])).fetchone()['id']
             active = 0
         save_synced_items(conn, uid, sid, res["items"])
         conn.commit()
     finally:
         conn.close()
     if not active:
-        return None, "Hesabınız qeydə alındı. Abunəlik aktivləşdirildikdən sonra daxil ola biləcəksiniz."
+        return None, inactive_message(owner or {})
     return uid, ""
 
 @app.route('/login', methods=['POST'])
@@ -564,8 +602,10 @@ def login():
         flash("Çox sayda cəhd edildi, 10 dəqiqə sonra yoxlayın.")
         return redirect(url_for('index'))
     conn = get_db()
-    u = conn.execute("SELECT * FROM users WHERE username=? AND password=?", (name, pwd)).fetchone()
+    u = conn.execute("SELECT * FROM users WHERE username=?", (name,)).fetchone()
     conn.close()
+    if u and not password_ok(u['password'], pwd):
+        u = None
     if not u and not is_admin_dom and BM_LOGIN.match(name):
         uid, message = birmarket_login(name, pwd)
         if uid:
@@ -581,7 +621,7 @@ def login():
     elif not is_admin_dom and u['role'] == 'admin':
         flash("Admin girişi üçün birbotadmin.patrul.llc istifadə edin!")
     elif u['is_active'] == 0:
-        flash("Abunəliyiniz deaktiv edilib!")
+        flash(inactive_message(u))
     else:
         session.clear()
         session['user_id'] = u['id']
@@ -590,7 +630,25 @@ def login():
 
 @app.context_processor
 def domain_flags():
-    return {"is_users_domain": "birbotuser" in request.host.lower()}
+    return {"is_users_domain": "birbotuser" in request.host.lower(), "support_phone": SUPPORT_PHONE,
+            "support_link": "https://wa.me/" + re.sub(r"\D", "", SUPPORT_PHONE)}
+
+@app.before_request
+def block_foreign_posts():
+    origin = request.headers.get("Origin")
+    if request.method == "POST" and origin and urlparse(origin).netloc.lower() != request.host.lower():
+        return "Qadağandır", 403
+
+@app.after_request
+def security_headers(resp):
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Referrer-Policy"] = "same-origin"
+    resp.headers["X-Robots-Tag"] = "noindex, nofollow"
+    resp.headers["Cache-Control"] = "no-store"
+    if request.is_secure or os.environ.get("RENDER"):
+        resp.headers["Strict-Transport-Security"] = "max-age=31536000"
+    return resp
 
 def whatsapp_link(client, site_name):
     phone = re.sub(r"\D", "", client.get('whatsapp') or "")
@@ -616,6 +674,8 @@ def index():
     user = conn.execute("SELECT * FROM users WHERE id=?", (session['user_id'],)).fetchone()
     if not user or user['is_active'] == 0:
         session.clear()
+        if user:
+            flash(inactive_message(user))
         return render_template("index.html", user=None, site_name=sn, is_admin_domain=is_admin_dom)
     stores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (user['id'],)).fetchall()
     products = conn.execute("SELECT p.*, s.name as store_name FROM products_v2 p JOIN stores_v2 s ON p.store_id = s.id WHERE p.user_id=? ORDER BY p.id DESC", (user['id'],)).fetchall()
@@ -633,13 +693,15 @@ def index():
     days_left = None
     if user['role'] == 'client' and user['expires_at']:
         days_left = (datetime.strptime(user['expires_at'], "%Y-%m-%d").date() - datetime.now().date()).days
-    return render_template("index.html", store_requests=store_requests, today=datetime.now().strftime("%Y-%m-%d"), days_left=days_left, loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, site_name=sn, admin_email=get_setting("admin_email"), smtp_pass=get_setting("smtp_pass"), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
+    return render_template("index.html", store_requests=store_requests, today=datetime.now().strftime("%Y-%m-%d"), days_left=days_left, loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, site_name=sn, admin_email=get_setting("admin_email"), has_smtp=bool(get_setting("smtp_pass")), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
 
 @app.route('/save-settings', methods=['POST'])
 @admin_required
 def save_settings():
     conn = get_db()
     for k in ['site_name', 'admin_email', 'smtp_pass']:
+        if k == 'smtp_pass' and not request.form.get(k, '').strip():
+            continue
         conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value", (k, request.form.get(k, '').strip()))
     conn.commit()
     conn.close()
@@ -647,7 +709,7 @@ def save_settings():
     flash("Ayarlar yadda saxlanıldı!")
     return redirect(url_for('index'))
 
-@app.route('/approve-store/<int:sid>')
+@app.route('/approve-store/<int:sid>', methods=['POST'])
 @admin_required
 def approve_store(sid):
     conn = get_db()
@@ -661,18 +723,27 @@ def approve_store(sid):
 def store_active(st, today):
     return bool(st['approved']) and (not st['expires_at'] or st['expires_at'] >= today)
 
-@app.route('/toggle-client/<int:cid>')
+@app.route('/toggle-client/<int:cid>', methods=['POST'])
 @admin_required
 def toggle_client(cid):
     conn = get_db()
-    u = conn.execute("SELECT is_active FROM users WHERE id=?", (cid,)).fetchone()
+    u = conn.execute("SELECT is_active, expires_at FROM users WHERE id=? AND role='client'", (cid,)).fetchone()
     if u:
-        conn.execute("UPDATE users SET is_active=? WHERE id=?", (0 if u['is_active'] else 1, cid))
+        if u['is_active']:
+            conn.execute("UPDATE users SET is_active=0 WHERE id=?", (cid,))
+            flash("Müştəri bloklandı.")
+        elif not u['expires_at'] or u['expires_at'] < today_str():
+            exp = (datetime.now() + timedelta(days=30)).strftime("%Y-%m-%d")
+            conn.execute("UPDATE users SET is_active=1, expires_at=?, notified_2d=0 WHERE id=?", (exp, cid))
+            flash(f"Müştəri aktivləşdirildi, abunəlik {exp} tarixinədək.")
+        else:
+            conn.execute("UPDATE users SET is_active=1 WHERE id=?", (cid,))
+            flash("Müştəri aktivləşdirildi.")
         conn.commit()
     conn.close()
     return redirect(url_for('index'))
 
-@app.route('/extend-client/<int:cid>')
+@app.route('/extend-client/<int:cid>', methods=['POST'])
 @admin_required
 def extend_client(cid):
     conn = get_db()
@@ -682,7 +753,7 @@ def extend_client(cid):
     flash("Abunəlik +30 gün uzadıldı!")
     return redirect(url_for('index'))
 
-@app.route('/delete-client/<int:cid>')
+@app.route('/delete-client/<int:cid>', methods=['POST'])
 @admin_required
 def delete_client(cid):
     conn = get_db()
@@ -722,7 +793,7 @@ def add_store():
     old = conn.execute("SELECT id, user_id FROM stores_v2 WHERE bm_login=? OR merchant_uuid=?", (lgn, str(res["uuid"]))).fetchone()
     if old:
         if old['user_id'] == session['user_id']:
-            conn.execute("UPDATE stores_v2 SET bm_login=?, bm_password=?, bearer_token=?, name=? WHERE id=?", (lgn, pwd, str(res["token"]), str(sname), old['id']))
+            conn.execute("UPDATE stores_v2 SET bm_login=?, bm_password=?, bearer_token=?, name=? WHERE id=?", (lgn, enc(pwd), str(res["token"]), str(sname), old['id']))
             save_synced_items(conn, session['user_id'], old['id'], res["items"])
             conn.commit()
             conn.close()
@@ -732,7 +803,7 @@ def add_store():
         flash("Bu mağaza artıq sistemdə var.")
         return redirect(url_for('index'))
     cur = conn.execute("INSERT INTO stores_v2 (user_id, name, bm_login, bm_password, merchant_uuid, bearer_token, approved) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
-        (session['user_id'], str(sname), lgn, pwd, str(res["uuid"] or "auto"), str(res["token"]), approved))
+        (session['user_id'], str(sname), lgn, enc(pwd), str(res["uuid"] or "auto"), str(res["token"]), approved))
     sid = cur.fetchone()['id']
     save_synced_items(conn, session['user_id'], sid, res["items"])
     conn.commit()
@@ -743,13 +814,13 @@ def add_store():
         flash(f"{sname} əlavə edildi ({len(res['items'])} məhsul). Abunəlik təsdiqlənəndən sonra aktivləşəcək.")
     return redirect(url_for('index'))
 
-@app.route('/sync-store/<int:sid>')
+@app.route('/sync-store/<int:sid>', methods=['POST'])
 @login_required
 def sync_store(sid):
     conn = get_db()
     st = conn.execute("SELECT * FROM stores_v2 WHERE id=? AND user_id=?", (sid, session['user_id'])).fetchone()
     if st:
-        res = login_and_sync_birmarket(st['bm_login'], st['bm_password'])
+        res = login_and_sync_birmarket(st['bm_login'], dec(st['bm_password']))
         if res["ok"]:
             conn.execute("UPDATE stores_v2 SET bearer_token=?, name=? WHERE id=?", (res["token"], res["store_name"], sid))
             save_synced_items(conn, st['user_id'], sid, res["items"])
@@ -760,7 +831,7 @@ def sync_store(sid):
     conn.close()
     return redirect(url_for('index'))
 
-@app.route('/delete-store/<int:sid>')
+@app.route('/delete-store/<int:sid>', methods=['POST'])
 @login_required
 def delete_store(sid):
     conn = get_db()
@@ -884,7 +955,7 @@ def resync_stores():
     for st in stores:
         if (st['id'], st['bm_password']) in rejected_passwords:
             continue
-        res = login_and_sync_birmarket(st['bm_login'], st['bm_password'])
+        res = login_and_sync_birmarket(st['bm_login'], dec(st['bm_password']))
         if res["ok"]:
             conn.execute("UPDATE stores_v2 SET bearer_token=?, name=? WHERE id=?", (res["token"], res["store_name"], st['id']))
             save_synced_items(conn, st['user_id'], st['id'], res["items"])
@@ -925,7 +996,7 @@ def process_product(conn, p, st, own):
     ok, msg = update_price_api(st['bearer_token'], st['merchant_uuid'], p['offer_id'], tp)
     # token köhnəlibsə yenidən giriş (səhv şifrə ilə hesab bloklanmasın deyə 10 dəqiqədə bir)
     if not ok and "401" in msg and (st['id'], st['bm_password']) not in rejected_passwords and due(f"login-{st['id']}", 600):
-        res = login_and_sync_birmarket(st['bm_login'], st['bm_password'])
+        res = login_and_sync_birmarket(st['bm_login'], dec(st['bm_password']))
         if res["ok"]:
             st['bearer_token'] = res["token"]
             conn.execute("UPDATE stores_v2 SET bearer_token=? WHERE id=?", (res["token"], st['id']))

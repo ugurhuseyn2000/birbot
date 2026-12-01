@@ -24,12 +24,14 @@
   </select>
   <button type="submit">Yenilə</button>
  </form>
+ {% if view=='pickup' and orders and chosen %}<div class="actions" style="margin-top:12px"><a class="btn small" target="_blank" href="{{ url_for('orders_labels', sid=chosen) }}">🏷 Etiketləri yüklə</a><a class="btn small ghost" target="_blank" href="{{ url_for('orders_act', sid=chosen) }}">📄 Təhvil-təslim aktı</a></div>
+ {% elif view=='pickup' and orders %}<div class="note">Etiket və akt üçün yuxarıdan bir mağaza seçin.</div>{% endif %}
  {% for e in errors %}<div class="note warn">{{ e }}</div>{% endfor %}
  {% if orders %}
  <div class="scroll"><table class="products">
   <thead><tr><th>Mağaza / Sifariş</th><th>Məhsullar</th><th>Məbləğ</th><th>Ödəniş</th><th>Status</th></tr></thead>
   <tbody>{% for o in orders %}<tr>
-   <td class="name">{{ o.number }}<div class="muted">{{ o.store }} · {{ o.date }}</div></td>
+   <td class="name"><a href="{{ url_for('order_card', sid=o.sid, oid=o.id) }}"><b>{{ o.number }}</b></a><div class="muted">{{ o.store }} · {{ o.date }}</div></td>
    <td data-label="Məhsullar"><div>{% for i in o["items"] %}<div>{{ i.name }} <span class="muted">× {{ i.qty }} · {{ i.price }} ₼</span></div>{% endfor %}</div></td>
    <td data-label="Məbləğ" class="price">{{ o.total }} ₼</td>
    <td data-label="Ödəniş">{{ o.payment }}</td>

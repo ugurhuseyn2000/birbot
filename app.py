@@ -4,7 +4,7 @@ from urllib.parse import quote, urlparse
 from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
 from functools import wraps
-from flask import Flask, render_template, request, redirect, url_for, flash, session
+from flask import Flask, render_template, request, redirect, url_for, flash, session, abort, make_response
 from werkzeug.security import generate_password_hash, check_password_hash
 from cryptography.fernet import Fernet, InvalidToken
 import psycopg2
@@ -711,10 +711,20 @@ def baku_time(value):
     except ValueError:
         return ""
 
-def parse_order(o, store_name):
+def parse_order(o, store_name, sid=0):
     state = o.get("state") or {}
     code = state.get("code") or ""
+    ship = o.get("shipping") or {}
     return {
+        "id": o.get("id"), "sid": sid, "code": code,
+        "customer": (o.get("customer") or {}).get("name") or "",
+        "ship_method": (ship.get("method") or {}).get("name") or "",
+        "pickup": f"{baku_time(o.get('pickup_to'))} · {o.get('pickup_eta_range') or ''}" if o.get("pickup_to") else "",
+        "assembled": baku_time(o.get("assembled_at")) if o.get("assembled_at") else "",
+        "to_logistics": baku_time(o.get("given_to_logistics_at")) if o.get("given_to_logistics_at") else "",
+        "paid": (o.get("payment_state") or {}).get("name") or "",
+        "legal": (o.get("supplier") or {}).get("legal_name") or "",
+        "note": o.get("note") or "",
         "store": store_name,
         "number": o.get("number"),
         "created": str(o.get("created_at") or ""),
@@ -725,7 +735,7 @@ def parse_order(o, store_name):
         "deadline": baku_time(o.get("respond_to") if code in NEW_ORDER_STATES else o.get("assemble_to")) if code in NEW_ORDER_STATES + ["ON_PACKING"] else "",
         "total": o.get("total_amount"),
         "payment": (o.get("payment_method") or {}).get("name") or "",
-        "items": [{"name": i.get("product_name") or "", "qty": i.get("quantity"), "price": i.get("price")} for i in o.get("line_items") or []]
+        "items": [{"name": i.get("product_name") or "", "qty": i.get("quantity"), "price": i.get("price"), "brand": i.get("brand") or "", "sku": i.get("sku") or "", "img": i.get("image_url") or ""} for i in o.get("line_items") or []]
     }
 
 def fetch_orders(st, states, page):
@@ -746,9 +756,138 @@ def fetch_orders(st, states, page):
             return [], 1, f"Sifarişlər açılmadı (HTTP {r.status_code})"
         body = r.json()
         pages = int((body.get("meta") or {}).get("total_pages") or 1)
-        return [parse_order(o, st['name']) for o in body.get("data") or []], pages, ""
+        return [parse_order(o, st['name'], st['id']) for o in body.get("data") or []], pages, ""
     except Exception as e:
         return [], 1, f"Sifariş xətası: {type(e).__name__}"
+
+def get_store_or_404(sid):
+    user = current_user()
+    conn = get_db()
+    st = conn.execute("SELECT * FROM stores_v2 WHERE id=? AND user_id=?", (sid, user['id'])).fetchone()
+    conn.close()
+    if not st or not store_active(st, datetime.now().strftime("%Y-%m-%d")):
+        abort(404)
+    return st
+
+def find_order(st, oid):
+    for p in (1, 2, 3):
+        rows, pages, _ = fetch_orders(st, ALL_ORDER_STATES, p)
+        for o in rows:
+            if o["id"] == oid:
+                return o
+        if p >= pages:
+            break
+    return None
+
+def pickup_orders(st):
+    out, p = [], 1
+    while p <= 5:
+        rows, pages, _ = fetch_orders(st, PICKUP_STATES, p)
+        out += rows
+        if p >= pages:
+            break
+        p += 1
+    return out
+
+_PDF_FONTS = []
+def pdf_fonts():
+    if not _PDF_FONTS:
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
+        d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
+        pdfmetrics.registerFont(TTFont("F", os.path.join(d, "DejaVuSans.ttf")))
+        pdfmetrics.registerFont(TTFont("FB", os.path.join(d, "DejaVuSans-Bold.ttf")))
+        _PDF_FONTS.append(1)
+
+def pdf_response(buf, name):
+    resp = make_response(buf.getvalue())
+    resp.headers["Content-Type"] = "application/pdf"
+    resp.headers["Content-Disposition"] = f'inline; filename="{name}"'
+    return resp
+
+def make_labels_pdf(orders):
+    from io import BytesIO
+    from reportlab.pdfgen import canvas
+    from reportlab.graphics.barcode import code128
+    pdf_fonts()
+    buf = BytesIO()
+    W, H = 100 * 2.835, 150 * 2.835
+    c = canvas.Canvas(buf, pagesize=(W, H))
+    for o in orders:
+        c.setFont("FB", 13); c.drawString(14, H - 28, "Sifariş № " + str(o["number"]))
+        bc = code128.Code128(str(o["number"]), barHeight=50, barWidth=1.3)
+        bc.drawOn(c, 14, H - 100)
+        c.setFont("F", 9)
+        y = H - 120
+        for line in (o["store"], "Tarix: " + o["date"], "Çatdırılma: " + (o["ship_method"] or "-"), "Təhvil: " + (o["pickup"] or "-"), "Ödəniş: " + (o["payment"] or "-"), "Məbləğ: " + str(o["total"]) + " AZN"):
+            c.drawString(14, y, line[:60]); y -= 13
+        y -= 6; c.setFont("FB", 9); c.drawString(14, y, "Məhsullar:"); y -= 13; c.setFont("F", 9)
+        for i in o["items"]:
+            c.drawString(14, y, f"{i['name']}"[:58] + f"  × {i['qty']}"); y -= 12
+            if y < 20: break
+        c.showPage()
+    c.save()
+    return buf
+
+def make_act_pdf(orders, store_name, legal):
+    from io import BytesIO
+    from reportlab.lib.pagesizes import A4
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib import colors
+    pdf_fonts()
+    buf = BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=36, rightMargin=36, topMargin=36, bottomMargin=36)
+    st1 = ParagraphStyle("a", fontName="FB", fontSize=14, spaceAfter=8)
+    st2 = ParagraphStyle("b", fontName="F", fontSize=9, leading=12)
+    now = datetime.utcnow() + timedelta(hours=4)
+    els = [Paragraph("Təhvil-təslim aktı", st1),
+           Paragraph(f"Tarix: {now.strftime('%d.%m.%Y %H:%M')}<br/>Satıcı: {store_name} {('(' + legal + ')') if legal else ''}", st2), Spacer(1, 10)]
+    rows = [["№", "Sifariş", "Məhsullar", "Say", "Məbləğ"]]
+    for n, o in enumerate(orders, 1):
+        rows.append([n, str(o["number"]), Paragraph("<br/>".join(f"{i['name']} × {i['qty']}" for i in o["items"]), st2), sum(int(i["qty"] or 0) for i in o["items"]), f"{o['total']} AZN"])
+    t = Table(rows, colWidths=[24, 80, 270, 35, 60], repeatRows=1)
+    t.setStyle(TableStyle([("FONT", (0, 0), (-1, -1), "F", 9), ("FONT", (0, 0), (-1, 0), "FB", 9), ("GRID", (0, 0), (-1, -1), .5, colors.grey), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eeeeee")), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
+    els += [t, Spacer(1, 12), Paragraph(f"Cəmi sifariş: {len(orders)}", st2), Spacer(1, 40),
+            Paragraph("Təhvil verdi (satıcı): ______________________ &nbsp;&nbsp;&nbsp;&nbsp; Təhvil aldı (kuryer): ______________________", st2)]
+    doc.build(els)
+    return buf
+
+@app.route('/orders/<int:sid>/<oid>')
+@login_required
+def order_card(sid, oid):
+    st = get_store_or_404(sid)
+    o = find_order(st, oid)
+    if not o:
+        abort(404)
+    return render_template("order.html", o=o, site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"))
+
+@app.route('/orders/<int:sid>/<oid>/label.pdf')
+@login_required
+def order_label(sid, oid):
+    st = get_store_or_404(sid)
+    o = find_order(st, oid)
+    if not o:
+        abort(404)
+    return pdf_response(make_labels_pdf([o]), f"etiket-{o['number']}.pdf")
+
+@app.route('/orders/<int:sid>/labels.pdf')
+@login_required
+def orders_labels(sid):
+    st = get_store_or_404(sid)
+    rows = pickup_orders(st)
+    if not rows:
+        abort(404)
+    return pdf_response(make_labels_pdf(rows), "etiketler.pdf")
+
+@app.route('/orders/<int:sid>/act.pdf')
+@login_required
+def orders_act(sid):
+    st = get_store_or_404(sid)
+    rows = pickup_orders(st)
+    if not rows:
+        abort(404)
+    return pdf_response(make_act_pdf(rows, st['name'], rows[0]["legal"]), "tehvil-teslim-akti.pdf")
 
 @app.route('/orders')
 @login_required

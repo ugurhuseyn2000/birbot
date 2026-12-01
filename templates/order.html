@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Sifariş {{ o.number }} · {{ site_name }}</title>
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+{% include "style.html" %}
+</head>
+<body>
+<div class="wrap">
+<header>
+ <h1>Sifariş № {{ o.number }}</h1>
+ <div class="actions"><a class="btn ghost" href="javascript:history.back()">← Geri</a></div>
+</header>
+<div class="card">
+ <span class="badge {% if o.is_new %}wait{% elif o.cancelled %}bad{% else %}ok{% endif %}">{{ o.state }}</span>
+ <div class="muted" style="margin:8px 0">{{ o.store }} · {{ o.date }}</div>
+ {% for i in o["items"] %}<div class="row" style="margin:10px 0">{% if i.img %}<img src="{{ i.img }}" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:8px">{% endif %}<div><b>{{ i.name }}</b><div class="muted">{{ i.brand }} · SKU {{ i.sku }} · {{ i.price }} ₼ × {{ i.qty }}</div></div></div>{% endfor %}
+ <table class="products"><tbody>
+  <tr><td>Məbləğ</td><td class="price">{{ o.total }} ₼</td></tr>
+  <tr><td>Ödəniş</td><td>{{ o.payment }} · {{ o.paid }}</td></tr>
+  <tr><td>Çatdırılma</td><td>{{ o.ship_method }}</td></tr>
+  {% if o.deadline %}<tr><td>Son vaxt</td><td>{{ o.deadline }}</td></tr>{% endif %}
+  {% if o.assembled %}<tr><td>Yığıldı</td><td>{{ o.assembled }}</td></tr>{% endif %}
+  {% if o.pickup %}<tr><td>Kuryer götürür</td><td>{{ o.pickup }}</td></tr>{% endif %}
+  {% if o.to_logistics %}<tr><td>Çatdırılmaya verildi</td><td>{{ o.to_logistics }}</td></tr>{% endif %}
+  {% if o.note %}<tr><td>Qeyd</td><td>{{ o.note }}</td></tr>{% endif %}
+ </tbody></table>
+ <div class="actions" style="margin-top:14px"><a class="btn" target="_blank" href="{{ url_for('order_label', sid=o.sid, oid=o.id) }}">🏷 Etiket (PDF)</a></div>
+</div>
+</div>
+</body></html>

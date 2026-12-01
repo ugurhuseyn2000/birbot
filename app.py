@@ -909,28 +909,20 @@ def birmarket_label(st, o):
                 out += ids_in(v)
         return out
 
+    uuid_re = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+    skip = {oid, st['merchant_uuid']}
     sids = []
-    for u in (f"{base}/orders/{oid}", f"{base}/orders/{oid}/shipments"):
+    for u in (f"{base}/orders/{oid}/shipments", f"{base}/orders/{oid}"):
         r = call("GET", u)
         if r is not None and r.status_code == 200:
-            try:
-                body = r.json()
-            except Exception:
-                continue
-            data = body.get("data", body)
-            if isinstance(data, list):
-                sids += [i.get("id") for i in data if isinstance(i, dict) and i.get("id")]
-            sids += ids_in(data)
-            if sids:
-                break
+            sids += [x for x in uuid_re.findall(r.text) if x not in skip]
     if o.get("package_id"):
         sids.append(o["package_id"])
-    for sid in dict.fromkeys(sids):
+    for sid in list(dict.fromkeys(sids))[:10]:
         url = f"{base}/orders/{oid}/shipments/{sid}/labels"
-        for method in ("GET", "POST"):
-            r = call(method, url)
-            if r is not None and r.status_code == 200 and r.content[:4] == b"%PDF":
-                return r.content, f"{method} shipments/labels"
+        r = call("GET", url)
+        if r is not None and r.status_code == 200 and r.content[:4] == b"%PDF":
+            return r.content, "shipments/labels"
     return None, ""
 
 @app.route('/orders/<int:sid>/<oid>/label.pdf')

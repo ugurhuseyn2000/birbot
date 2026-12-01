@@ -717,6 +717,7 @@ def parse_order(o, store_name, sid=0):
     ship = o.get("shipping") or {}
     return {
         "id": o.get("id"), "sid": sid, "code": code,
+        "package_id": o.get("package_id") or "",
         "ship_code": (ship.get("method") or {}).get("code") or "",
         "supplier": (o.get("supplier") or {}).get("name") or "",
         "pudo_name": (ship.get("sorting_pudo_point") or {}).get("name") or "",
@@ -877,6 +878,29 @@ def order_card(sid, oid):
         abort(404)
     return render_template("order.html", o=o, site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"))
 
+def birmarket_label(st, o):
+    """Birmarketin öz etiket PDF-ini çəkməyə çalışır: (bytes, mənbə)."""
+    base = f"https://umico.az/mp-order/api/v1/partners/{quote(st['merchant_uuid'], safe='')}"
+    oid, pid = o["id"], o.get("package_id")
+    cands = [f"{base}/orders/{oid}/label", f"{base}/orders/{oid}/labels", f"{base}/orders/{oid}/shipping_label",
+             f"{base}/orders/{oid}/shipping-label", f"{base}/orders/{oid}/label.pdf", f"{base}/orders/{oid}/print_label"]
+    if pid:
+        cands += [f"{base}/packages/{pid}/label", f"{base}/packages/{pid}/labels"]
+    token = st['bearer_token'].replace("Bearer ", "", 1)
+    for url in cands:
+        for auth in (token, "Bearer " + token):
+            try:
+                r = requests.get(url, timeout=20, headers={"Authorization": auth, "Accept": "application/pdf, application/json", "Accept-Language": "az",
+                                 "Origin": "https://business.umico.az", "Referer": "https://business.umico.az/",
+                                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"})
+            except Exception:
+                break
+            if r.status_code == 200 and r.content[:4] == b"%PDF":
+                return r.content, url.replace(base, "")
+            if r.status_code not in (401, 403):
+                break
+    return None, ""
+
 @app.route('/orders/<int:sid>/<oid>/label.pdf')
 @login_required
 def order_label(sid, oid):
@@ -884,7 +908,16 @@ def order_label(sid, oid):
     o = find_order(st, oid)
     if not o:
         abort(404)
-    return pdf_response(make_labels_pdf([o]), f"etiket-{o['number']}.pdf")
+    data, src = birmarket_label(st, o)
+    if data:
+        resp = make_response(data)
+        resp.headers["Content-Type"] = "application/pdf"
+        resp.headers["Content-Disposition"] = f'inline; filename="etiket-{o["number"]}.pdf"'
+        resp.headers["X-Label-Source"] = src
+        return resp
+    resp = pdf_response(make_labels_pdf([o]), f"etiket-{o['number']}.pdf")
+    resp.headers["X-Label-Source"] = "own"
+    return resp
 
 @app.route('/orders/<int:sid>/labels.pdf')
 @login_required

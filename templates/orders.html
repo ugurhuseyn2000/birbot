@@ -15,11 +15,9 @@
  <div class="actions"><a class="btn ghost" href="/">← Məhsullar</a></div>
 </header>
 <div class="card">
- <form method="GET" action="/orders" class="row">
-  <select name="view" onchange="this.form.submit()">
-   <option value="new" {% if view=='new' %}selected{% endif %}>Yeni (təsdiq gözləyir)</option>
-   <option value="all" {% if view=='all' %}selected{% endif %}>Hamısı</option>
-  </select>
+ <nav>{% for key, label in [('new','Yeni'),('packing','Qablaşdırmada'),('pickup','Təhvilə'),('all','Hamısı')] %}<a class="btn {% if view!=key %}ghost{% endif %} small" href="{{ url_for('orders_page', view=key, store=chosen) }}" style="margin-right:6px">{{ label }}</a>{% endfor %}</nav>
+ <form method="GET" action="/orders" class="row" style="margin-top:12px">
+  <input type="hidden" name="view" value="{{ view }}">
   <select name="store" onchange="this.form.submit()">
    <option value="">Bütün mağazalar ({{ stores|length }})</option>
    {% for s in stores %}<option value="{{ s['id'] }}" {% if chosen==s['id'] %}selected{% endif %}>{{ s['name'] }}</option>{% endfor %}

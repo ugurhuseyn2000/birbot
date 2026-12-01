@@ -698,7 +698,10 @@ def index():
 
 # Sifarişlər yalnız oxunur və bazada saxlanılmır (alıcı məlumatları toplanmır)
 NEW_ORDER_STATES = ["PARTNER_CONFIRMATION", "CLARIFICATION_WITH_CUSTOMER", "CUSTOMER_CLARIFICATION_OBTAINED"]
-ALL_ORDER_STATES = NEW_ORDER_STATES + ["ON_PACKING", "ON_THE_WAY_TO_DC", "STORAGE_AT_DC", "ON_DELIVERY", "ON_PUDO",
+PACKING_STATES = ["ON_PACKING"]
+PICKUP_STATES = ["READY_FOR_PICKUP"]
+ORDER_VIEWS = {"new": ("Yeni", NEW_ORDER_STATES), "packing": ("Qablaşdırmada", PACKING_STATES), "pickup": ("Təhvilə", PICKUP_STATES)}
+ALL_ORDER_STATES = NEW_ORDER_STATES + ["ON_PACKING", "READY_FOR_PICKUP", "ON_THE_WAY_TO_DC", "STORAGE_AT_DC", "ON_DELIVERY", "ON_PUDO",
     "DELIVERED", "CANCELLED_BY_MARKETPLACE", "CANCELLED_BY_CUSTOMER"]
 
 def baku_time(value):
@@ -758,11 +761,11 @@ def orders_page():
     stores = [st for st in stores if store_active(st, today)]
     if user['role'] == 'client' and user['expires_at'] and user['expires_at'] < today:
         stores = []
-    view = "all" if request.args.get("view") == "all" else "new"
+    view = request.args.get("view") if request.args.get("view") in ("new", "packing", "pickup") else "all" if request.args.get("view") == "all" else "new"
     page = max(request.args.get("page", 1, type=int), 1)
     chosen = request.args.get("store", type=int)
     selected = [st for st in stores if not chosen or st['id'] == chosen]
-    states = ALL_ORDER_STATES if view == "all" else NEW_ORDER_STATES
+    states = ORDER_VIEWS[view][1] if view in ORDER_VIEWS else ALL_ORDER_STATES
     rows, errors, pages = [], [], 1
     if selected:
         with ThreadPoolExecutor(max_workers=min(len(selected), 6)) as pool:

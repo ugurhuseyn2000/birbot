@@ -879,26 +879,58 @@ def order_card(sid, oid):
     return render_template("order.html", o=o, site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"))
 
 def birmarket_label(st, o):
-    """Birmarketin öz etiket PDF-ini çəkməyə çalışır: (bytes, mənbə)."""
+    """Birmarketin öz etiket PDF-i: (bytes, mənbə)."""
     base = f"https://umico.az/mp-order/api/v1/partners/{quote(st['merchant_uuid'], safe='')}"
-    oid, pid = o["id"], o.get("package_id")
-    cands = [f"{base}/orders/{oid}/label", f"{base}/orders/{oid}/labels", f"{base}/orders/{oid}/shipping_label",
-             f"{base}/orders/{oid}/shipping-label", f"{base}/orders/{oid}/label.pdf", f"{base}/orders/{oid}/print_label"]
-    if pid:
-        cands += [f"{base}/packages/{pid}/label", f"{base}/packages/{pid}/labels"]
+    oid = o["id"]
     token = st['bearer_token'].replace("Bearer ", "", 1)
-    for url in cands:
+    ua = {"Accept": "application/pdf, application/json, */*", "Accept-Language": "az", "Origin": "https://business.umico.az", "Referer": "https://business.umico.az/",
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"}
+
+    def call(method, url):
         for auth in (token, "Bearer " + token):
             try:
-                r = requests.get(url, timeout=20, headers={"Authorization": auth, "Accept": "application/pdf, application/json", "Accept-Language": "az",
-                                 "Origin": "https://business.umico.az", "Referer": "https://business.umico.az/",
-                                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"})
+                r = requests.request(method, url, timeout=25, headers=dict(ua, Authorization=auth))
             except Exception:
-                break
-            if r.status_code == 200 and r.content[:4] == b"%PDF":
-                return r.content, url.replace(base, "")
+                return None
             if r.status_code not in (401, 403):
+                return r
+        return r
+
+    def ids_in(x):
+        out = []
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k == "shipments" and isinstance(v, list):
+                    out += [i.get("id") for i in v if isinstance(i, dict) and i.get("id")]
+                else:
+                    out += ids_in(v)
+        elif isinstance(x, list):
+            for v in x:
+                out += ids_in(v)
+        return out
+
+    sids = []
+    for u in (f"{base}/orders/{oid}", f"{base}/orders/{oid}/shipments"):
+        r = call("GET", u)
+        if r is not None and r.status_code == 200:
+            try:
+                body = r.json()
+            except Exception:
+                continue
+            data = body.get("data", body)
+            if isinstance(data, list):
+                sids += [i.get("id") for i in data if isinstance(i, dict) and i.get("id")]
+            sids += ids_in(data)
+            if sids:
                 break
+    if o.get("package_id"):
+        sids.append(o["package_id"])
+    for sid in dict.fromkeys(sids):
+        url = f"{base}/orders/{oid}/shipments/{sid}/labels"
+        for method in ("GET", "POST"):
+            r = call(method, url)
+            if r is not None and r.status_code == 200 and r.content[:4] == b"%PDF":
+                return r.content, f"{method} shipments/labels"
     return None, ""
 
 @app.route('/orders/<int:sid>/<oid>/label.pdf')

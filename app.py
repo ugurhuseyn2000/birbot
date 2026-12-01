@@ -2,6 +2,7 @@ import os, re, hashlib, hmac, json, base64, random, string, smtplib, requests, o
 from email.mime.text import MIMEText
 from urllib.parse import quote, urlparse
 from datetime import datetime, timedelta
+from concurrent.futures import ThreadPoolExecutor
 from functools import wraps
 from flask import Flask, render_template, request, redirect, url_for, flash, session
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -694,6 +695,85 @@ def index():
     if user['role'] == 'client' and user['expires_at']:
         days_left = (datetime.strptime(user['expires_at'], "%Y-%m-%d").date() - datetime.now().date()).days
     return render_template("index.html", store_requests=store_requests, today=datetime.now().strftime("%Y-%m-%d"), days_left=days_left, loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, site_name=sn, admin_email=get_setting("admin_email"), has_smtp=bool(get_setting("smtp_pass")), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
+
+# Sifarişlər yalnız oxunur və bazada saxlanılmır (alıcı məlumatları toplanmır)
+NEW_ORDER_STATES = ["PARTNER_CONFIRMATION", "CLARIFICATION_WITH_CUSTOMER", "CUSTOMER_CLARIFICATION_OBTAINED"]
+ALL_ORDER_STATES = NEW_ORDER_STATES + ["ON_PACKING", "ON_THE_WAY_TO_DC", "STORAGE_AT_DC", "ON_DELIVERY", "ON_PUDO",
+    "DELIVERED", "CANCELLED_BY_MARKETPLACE", "CANCELLED_BY_CUSTOMER"]
+
+def baku_time(value):
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return (parsed + timedelta(hours=4)).strftime("%d.%m %H:%M")
+    except ValueError:
+        return ""
+
+def parse_order(o, store_name):
+    state = o.get("state") or {}
+    code = state.get("code") or ""
+    return {
+        "store": store_name,
+        "number": o.get("number"),
+        "created": str(o.get("created_at") or ""),
+        "date": baku_time(o.get("created_at")),
+        "state": state.get("name") or code,
+        "is_new": code in NEW_ORDER_STATES,
+        "cancelled": code.startswith("CANCELLED"),
+        "deadline": baku_time(o.get("respond_to") if code in NEW_ORDER_STATES else o.get("assemble_to")) if code in NEW_ORDER_STATES + ["ON_PACKING"] else "",
+        "total": o.get("total_amount"),
+        "payment": (o.get("payment_method") or {}).get("name") or "",
+        "items": [{"name": i.get("product_name") or "", "qty": i.get("quantity"), "price": i.get("price")} for i in o.get("line_items") or []]
+    }
+
+def fetch_orders(st, states, page):
+    """Bir mağazanın sifarişləri: (siyahı, səhifə sayı, xəta)."""
+    url = f"https://umico.az/mp-order/api/v1/partners/{quote(st['merchant_uuid'], safe='')}/orders"
+    params = [("order_state[]", x) for x in states] + [("page", page), ("per_page", 20), ("order_direction", "desc"), ("include_line_items", "true")]
+    token = st['bearer_token'].replace("Bearer ", "", 1)
+    try:
+        for auth in (token, "Bearer " + token):
+            r = requests.get(url, params=params, timeout=20, headers={
+                "Authorization": auth, "Accept": "application/json", "Accept-Language": "az", "Content-Language": "az",
+                "Origin": "https://business.umico.az", "Referer": "https://business.umico.az/",
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            })
+            if r.status_code not in (401, 403):
+                break
+        if r.status_code != 200:
+            return [], 1, f"Sifarişlər açılmadı (HTTP {r.status_code})"
+        body = r.json()
+        pages = int((body.get("meta") or {}).get("total_pages") or 1)
+        return [parse_order(o, st['name']) for o in body.get("data") or []], pages, ""
+    except Exception as e:
+        return [], 1, f"Sifariş xətası: {type(e).__name__}"
+
+@app.route('/orders')
+@login_required
+def orders_page():
+    user = current_user()
+    conn = get_db()
+    stores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (user['id'],)).fetchall()
+    conn.close()
+    today = datetime.now().strftime("%Y-%m-%d")
+    stores = [st for st in stores if store_active(st, today)]
+    if user['role'] == 'client' and user['expires_at'] and user['expires_at'] < today:
+        stores = []
+    view = "all" if request.args.get("view") == "all" else "new"
+    page = max(request.args.get("page", 1, type=int), 1)
+    chosen = request.args.get("store", type=int)
+    selected = [st for st in stores if not chosen or st['id'] == chosen]
+    states = ALL_ORDER_STATES if view == "all" else NEW_ORDER_STATES
+    rows, errors, pages = [], [], 1
+    if selected:
+        with ThreadPoolExecutor(max_workers=min(len(selected), 6)) as pool:
+            for st, (found, total, error) in zip(selected, pool.map(lambda x: fetch_orders(x, states, page), selected)):
+                rows.extend(found)
+                pages = max(pages, total)
+                if error:
+                    errors.append(f"{st['name']}: {error}")
+    rows.sort(key=lambda o: o["created"], reverse=True)
+    return render_template("orders.html", site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"),
+        stores=stores, chosen=chosen, view=view, page=page, pages=pages, orders=rows, errors=errors)
 
 @app.route('/save-settings', methods=['POST'])
 @admin_required

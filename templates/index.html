@@ -28,7 +28,7 @@ th{color:#94a3b8;background:#0f172a}
 <div class="top">
 <div><h2 style="margin:0;color:#38bdf8">🛡️ {{ site_name }}</h2>
 <small>Hesab: <b>{{ user['username'] }}</b> {% if user['role']=='client' %}| Bitmə tarixi: <b>{{ user['expires_at'] }}</b>{% endif %} • <span style="color:#4ade80">● Canlı Rejim Aktivdir</span></small></div>
-<div><a href="/logout"><button class="btn-red" style="padding:8px 14px">Çıxış</button></a></div>
+<div><a href="/orders"><button class="btn-blue" style="padding:8px 14px">📦 Sifarişlər</button></a> <a href="/logout"><button class="btn-red" style="padding:8px 14px">Çıxış</button></a></div>
 </div>
 {% with m=get_flashed_messages() %}{% if m %}{% for msg in m %}<div class="alert">{{ msg }}</div>{% endfor %}{% endif %}{% endwith %}
 {% if user['role'] == 'admin' %}

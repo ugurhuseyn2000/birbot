@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Sifarişlər · {{ site_name }}</title>
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+{% include "style.html" %}
+</head>
+<body>
+<div class="wrap">
+<header>
+ <h1>📦 Sifarişlər</h1>
+ <div class="actions"><a class="btn ghost" href="/">← Məhsullar</a></div>
+</header>
+<div class="card">
+ <form method="GET" action="/orders" class="row">
+  <select name="view" onchange="this.form.submit()">
+   <option value="new" {% if view=='new' %}selected{% endif %}>Yeni (təsdiq gözləyir)</option>
+   <option value="all" {% if view=='all' %}selected{% endif %}>Hamısı</option>
+  </select>
+  <select name="store" onchange="this.form.submit()">
+   <option value="">Bütün mağazalar ({{ stores|length }})</option>
+   {% for s in stores %}<option value="{{ s['id'] }}" {% if chosen==s['id'] %}selected{% endif %}>{{ s['name'] }}</option>{% endfor %}
+  </select>
+  <button type="submit">Yenilə</button>
+ </form>
+ {% for e in errors %}<div class="note warn">{{ e }}</div>{% endfor %}
+ {% if orders %}
+ <div class="scroll"><table class="products">
+  <thead><tr><th>Mağaza / Sifariş</th><th>Məhsullar</th><th>Məbləğ</th><th>Ödəniş</th><th>Status</th></tr></thead>
+  <tbody>{% for o in orders %}<tr>
+   <td class="name">{{ o.number }}<div class="muted">{{ o.store }} · {{ o.date }}</div></td>
+   <td data-label="Məhsullar"><div>{% for i in o["items"] %}<div>{{ i.name }} <span class="muted">× {{ i.qty }} · {{ i.price }} ₼</span></div>{% endfor %}</div></td>
+   <td data-label="Məbləğ" class="price">{{ o.total }} ₼</td>
+   <td data-label="Ödəniş">{{ o.payment }}</td>
+   <td data-label="Status"><div><span class="badge {% if o.is_new %}wait{% elif o.cancelled %}bad{% else %}ok{% endif %}">{{ o.state }}</span>{% if o.deadline %}<div class="muted">son vaxt: {{ o.deadline }}</div>{% endif %}</div></td>
+  </tr>{% endfor %}</tbody>
+ </table></div>
+ {% elif not stores %}<div class="empty">Aktiv mağaza yoxdur.</div>
+ {% elif not errors %}<div class="empty">Sifariş yoxdur.</div>{% endif %}
+ {% if pages > 1 %}<div class="actions" style="margin-top:12px">
+  {% if page > 1 %}<a class="btn ghost small" href="{{ url_for('orders_page', view=view, store=chosen, page=page-1) }}">← Əvvəlki</a>{% endif %}
+  <span class="muted">Səhifə {{ page }} / {{ pages }}</span>
+  {% if page < pages %}<a class="btn ghost small" href="{{ url_for('orders_page', view=view, store=chosen, page=page+1) }}">Sonrakı →</a>{% endif %}
+ </div>{% endif %}
+</div>
+</div>
+</body></html>

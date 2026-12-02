@@ -104,11 +104,11 @@ function hours(hs){
  const mx=Math.max(1,...hs.map(h=>h.orders));
  return `<div style="display:flex;gap:4px;align-items:flex-end;height:120px">`+hs.map(h=>`<div style="flex:1;text-align:center" title="${h.name}:00 — ${h.orders} sifariş"><div style="background:var(--accent);height:${Math.round(h.orders*90/mx)}px;border-radius:4px 4px 0 0;min-height:2px"></div><div class="muted" style="font-size:10px">${h.name}</div></div>`).join('')+'</div>';
 }
-async function load(){
- $('#load').hidden=false;$('#load').textContent='Yüklənir… (çox sifariş olsa bir neçə saniyə çəkə bilər)';$('#out').hidden=true;
+async function load(fresh){
+ if(fresh!==true){$('#load').hidden=false;$('#load').textContent='Yüklənir… (çox sifariş olsa bir neçə saniyə çəkə bilər)';$('#out').hidden=true}
  $('#xl').href='/export/report.xlsx?'+qs();
  let d;
- try{const r=await fetch('/api/report?'+qs(),{credentials:'same-origin'});d=await r.json()}catch(e){$('#load').textContent='Xəta baş verdi';return}
+ try{const r=await fetch('/api/report?'+qs()+(fresh===true?'&fresh=1':''),{credentials:'same-origin'});d=await r.json()}catch(e){$('#load').textContent='Xəta baş verdi';return}
  $('#load').hidden=true;$('#out').hidden=false;
  const k=d.kpi;
  $('#kpis').innerHTML=
@@ -142,6 +142,6 @@ $('#mp').addEventListener('change',()=>{const v=$('#mp').value;if(!v)return;cons
 ys.addEventListener('change',()=>{const y=+ys.value;if(!y)return;let e=new Date(y,11,31);if(e>today)e=today;setRange(new Date(y,0,1),e);document.querySelectorAll('#pre a').forEach(x=>x.classList.remove('on'));load()});
 $('#go').addEventListener('click',()=>{document.querySelectorAll('#pre a').forEach(x=>x.classList.remove('on'));load()});
 $('#st').addEventListener('change',load);$('#gp').addEventListener('change',load);
-preset('d30');load();
+preset('d30');load();document.addEventListener('orders-changed',()=>load(true));
 </script>
 </body></html>

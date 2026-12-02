@@ -38,7 +38,6 @@
 </div>
 
 <section class="tab" id="tab-dashboard">
- <div id="refbar" class="note" hidden style="display:none;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px"><span>🛍️ Yeni sifariş gəldi</span><button type="button" class="small" id="refbtn">Yenilə</button></div>
  <div class="hello">
   <div><h1>Xoş gəldiniz, {{ user['username'] }} 👋</h1><p class="muted">Satış, gəlir və qiymət botunun ümumi icmalı.</p></div>
   <a class="btn ghost" href="/export/report.xlsx">⬆ Hesabatı yüklə</a>
@@ -280,9 +279,9 @@ function drawOrders(){
       h('td',{},h('a',{class:'btn dots',href:o.url,'aria-label':'Aç',text:'⋯'}))));
   });
 }
-async function loadDash(){
+async function loadDash(fresh){
   try{
-    DASH=await (await fetch('/api/dashboard',{cache:'no-store'})).json();renderDash();
+    DASH=await (await fetch('/api/dashboard'+(fresh===true?'?fresh=1':''),{cache:'no-store'})).json();renderDash();
   }catch(e){const b=$("recent");if(b&&!DASH)b.innerHTML='<tr><td colspan="8" class="empty">Məlumat yüklənmədi.</td></tr>'}
 }
 function renderDash(){
@@ -318,8 +317,7 @@ async function loadWarehouses(){
 }
 loadWarehouses();
 ['o-q','o-store','o-st'].forEach(i=>$(i).addEventListener('input',drawOrders));
-loadDash();document.addEventListener('orders-changed',()=>{const b=$('refbar');b.hidden=false;b.style.display='flex'});
-$('refbtn').addEventListener('click',()=>{const b=$('refbar');b.hidden=true;b.style.display='none';loadDash()});
+loadDash();document.addEventListener('orders-changed',()=>loadDash(true));
 
 // yalnız məlumat hissələri yenilənir: səhifə atılmır, yazılan rəqəm itmir
 let dirty=false;

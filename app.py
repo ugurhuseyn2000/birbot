@@ -1432,7 +1432,14 @@ def dash_data(user):
 @app.route('/api/dashboard')
 @login_required
 def api_dashboard():
+    if request.args.get("fresh"):
+        drop_user_cache(current_user()['id'])
     return jsonify(dash_data(current_user()))
+
+def drop_user_cache(uid):
+    for k in list(_dash_cache.keys()):
+        if k == uid or (isinstance(k, tuple) and k[0] == uid):
+            _dash_cache.pop(k, None)
 
 PAY_ORDER_PAGES = 80
 
@@ -1598,6 +1605,8 @@ def reports_page():
 def api_report():
     start, end, sid, grp = parse_report_args()
     user = current_user()
+    if request.args.get("fresh"):
+        drop_user_cache(user['id'])
     if sid:
         get_store_or_404(sid)
     return jsonify(report_data(user, start, end, sid, grp))

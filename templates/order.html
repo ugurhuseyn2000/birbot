@@ -11,29 +11,51 @@
 <body>
 <div class="wrap">
 <header>
- <h1>Sifariş № {{ o.number }}</h1>
+ <div>
+  <h1>Sifariş № {{ o.number }} <span class="badge {% if o.is_new %}wait{% elif o.cancelled %}bad{% else %}ok{% endif %}">{{ o.state }}</span></h1>
+  <div class="muted">{{ o.store }} · {{ o.date }}</div>
+ </div>
  <div class="actions"><a class="btn ghost" href="javascript:history.back()">← Geri</a></div>
 </header>
-<div class="card">
- {% if request.args.get('msg') %}<div class="note {% if request.args.get('ok')!='1' %}warn{% endif %}">{{ request.args.get('msg') }}</div>{% endif %}
- {% if o.is_new %}<form method="POST" action="{{ url_for('order_confirm', sid=o.sid, oid=o.id) }}" onsubmit="return confirm('Məhsulun mövcudluğu təsdiqlənəcək və qablaşdırılma üçün hazır olacaq. Təsdiqləyirsiniz?')" style="margin:10px 0"><button type="submit">✅ Mövcudluğu təsdiq et</button></form>{% endif %}
- {% if o.code=='ON_PACKING' %}<form method="POST" action="{{ url_for('order_finish', sid=o.sid, oid=o.id) }}" onsubmit="return confirm('Qablaşdırma bitəcək, sifariş təhvilə hazır olacaq. Təsdiqləyirsiniz?')" style="margin:10px 0"><button type="submit">📦 Qablaşdırmanı yekunlaşdır</button></form>{% endif %}
- <span class="badge {% if o.is_new %}wait{% elif o.cancelled %}bad{% else %}ok{% endif %}">{{ o.state }}</span>
- {% if o.cancel_reason %}<div class="note warn" style="margin-top:8px">Ləğv səbəbi: {{ o.cancel_reason }}</div>{% endif %}
- <div class="muted" style="margin:8px 0">{{ o.store }} · {{ o.date }}</div>
- {% for i in o["items"] %}<div class="row" style="margin:10px 0">{% if i.img %}<img src="{{ i.img }}" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:8px">{% endif %}<div><b>{{ i.name }}</b><div class="muted">{{ i.brand }} · SKU {{ i.sku }} · {{ i.price }} ₼ × {{ i.qty }}</div></div></div>{% endfor %}
- <table class="products"><tbody>
-  <tr><td>Məbləğ</td><td class="price">{{ o.total }} ₼</td></tr>
-  <tr><td>Ödəniş</td><td>{{ o.payment }} · {{ o.paid }}</td></tr>
-  <tr><td>Çatdırılma</td><td>{{ o.ship_method }}</td></tr>
-  {% if o.deadline %}<tr><td>Son vaxt</td><td>{{ o.deadline }}</td></tr>{% endif %}
-  {% if o.assembled %}<tr><td>Yığıldı</td><td>{{ o.assembled }}</td></tr>{% endif %}
-  {% if o.pickup %}<tr><td>Kuryer götürür</td><td>{{ o.pickup }}</td></tr>{% endif %}
-  {% if o.to_logistics %}<tr><td>Çatdırılmaya verildi</td><td>{{ o.to_logistics }}</td></tr>{% endif %}
-  {% if o.note %}<tr><td>Qeyd</td><td>{{ o.note }}</td></tr>{% endif %}
- </tbody></table>
- {% if history %}<h3 style="margin:16px 0 6px">Sifariş tarixçəsi</h3>{% for when, name in history %}<div class="row" style="margin:4px 0"><span class="muted">{{ when }}</span> <span class="badge ok">{{ name }}</span></div>{% endfor %}{% endif %}
- <div class="actions" style="margin-top:14px"><a class="btn" target="_blank" href="{{ url_for('order_label', sid=o.sid, oid=o.id) }}">🏷 Etiket (PDF)</a><a class="btn ghost" target="_blank" href="{{ url_for('order_act', sid=o.sid, oid=o.id) }}">📄 Təhvil-təslim aktı</a></div>
+
+{% if request.args.get('msg') %}<div class="note {% if request.args.get('ok')!='1' %}warn{% endif %}">{{ request.args.get('msg') }}</div>{% endif %}
+{% if o.cancel_reason %}<div class="note warn">Ləğv səbəbi: <b>{{ o.cancel_reason }}</b></div>{% endif %}
+
+<div class="grid2">
+ <div>
+  <div class="card">
+   <h2>Məhsullar</h2>
+   {% for i in o["items"] %}<div class="item">{% if i.img %}<img src="{{ i.img }}" alt="" loading="lazy">{% endif %}<div><b>{{ i.name }}</b><div class="muted">{{ i.brand }}{% if i.sku %} · SKU {{ i.sku }}{% endif %}</div><div class="muted">{{ i.price }} ₼ × {{ i.qty }}</div></div></div>{% endfor %}
+  </div>
+  {% if history %}<div class="card"><h2>Sifariş tarixçəsi</h2>
+   <ul class="tl">{% for when, name in history %}<li><b>{{ name }}</b><div class="muted">{{ when }}</div></li>{% endfor %}</ul>
+  </div>{% endif %}
+ </div>
+
+ <div>
+  <div class="card">
+   <h2>Məlumat</h2>
+   <dl class="kv">
+    <dt>Məbləğ</dt><dd class="price">{{ o.total }} ₼</dd>
+    <dt>Ödəniş</dt><dd>{{ o.payment }}{% if o.paid %}<div class="muted">{{ o.paid }}</div>{% endif %}</dd>
+    <dt>Çatdırılma</dt><dd>{{ o.ship_method }}</dd>
+    {% if o.deadline %}<dt>Son vaxt</dt><dd>{{ o.deadline }}</dd>{% endif %}
+    {% if o.assembled %}<dt>Yığıldı</dt><dd>{{ o.assembled }}</dd>{% endif %}
+    {% if o.pickup %}<dt>Kuryer götürür</dt><dd>{{ o.pickup }}</dd>{% endif %}
+    {% if o.to_logistics %}<dt>Çatdırılmaya verildi</dt><dd>{{ o.to_logistics }}</dd>{% endif %}
+    {% if o.note %}<dt>Qeyd</dt><dd>{{ o.note }}</dd>{% endif %}
+   </dl>
+   <div class="bar">
+    {% if o.is_new %}<form method="POST" action="{{ url_for('order_confirm', sid=o.sid, oid=o.id) }}" data-confirm="Məhsulun mövcudluğu təsdiqlənəcək və qablaşdırılma üçün hazır olacaq. Təsdiqləyirsiniz?"><button type="submit">✅ Mövcudluğu təsdiq et</button></form>{% endif %}
+    {% if o.code=='ON_PACKING' %}<form method="POST" action="{{ url_for('order_finish', sid=o.sid, oid=o.id) }}" data-confirm="Qablaşdırma bitəcək, sifariş təhvilə hazır olacaq. Təsdiqləyirsiniz?"><button type="submit">📦 Qablaşdırmanı yekunlaşdır</button></form>{% endif %}
+    <a class="btn" target="_blank" rel="noopener" href="{{ url_for('order_label', sid=o.sid, oid=o.id) }}">🏷 Etiket (PDF)</a>
+    <a class="btn" target="_blank" rel="noopener" href="{{ url_for('order_act', sid=o.sid, oid=o.id) }}">📄 Təhvil-təslim aktı</a>
+   </div>
+  </div>
+ </div>
 </div>
 </div>
+<script>
+document.addEventListener('submit',function(e){var m=e.target.dataset&&e.target.dataset.confirm;if(m&&!confirm(m))e.preventDefault()});
+</script>
 </body></html>

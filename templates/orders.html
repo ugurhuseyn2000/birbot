@@ -15,7 +15,7 @@
  <div class="actions"><a class="btn ghost" href="/">← Məhsullar</a></div>
 </header>
 <div class="card">
- <nav>{% for key, label in [('new','Yeni'),('packing','Qablaşdırmada'),('pickup','Təhvilə'),('all','Hamısı')] %}<a class="btn {% if view!=key %}ghost{% endif %} small" href="{{ url_for('orders_page', view=key, store=chosen) }}" style="margin-right:6px">{{ label }}</a>{% endfor %}</nav>
+ <nav class="seg" style="border:0;overflow:visible;margin-bottom:0">{% for key, label in [('new','Yeni'),('packing','Qablaşdırmada'),('pickup','Təhvilə'),('all','Hamısı')] %}<a class="{% if view==key %}on{% endif %}" href="{{ url_for('orders_page', view=key, store=chosen) }}">{{ label }}</a>{% endfor %}</nav>
  <form method="GET" action="/orders" class="row" style="margin-top:12px">
   <input type="hidden" name="view" value="{{ view }}">
   <select name="store" onchange="this.form.submit()">
@@ -24,14 +24,14 @@
   </select>
   <button type="submit">Yenilə</button>
  </form>
- {% if view=='pickup' and orders and chosen %}<div class="actions" style="margin-top:12px"><a class="btn small" target="_blank" href="{{ url_for('orders_labels', sid=chosen) }}">🏷 Etiketləri yüklə</a><a class="btn small ghost" target="_blank" href="{{ url_for('orders_act', sid=chosen) }}">📄 Təhvil-təslim aktı</a></div>
+ {% if view=='pickup' and orders and chosen %}<div class="actions" style="margin-top:12px"><a class="btn small" target="_blank" rel="noopener" href="{{ url_for('orders_labels', sid=chosen) }}">🏷 Etiketləri yüklə</a><a class="btn small" target="_blank" rel="noopener" href="{{ url_for('orders_act', sid=chosen) }}">📄 Təhvil-təslim aktı</a></div>
  {% elif view=='pickup' and orders %}<div class="note">Etiket və akt üçün yuxarıdan bir mağaza seçin.</div>{% endif %}
  {% for e in errors %}<div class="note warn">{{ e }}</div>{% endfor %}
  {% if orders %}
  <div class="scroll"><table class="products">
   <thead><tr><th>Mağaza / Sifariş</th><th>Məhsullar</th><th>Məbləğ</th><th>Ödəniş</th><th>Status</th></tr></thead>
   <tbody>{% for o in orders %}<tr>
-   <td class="name"><a href="{{ url_for('order_card', sid=o.sid, oid=o.id) }}"><b>{{ o.number }}</b></a><div class="muted">{{ o.store }} · {{ o.date }}</div></td>
+   <td class="name"><a class="lnk" href="{{ url_for('order_card', sid=o.sid, oid=o.id) }}">{{ o.number }}</a><div class="muted">{{ o.store }} · {{ o.date }}</div></td>
    <td data-label="Məhsullar"><div>{% for i in o["items"] %}<div>{{ i.name }} <span class="muted">× {{ i.qty }} · {{ i.price }} ₼</span></div>{% endfor %}</div></td>
    <td data-label="Məbləğ" class="price">{{ o.total }} ₼</td>
    <td data-label="Ödəniş">{{ o.payment }}</td>

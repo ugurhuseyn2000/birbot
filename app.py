@@ -11,7 +11,7 @@ import psycopg2
 from psycopg2.extras import RealDictCursor
 
 app = Flask(__name__)
-app.config.update(PERMANENT_SESSION_LIFETIME=timedelta(days=30), SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=bool(os.environ.get("RENDER")))
+app.config.update(PERMANENT_SESSION_LIFETIME=timedelta(days=30), SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SECURE=bool(os.environ.get("RENDER")))
 DB_URL = os.environ.get("DATABASE_URL")
 
 class DBWrap:
@@ -640,6 +640,43 @@ def domain_flags():
     return {"is_users_domain": "birbotuser" in request.host.lower(), "support_phone": SUPPORT_PHONE,
             "support_link": "https://wa.me/" + re.sub(r"\D", "", SUPPORT_PHONE)}
 
+def csrf_token():
+    if "_csrf" not in session:
+        session["_csrf"] = base64.urlsafe_b64encode(os.urandom(24)).decode()
+    return session["_csrf"]
+
+@app.context_processor
+def csrf_ctx():
+    return {"csrf_token": csrf_token}
+
+BAD_AGENTS = re.compile(r"(curl|wget|httrack|scrapy|python-requests|python-urllib|aiohttp|libwww|nikto|sqlmap|masscan|nmap|zgrab|headlesschrome|phantomjs|selenium|puppeteer|playwright|webcopier|teleport|offline explorer|sitesucker|webzip|website extractor)", re.I)
+_hits = {}
+
+def client_ip():
+    return (request.headers.get("X-Forwarded-For", request.remote_addr or "").split(",")[0] or "?").strip()
+
+@app.before_request
+def shield():
+    """Skreyper/botlar, həddindən çox sorğu və CSRF-dən qoruma."""
+    if request.path.startswith("/static") or request.path == "/healthz":
+        return None
+    if BAD_AGENTS.search(request.headers.get("User-Agent", "")):
+        return "Qadağandır", 403
+    ip, now = client_ip(), time.time()
+    arr = [t for t in _hits.get(ip, []) if now - t < 60]
+    arr.append(now)
+    _hits[ip] = arr
+    if len(_hits) > 5000:
+        for k in [k for k, v in _hits.items() if not v or now - v[-1] > 60]:
+            _hits.pop(k, None)
+    if len(arr) > 240:
+        return "Çox sorğu. Bir az gözləyin.", 429
+    if request.method == "POST":
+        tok = request.form.get("_csrf") or request.headers.get("X-CSRF", "")
+        if not tok or not hmac.compare_digest(tok, session.get("_csrf", "")):
+            flash("Səhifə köhnəlib, yenidən cəhd edin.")
+            return redirect(url_for("index"))
+
 @app.before_request
 def block_foreign_posts():
     origin = request.headers.get("Origin")
@@ -653,6 +690,10 @@ def security_headers(resp):
     resp.headers["Referrer-Policy"] = "same-origin"
     resp.headers["X-Robots-Tag"] = "noindex, nofollow"
     resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()"
+    resp.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+    resp.headers["Content-Security-Policy"] = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: https://strgimgr.umico.az; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'")
     if request.is_secure or os.environ.get("RENDER"):
         resp.headers["Strict-Transport-Security"] = "max-age=31536000"
     return resp

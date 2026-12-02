@@ -319,6 +319,28 @@ loadWarehouses();
 ['o-q','o-store','o-st'].forEach(i=>$(i).addEventListener('input',drawOrders));
 loadDash();document.addEventListener('orders-changed',()=>loadDash(true));
 
+// maya / marja dəyişəndə avtomatik saxla (Saxla düyməsinə ehtiyac yoxdur)
+const autoT={};
+document.addEventListener('change',e=>{
+  const fid=e.target.getAttribute&&e.target.getAttribute('form');
+  if(!fid||!/^p\d+$/.test(fid)) return;
+  clearTimeout(autoT[fid]);
+  autoT[fid]=setTimeout(()=>saveProduct(fid),400);
+});
+async function saveProduct(fid){
+  const form=document.getElementById(fid); if(!form) return;
+  const row=form.closest('tr'); const fd=new FormData(form); fd.set('_csrf',TOKEN);
+  const cell=row?row.querySelector('td:last-child'):null;
+  const orig=cell?cell.innerHTML:'';
+  if(cell) cell.innerHTML='<span class="muted">Saxlanılır…</span>';
+  try{
+    const r=await fetch(form.action,{method:'POST',body:fd,credentials:'same-origin',redirect:'manual'});
+    if(cell) cell.innerHTML='<span class="muted" style="color:var(--green)">✓ Saxlanıldı</span>';
+    setTimeout(()=>{if(cell&&cell.textContent.includes('Saxlanıldı'))cell.innerHTML=orig},2500);
+  }catch(e){
+    if(cell) cell.innerHTML='<span style="color:var(--red)">Saxlanmadı, yenidən cəhd edin</span>';
+  }
+}
 // yalnız məlumat hissələri yenilənir: səhifə atılmır, yazılan rəqəm itmir
 let dirty=false;
 document.addEventListener('input',e=>{if(e.target.closest('[data-live]')) dirty=true});

@@ -38,6 +38,7 @@
 </div>
 
 <section class="tab" id="tab-dashboard">
+ <div id="refbar" class="note" hidden style="display:none;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px"><span>🛍️ Yeni sifariş gəldi</span><button type="button" class="small" id="refbtn">Yenilə</button></div>
  <div class="hello">
   <div><h1>Xoş gəldiniz, {{ user['username'] }} 👋</h1><p class="muted">Satış, gəlir və qiymət botunun ümumi icmalı.</p></div>
   <a class="btn ghost" href="/export/report.xlsx">⬆ Hesabatı yüklə</a>
@@ -317,7 +318,8 @@ async function loadWarehouses(){
 }
 loadWarehouses();
 ['o-q','o-store','o-st'].forEach(i=>$(i).addEventListener('input',drawOrders));
-loadDash();document.addEventListener('orders-changed',loadDash);
+loadDash();document.addEventListener('orders-changed',()=>{const b=$('refbar');b.hidden=false;b.style.display='flex'});
+$('refbtn').addEventListener('click',()=>{const b=$('refbar');b.hidden=true;b.style.display='none';loadDash()});
 
 // yalnız məlumat hissələri yenilənir: səhifə atılmır, yazılan rəqəm itmir
 let dirty=false;
@@ -331,10 +333,10 @@ setInterval(async()=>{
     document.querySelectorAll('[data-live]').forEach(el=>{
       const fresh=doc.querySelector('[data-live="'+el.dataset.live+'"]');
       const busy=el.contains(document.activeElement) && document.activeElement!==document.body;
+      if(el.dataset.live==='stats') return;
       if(fresh && !busy && !(dirty && el.dataset.live==='products')) el.innerHTML=fresh.innerHTML;
     });
     filter(); if(window.applyCount) window.applyCount();
-    renderDash();
   }catch(e){}
 },15000);
 </script>

@@ -42,7 +42,7 @@
    </dl>
    <div class="bar">
     {% if o.is_new %}<form method="POST" action="{{ url_for('order_confirm', sid=o.sid, oid=o.id) }}" data-confirm="Məhsulun mövcudluğu təsdiqlənəcək və qablaşdırılma üçün hazır olacaq. Təsdiqləyirsiniz?" style="width:100%;display:grid;gap:10px">
-     {% if whs %}<label class="muted">Anbar ünvanı<select name="warehouse_id" style="width:100%;margin-top:4px">{% for w in whs %}<option value="{{ w.id }}" {% if w.id==wh_default %}selected{% endif %}>{{ w.label }}</option>{% endfor %}</select></label>{% endif %}
+     {% if whs %}<label class="muted">Anbar ünvanı<select name="warehouse_id" required style="width:100%;margin-top:4px"><option value="">— Anbarı seçin —</option>{% for w in whs %}<option value="{{ w.id }}">{{ w.label }}</option>{% endfor %}</select></label>{% endif %}
      <button type="submit">✅ Mövcudluğu təsdiq et</button></form>{% endif %}
     {% if o.code=='ON_PACKING' %}<form method="POST" action="{{ url_for('order_finish', sid=o.sid, oid=o.id) }}" data-confirm="Qablaşdırma bitəcək, sifariş təhvilə hazır olacaq. Təsdiqləyirsiniz?"><button type="submit">📦 Qablaşdırmanı yekunlaşdır</button></form>{% endif %}
     <a class="btn" target="_blank" rel="noopener" href="{{ url_for('order_label', sid=o.sid, oid=o.id) }}">🏷 Etiket (PDF)</a>

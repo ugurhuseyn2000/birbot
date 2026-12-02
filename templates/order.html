@@ -15,6 +15,8 @@
  <div class="actions"><a class="btn ghost" href="javascript:history.back()">← Geri</a></div>
 </header>
 <div class="card">
+ {% if request.args.get('msg') %}<div class="note {% if request.args.get('ok')!='1' %}warn{% endif %}">{{ request.args.get('msg') }}</div>{% endif %}
+ {% if o.is_new %}<form method="POST" action="{{ url_for('order_confirm', sid=o.sid, oid=o.id) }}" onsubmit="return confirm('Məhsulun mövcudluğu təsdiqlənəcək və qablaşdırılma üçün hazır olacaq. Təsdiqləyirsiniz?')" style="margin:10px 0"><button type="submit">✅ Mövcudluğu təsdiq et</button></form>{% endif %}
  <span class="badge {% if o.is_new %}wait{% elif o.cancelled %}bad{% else %}ok{% endif %}">{{ o.state }}</span>
  {% if o.cancel_reason %}<div class="note warn" style="margin-top:8px">Ləğv səbəbi: {{ o.cancel_reason }}</div>{% endif %}
  <div class="muted" style="margin:8px 0">{{ o.store }} · {{ o.date }}</div>

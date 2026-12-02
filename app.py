@@ -898,6 +898,31 @@ def order_act(sid, oid):
         abort(404)
     return pdf_response(make_act_pdf([o]), f"acceptance_certificate_{o['number']}.pdf")
 
+def put_order_state(st, oid, state):
+    """Sifariş statusunu dəyişir: (ok, mesaj)."""
+    url = f"https://umico.az/mp-order/api/v1/partners/{quote(st['merchant_uuid'], safe='')}/orders/{quote(oid, safe='')}/state"
+    token = st['bearer_token'].replace("Bearer ", "", 1)
+    try:
+        for auth in (token, "Bearer " + token):
+            r = requests.put(url, json={"state": state}, timeout=25, headers={
+                "Authorization": auth, "Accept": "application/json", "Content-Type": "application/json", "Accept-Language": "az",
+                "Origin": "https://business.umico.az", "Referer": "https://business.umico.az/",
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"})
+            if r.status_code not in (401, 403):
+                break
+        if r.status_code in (200, 201, 204):
+            return True, "Əməliyyat yerinə yetirildi"
+        return False, f"Birmarket qəbul etmədi (HTTP {r.status_code})"
+    except Exception as e:
+        return False, f"Xəta: {type(e).__name__}"
+
+@app.route('/orders/<int:sid>/<oid>/confirm', methods=['POST'])
+@login_required
+def order_confirm(sid, oid):
+    st = get_store_or_404(sid)
+    ok, msg = put_order_state(st, oid, "ON_PACKING")
+    return redirect(url_for('order_card', sid=sid, oid=oid, msg=msg, ok=1 if ok else 0))
+
 @app.route('/orders/<int:sid>/<oid>')
 @login_required
 def order_card(sid, oid):

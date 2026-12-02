@@ -209,6 +209,31 @@ td input{width:84px;padding:7px 9px}td select{padding:7px 4px}
  .side .foot .who span:last-child{display:none}
  .wrap{margin-left:0;padding:12px 12px 30px}
 }
+
+/* ---- v2 dizayn: ümumi kart, KPI və cədvəl üslubu ---- */
+:root{--radius-card:20px;--radius-ctl:12px}
+body{letter-spacing:-.005em}
+.card{border-radius:var(--radius-card);padding:20px 22px;border:1px solid var(--line);background:linear-gradient(180deg,color-mix(in srgb,var(--card) 100%,transparent),var(--card));box-shadow:var(--shadow)}
+.card h2{font-size:15px;font-weight:800;letter-spacing:-.01em}
+.head3{margin-bottom:14px}
+.k2{border-radius:var(--radius-card);padding:18px 20px;border:1px solid var(--line);background:var(--card);box-shadow:var(--shadow);transition:transform .15s,border-color .15s}
+.k2:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.k2 b{font-size:26px;font-weight:800;letter-spacing:-.02em}
+.k2 .ib{border-radius:12px;background:color-mix(in srgb,var(--accent) 14%,transparent);border:0}
+.k2 .top span{font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+table{border-collapse:separate;border-spacing:0}
+th{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:700;border-bottom:1px solid var(--line)}
+td{border-bottom:1px solid color-mix(in srgb,var(--line) 70%,transparent)}
+tbody tr:hover td{background:color-mix(in srgb,var(--accent) 5%,transparent)}
+input,select,textarea{border-radius:var(--radius-ctl)}
+.badge{border-radius:999px;font-weight:700;letter-spacing:.01em}
+.btn,button{border-radius:var(--radius-ctl)}
+.funnel{display:flex;flex-direction:column;gap:12px}
+.funnel .row{display:grid;grid-template-columns:120px 1fr 56px;gap:12px;align-items:center;font-size:13px}
+.funnel .bar{height:10px;border-radius:99px;background:var(--soft);overflow:hidden}
+.funnel .bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--accent),color-mix(in srgb,var(--accent) 55%,var(--blue)))}
+.spark{width:100%;height:46px;display:block}
+@media (max-width:899px){.card{padding:16px}.k2 b{font-size:22px}}
 </style>
 <script>
 (function(){

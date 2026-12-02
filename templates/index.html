@@ -75,6 +75,11 @@
    <div class="chart" id="chart"></div>
   </div>
 
+  <div class="card c4">
+   <div class="head3"><h2>Sifariş hunisi</h2><span class="muted">son 30 gün</span></div>
+   <div class="funnel" id="funnel"></div>
+  </div>
+
   <div class="card c3">
    <div class="head3"><h2>Uğur nisbəti</h2></div>
    <div class="gauge" id="gauge"></div>
@@ -308,6 +313,8 @@ function renderDash(){
     $('k-rev').textContent=money(d.kpi.revenue.v);trend($('d-rev'),d.kpi.revenue.d);
     $('k-canc').textContent=d.kpi.cancelled.v;trend($('d-canc'),d.kpi.cancelled.d);
     $('rev-all').textContent=money(d.revenue_all);
+    const fu=$('funnel');if(fu){fu.textContent='';const st=d.funnel||[];const mx=Math.max(1,...st.map(x=>x.n));
+      st.forEach(x=>fu.append(h('div',{class:'row'},h('span',{class:'muted',text:x.label}),h('div',{class:'bar'},h('i',{style:'width:'+Math.round(x.n*100/mx)+'%'})),h('b',{style:'text-align:right',text:x.n}))));}
     const ls=$('lowstock');ls.textContent='';$('lowcnt').textContent=d.low_stock.length?d.low_stock.length+' məhsul':'';
     if(!d.low_stock.length) ls.append(h('div',{class:'muted',text:'Hamısının qalığı kifayətdir.'}));
     d.low_stock.forEach(x=>ls.append(h('div',{style:'display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)'},

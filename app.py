@@ -1454,7 +1454,13 @@ def dash_data(user):
     conn = get_db()
     low = [dict(r) for r in conn.execute("SELECT p.name, p.qty, p.product_url, s.name AS store FROM products_v2 p JOIN stores_v2 s ON p.store_id = s.id WHERE p.user_id=? AND p.active=1 AND p.qty IS NOT NULL AND p.qty < 5 ORDER BY p.qty, p.name", (user['id'],)).fetchall()]
     conn.close()
-    return {"low_stock": low, "kpi": kpi, "chart": chart, "rate": rate, "delivered": delivered, "revenue_all": money(live), "payments": payments, "top": top, "recent": recent,
+    fun = [{"label": "Yeni", "n": len([o for o in rows if o["is_new"]])},
+           {"label": "Qablaşdırma", "n": len([o for o in rows if o["state"] == "ON_PACKING"])},
+           {"label": "Təhvilə hazır", "n": len([o for o in rows if o["state"] == "READY_FOR_PICKUP"])},
+           {"label": "Yolda", "n": len([o for o in rows if o["state"] in ("ON_THE_WAY_TO_DC", "STORAGE_AT_DC", "ON_DELIVERY", "ON_PUDO")])},
+           {"label": "Çatdırılıb", "n": len([o for o in rows if o["code"] == "DELIVERED"])},
+           {"label": "Ləğv", "n": len([o for o in rows if o["cancelled"]])}]
+    return {"funnel": fun, "low_stock": low, "kpi": kpi, "chart": chart, "rate": rate, "delivered": delivered, "revenue_all": money(live), "payments": payments, "top": top, "recent": recent,
             "stores": sorted({o["store"] for o in rows}), "total_orders": len(rows)}
 
 @app.route('/api/dashboard')

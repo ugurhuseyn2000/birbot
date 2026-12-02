@@ -720,6 +720,10 @@ def logout():
     session.clear()
     return redirect(url_for('index'))
 
+@app.route('/healthz')
+def healthz():
+    return 'ok', 200, {'Content-Type': 'text/plain', 'Cache-Control': 'no-store'}
+
 @app.route('/')
 def index():
     sn = get_setting("site_name", "Birmarket Qiymət Patrulu")
@@ -2076,4 +2080,4 @@ def ensure_auto_loop():
 
 if __name__ == '__main__':
     start_auto_loop()
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)), threaded=True)

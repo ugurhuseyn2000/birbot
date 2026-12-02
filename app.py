@@ -1261,6 +1261,109 @@ def orders_recent():
     _recent_cache[user["id"]] = (time.time(), out)
     return jsonify(out)
 
+_dash_cache = {}
+
+def all_orders(st, max_pages=12, days=75):
+    """Mağazanın son günlər üzrə bütün sifarişləri (səhifə-səhifə)."""
+    out, cutoff = [], (datetime.utcnow() - timedelta(days=days)).strftime("%Y-%m-%dT")
+    for p in range(1, max_pages + 1):
+        rows, pages, err = fetch_orders(st, ALL_ORDER_STATES, p)
+        out += rows
+        if err or p >= pages or (rows and rows[-1]["created"][:11] < cutoff):
+            break
+    return out
+
+def user_orders(user, ttl=60):
+    c = _dash_cache.get(user['id'])
+    if c and time.time() - c[0] < ttl:
+        return c[1]
+    stores = active_stores_for(user)
+    rows = []
+    if stores:
+        with ThreadPoolExecutor(max_workers=min(len(stores), 6)) as pool:
+            for r in pool.map(all_orders, stores):
+                rows += r
+    rows.sort(key=lambda o: o["created"], reverse=True)
+    _dash_cache[user['id']] = (time.time(), rows)
+    return rows
+
+def dash_data(user):
+    rows = user_orders(user)
+    now = datetime.utcnow() + timedelta(hours=4)
+    def day(o):
+        try:
+            return (datetime.fromisoformat(o["created"].replace("Z", "+00:00")).replace(tzinfo=None) + timedelta(hours=4)).date()
+        except ValueError:
+            return None
+    today = now.date()
+    live = [o for o in rows if not o["cancelled"]]
+    def span(lst, a, b):
+        return [o for o in lst if day(o) and today - timedelta(days=b) < day(o) <= today - timedelta(days=a)]
+    def delta(cur, prev):
+        return round((cur - prev) * 100 / prev, 1) if prev else (100.0 if cur else 0.0)
+    money = lambda lst: round(sum(float(o["total"] or 0) for o in lst), 2)
+    sales_w, sales_p = span(live, 0, 7), span(live, 7, 14)
+    canc_w, canc_p = span([o for o in rows if o["cancelled"]], 0, 7), span([o for o in rows if o["cancelled"]], 7, 14)
+    last30 = span(live, 0, 30)
+    kpi = {
+        "sales": {"v": len(last30), "d": delta(len(sales_w), len(sales_p))},
+        "revenue": {"v": money(last30), "d": delta(money(sales_w), money(sales_p))},
+        "cancelled": {"v": len(span([o for o in rows if o["cancelled"]], 0, 30)), "d": delta(len(canc_w), len(canc_p))},
+    }
+    chart = []
+    for i in range(29, -1, -1):
+        d = today - timedelta(days=i)
+        lst = [o for o in live if day(o) == d]
+        chart.append({"d": d.strftime("%d.%m"), "n": len(lst), "r": money(lst)})
+    delivered = len([o for o in rows if o["code"] == "DELIVERED"])
+    cancelled = len([o for o in rows if o["cancelled"]])
+    rate = round(delivered * 100 / (delivered + cancelled), 1) if delivered + cancelled else 0
+    pay = {}
+    for o in live:
+        pay[o["payment"] or "Digər"] = pay.get(o["payment"] or "Digər", 0) + 1
+    tot = sum(pay.values()) or 1
+    payments = [{"name": k, "pct": round(v * 100 / tot, 1)} for k, v in sorted(pay.items(), key=lambda x: -x[1])[:3]]
+    prod = {}
+    for o in live:
+        for i in o["items"]:
+            e = prod.setdefault(i["name"], {"name": i["name"], "img": i["img"], "earn": 0.0})
+            e["earn"] += float(i["price"] or 0) * int(i["qty"] or 0)
+    ptot = sum(e["earn"] for e in prod.values()) or 1
+    top = [{"name": e["name"], "img": e["img"], "earn": round(e["earn"], 2), "pct": round(e["earn"] * 100 / ptot)} for e in sorted(prod.values(), key=lambda e: -e["earn"])[:3]]
+    recent = [{"number": o["number"], "store": o["store"], "date": o["date"], "total": o["total"], "state": o["state"], "code": o["code"],
+               "cls": "wait" if o["is_new"] else "bad" if o["cancelled"] else "ok", "payment": o["payment"], "customer": o["customer"],
+               "items": [{"name": i["name"], "img": i["img"]} for i in o["items"]], "url": url_for("order_card", sid=o["sid"], oid=o["id"])} for o in rows[:12]]
+    return {"kpi": kpi, "chart": chart, "rate": rate, "delivered": delivered, "revenue_all": money(live), "payments": payments, "top": top, "recent": recent,
+            "stores": sorted({o["store"] for o in rows}), "total_orders": len(rows)}
+
+@app.route('/api/dashboard')
+@login_required
+def api_dashboard():
+    return jsonify(dash_data(current_user()))
+
+@app.route('/export/report.xlsx')
+@login_required
+def export_report():
+    user = current_user()
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Sifarişlər"
+    ws.append(["Sifariş", "Mağaza", "Tarix", "Status", "Ödəniş", "Məbləğ ₼", "Məhsullar"])
+    for o in user_orders(user, ttl=10):
+        ws.append([str(o["number"]), o["store"], o["date"], o["state"], o["payment"], float(o["total"] or 0), "; ".join(f"{i['name']} × {i['qty']}" for i in o["items"])])
+    wp = wb.create_sheet("Məhsullar")
+    wp.append(["Məhsul", "Mağaza", "Maya ₼", "Alt limit ₼", "Qiymətiniz ₼", "Rəqib ₼", "Vəziyyət"])
+    conn = get_db()
+    for p in conn.execute("SELECT p.*, s.name as store_name FROM products_v2 p JOIN stores_v2 s ON p.store_id = s.id WHERE p.user_id=? ORDER BY p.id DESC", (user['id'],)).fetchall():
+        wp.append([p['name'], p['store_name'], p['cost_price'], p['min_allowed_price'], p['current_price'], p['competitor_price'], p['last_status'] or ""])
+    conn.close()
+    buf = io.BytesIO()
+    wb.save(buf)
+    resp = make_response(buf.getvalue())
+    resp.headers["Content-Type"] = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    resp.headers["Content-Disposition"] = f'attachment; filename="hesabat-{datetime.now().strftime("%Y%m%d")}.xlsx"'
+    return resp
+
 @app.route('/orders')
 @login_required
 def orders_page():

@@ -8,6 +8,7 @@
   {% if nav_user and nav_user['role']=='admin' %}<a href="/#clients" data-tab="clients">Müştərilər</a><a href="/#settings" data-tab="settings">Ayarlar</a>{% endif %}
  </nav>
  <div class="actions">
+  <a class="bell" href="/orders?view=new" aria-label="Yeni sifarişlər">🔔<i class="dot2" data-newcount-dot hidden></i></a>
   <button type="button" class="ghost icon" id="theme" aria-label="İşıqlı və tünd rejim" title="İşıqlı / tünd rejim">🌓</button>
   {% if nav_user %}<div class="who"><span class="avatar">{{ nav_user['username'][:1]|upper }}</span><span>{{ nav_user['username'] }}</span></div>{% endif %}
   <a class="btn ghost small" href="/logout">Çıxış</a>

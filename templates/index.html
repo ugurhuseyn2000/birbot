@@ -39,46 +39,70 @@
 
 <section class="tab" id="tab-dashboard">
  <div class="hello">
-  <div><h1>Salam, {{ user['username'] }} 👋</h1><p class="muted">Mağazalarınızın qiymət və sifariş icmalı</p></div>
-  <div class="note" style="margin:0" data-live="bot2"><span class="dot"></span><span>Bot: {% if auto_on %}{{ loop_status }}{% else %}söndürülüb{% endif %}</span></div>
+  <div><h1>Xoş gəldiniz, {{ user['username'] }} 👋</h1><p class="muted">Satış, gəlir və qiymət botunun ümumi icmalı.</p></div>
+  <a class="btn ghost" href="/export/report.xlsx">⬆ Hesabatı yüklə</a>
  </div>
 
- <div class="kpis" data-live="stats">
-  <a class="kpi" data-newcount-card href="/orders?view=new" style="text-decoration:none"><span>Yeni sifarişlər</span><i class="ico">🛍️</i><b data-newcount-text>…</b><small>işlənməmiş, təsdiq gözləyir</small></a>
-  <div class="kpi"><span>Məhsul</span><i class="ico">📦</i><b>{{ products|length }}</b><small>{{ stores|length }} mağazada</small></div>
-  <div class="kpi"><span>Rəqibi olan</span><i class="ico">🎯</i><b>{{ products|selectattr('competitor_price')|list|length }}</b><small>qiymət izlənilir</small></div>
-  <div class="kpi"><span>Maya yazılmayıb</span><i class="ico">✏️</i><b class="wait">{{ products|rejectattr('cost_price')|list|length }}</b><small>bot bunlara toxunmur</small></div>
-  {% if is_admin %}<div class="kpi"><span>Aktiv müştəri</span><i class="ico">👥</i><b class="ok">{{ clients|selectattr('is_active')|list|length }} / {{ clients|length }}</b><small>abunəliyi davam edən</small></div>{% endif %}
+ <div class="rx">
+  <div class="c4"><div class="kgrid" data-live="stats">
+   <div class="k2"><div class="top"><span>Ümumi satış</span><i class="ib">📈</i></div><b id="k-sales">–</b><div class="foot"><span id="d-sales"></span><span>son 30 gün</span></div></div>
+   <div class="k2"><div class="top"><span>Ümumi gəlir</span><i class="ib">💰</i></div><b id="k-rev">–</b><div class="foot"><span id="d-rev"></span><span>son 30 gün</span></div></div>
+   <a class="k2" data-newcount-card href="/orders?view=new"><div class="top"><span>Yeni sifarişlər</span><i class="ib">🛍️</i></div><b data-newcount-text>…</b><div class="foot"><span>təsdiq gözləyir</span><span>Bax ↗</span></div></a>
+   <div class="k2"><div class="top"><span>Ləğv olunanlar</span><i class="ib">↩️</i></div><b id="k-canc">–</b><div class="foot"><span id="d-canc"></span><span>son 30 gün</span></div></div>
+  </div></div>
+
+  <div class="card c5">
+   <div class="head3"><h2>Gəlir icmalı</h2></div>
+   <div><span class="big" id="rev-all">–</span></div>
+   <div class="lg"><span><i style="background:#c9d3c8"></i>Satış sayı</span><span><i style="background:var(--orange)"></i>Gəlir</span></div>
+   <div class="chart" id="chart"></div>
+  </div>
+
+  <div class="card c3">
+   <div class="head3"><h2>Uğur nisbəti</h2></div>
+   <div class="gauge" id="gauge"></div>
+   <div class="mini"><div><span class="muted">Çatdırılan</span><b id="m-del">–</b></div><div><span class="muted">Ümumi gəlir</span><b id="m-rev">–</b></div></div>
+  </div>
  </div>
 
- <div class="dash">
-  <div class="card" style="margin:0">
-   <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px"><h2 style="margin:0">Son sifarişlər</h2><a class="btn ghost small" href="/orders?view=all">Hamısı</a></div>
+ <div class="rx">
+  <div class="card c8">
+   <div class="head3"><div><h2>Son sifarişlər</h2><div class="muted">Bütün sifarişləri bir yerdə izləyin</div></div>
+    <div class="tools"><input type="search" id="o-q" placeholder="Axtar"><select id="o-store"><option value="">Bütün mağazalar</option></select>
+     <select id="o-st"><option value="">Bütün status</option><option value="wait">Yeni</option><option value="ok">Davam edən</option><option value="bad">Ləğv</option></select></div></div>
    <div class="scroll"><table>
-    <thead><tr><th>Sifariş</th><th>Məhsul</th><th>Məbləğ</th><th>Status</th></tr></thead>
-    <tbody id="recent"><tr><td colspan="4" class="empty">Yüklənir…</td></tr></tbody>
+    <thead><tr><th>Sifariş</th><th>Məhsul</th><th>Müştəri</th><th>Tarix</th><th>Ödəniş</th><th>Məbləğ</th><th>Status</th><th></th></tr></thead>
+    <tbody id="recent"><tr><td colspan="8" class="empty">Yüklənir…</td></tr></tbody>
    </table></div>
   </div>
-  <div class="card" style="margin:0" data-live="statuscard">
-   <h2>Qiymət vəziyyəti</h2>
-   {% set total = status_counts.ok + status_counts.limit + status_counts.nocost + status_counts.err + status_counts.wait %}
-   {% if total %}
-   <div class="stack">
-    <i style="width:{{ status_counts.ok*100/total }}%;background:var(--green)"></i>
-    <i style="width:{{ status_counts.limit*100/total }}%;background:var(--amber)"></i>
-    <i style="width:{{ status_counts.nocost*100/total }}%;background:var(--blue)"></i>
-    <i style="width:{{ status_counts.err*100/total }}%;background:var(--red)"></i>
-    <i style="width:{{ status_counts.wait*100/total }}%;background:var(--line)"></i>
-   </div>
-   <div class="legend">
-    <div><span><em style="background:var(--green)"></em>Qaydasındadır</span><b>{{ status_counts.ok }}</b></div>
-    <div><span><em style="background:var(--amber)"></em>Alt limitdədir</span><b>{{ status_counts.limit }}</b></div>
-    <div><span><em style="background:var(--blue)"></em>Maya daxil edin</span><b>{{ status_counts.nocost }}</b></div>
-    <div><span><em style="background:var(--red)"></em>Xəta</span><b>{{ status_counts.err }}</b></div>
-    <div><span><em style="background:var(--line)"></em>Növbədə</span><b>{{ status_counts.wait }}</b></div>
-   </div>
-   {% else %}<div class="empty">Hələ məhsul yoxdur.</div>{% endif %}
+
+  <div class="card c4">
+   <div class="head3"><h2>Satış icmalı</h2></div>
+   <div class="ov3" id="ov3"></div>
+   <div class="stripes" id="stripes"></div>
+   <table><thead><tr><th>Məhsul</th><th>Faiz</th><th>Qazanc</th></tr></thead><tbody id="topp"><tr><td colspan="3" class="empty">Yüklənir…</td></tr></tbody></table>
   </div>
+ </div>
+
+ <div class="card" data-live="statuscard">
+  <div class="head3"><h2>Qiymət botu</h2><span class="muted" data-live="bot2"><span class="dot"></span>{% if auto_on %}{{ loop_status }}{% else %}söndürülüb{% endif %}</span></div>
+  {% set total = status_counts.ok + status_counts.limit + status_counts.nocost + status_counts.err + status_counts.wait %}
+  {% if total %}
+  <div class="stack">
+   <i style="width:{{ status_counts.ok*100/total }}%;background:var(--green)"></i>
+   <i style="width:{{ status_counts.limit*100/total }}%;background:var(--amber)"></i>
+   <i style="width:{{ status_counts.nocost*100/total }}%;background:var(--blue)"></i>
+   <i style="width:{{ status_counts.err*100/total }}%;background:var(--red)"></i>
+   <i style="width:{{ status_counts.wait*100/total }}%;background:var(--line)"></i>
+  </div>
+  <div class="row" style="gap:18px;margin:0">
+   <span><em style="display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--green);margin-right:6px"></em>Qaydasındadır <b>{{ status_counts.ok }}</b></span>
+   <span><em style="display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--amber);margin-right:6px"></em>Alt limitdədir <b>{{ status_counts.limit }}</b></span>
+   <span><em style="display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--blue);margin-right:6px"></em>Maya daxil edin <b>{{ status_counts.nocost }}</b></span>
+   <span><em style="display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--red);margin-right:6px"></em>Xəta <b>{{ status_counts.err }}</b></span>
+   <span class="muted">Məhsul: {{ products|length }} · Rəqibi olan: {{ products|selectattr('competitor_price')|list|length }} · Maya yazılmayıb: {{ products|rejectattr('cost_price')|list|length }}</span>
+  </div>
+  {% else %}<div class="empty">Hələ məhsul yoxdur. “Mağazalar” bölməsindən mağazanızı qoşun.</div>{% endif %}
  </div>
 </section>
 
@@ -193,24 +217,87 @@ search.oninput=filter;
 
 document.addEventListener('submit',e=>{if(e.target.dataset.confirm && !confirm(e.target.dataset.confirm)) e.preventDefault()});
 
-async function loadRecent(){
-  const body=document.getElementById('recent'); if(!body) return;
-  try{
-    const rows=await (await fetch('/orders/recent',{cache:'no-store'})).json();
-    body.textContent='';
-    if(!rows.length){body.innerHTML='<tr><td colspan="4" class="empty">Sifariş yoxdur.</td></tr>';return}
-    rows.forEach(o=>{
-      const tr=document.createElement('tr');
-      const a=document.createElement('a');a.className='lnk';a.href=o.url;a.textContent=o.number;
-      const c1=document.createElement('td');c1.appendChild(a);const m=document.createElement('div');m.className='muted';m.textContent=o.store+' · '+o.date;c1.appendChild(m);
-      const c2=document.createElement('td');c2.textContent=o.items;
-      const c3=document.createElement('td');c3.className='price';c3.textContent=o.total+' ₼';
-      const c4=document.createElement('td');const b=document.createElement('span');b.className='badge '+o.cls;b.textContent=o.state;c4.appendChild(b);
-      tr.append(c1,c2,c3,c4);body.appendChild(tr);
-    });
-  }catch(e){body.innerHTML='<tr><td colspan="4" class="empty">Sifarişlər yüklənmədi.</td></tr>'}
+const $=id=>document.getElementById(id);
+const h=(tag,attrs,...kids)=>{const e=document.createElement(tag);for(const k in (attrs||{})){if(k==='text')e.textContent=attrs[k];else if(k==='style')e.style.cssText=attrs[k];else e.setAttribute(k,attrs[k])}kids.flat().forEach(c=>e.append(c));return e};
+const money=v=>Number(v||0).toLocaleString('az',{maximumFractionDigits:2})+' ₼';
+const svgns='http://www.w3.org/2000/svg';
+const sv=(tag,attrs)=>{const e=document.createElementNS(svgns,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);return e};
+function trend(el,d){el.textContent='';const up=d>=0;el.append(h('span',{class:'tr '+(up?'up':'down'),text:(up?'▲ ':'▼ ')+Math.abs(d)+'%'}),document.createTextNode(' həftəlik'))}
+let DASH=null;
+function drawChart(days){
+  const box=$('chart');box.textContent='';
+  const W=620,H=230,pl=44,pb=26,pt=10,iw=W-pl-6,ih=H-pb-pt;
+  const maxR=Math.max(1,...days.map(x=>x.r)),maxN=Math.max(1,...days.map(x=>x.n));
+  const nice=Math.ceil(maxR/4/10)*10||10,top=nice*4;
+  const svg=sv('svg',{viewBox:`0 0 ${W} ${H}`});
+  const defs=sv('defs',{});const pat=sv('pattern',{id:'hatch',width:6,height:6,patternUnits:'userSpaceOnUse',patternTransform:'rotate(45)'});
+  pat.append(sv('rect',{width:6,height:6,fill:'#e4ebe2'}),sv('rect',{width:2.4,height:6,fill:'#c9d3c8'}));defs.append(pat);svg.append(defs);
+  for(let i=0;i<=4;i++){const y=pt+ih-ih*i/4;svg.append(sv('line',{x1:pl,x2:W-6,y1:y,y2:y,stroke:'currentColor','stroke-opacity':.08}));const t=sv('text',{x:pl-8,y:y+3,'text-anchor':'end'});t.textContent=Math.round(top*i/4);svg.append(t)}
+  const step=iw/days.length,bw=Math.max(3,step*.34);
+  const tip=h('div',{class:'tip',style:'display:none'});
+  days.forEach((x,i)=>{
+    const cx=pl+step*i+step/2;
+    const hn=ih*x.n/Math.max(maxN,1)*.7,hr=ih*x.r/top;
+    const g=sv('g',{});
+    g.append(sv('rect',{x:cx-bw-1,y:pt+ih-hn,width:bw,height:hn,rx:3,fill:'url(#hatch)'}),sv('rect',{x:cx+1,y:pt+ih-hr,width:bw,height:hr,rx:3,fill:'var(--orange)'}));
+    const hit=sv('rect',{x:cx-step/2,y:pt,width:step,height:ih,fill:'transparent'});
+    hit.addEventListener('mouseenter',()=>{tip.style.display='block';tip.style.left=(cx/W*100)+'%';tip.style.top=((pt+ih-Math.max(hr,hn))/H*100)+'%';tip.textContent=x.d+' · '+x.n+' sifariş · '+money(x.r)});
+    hit.addEventListener('mouseleave',()=>tip.style.display='none');
+    g.append(hit);svg.append(g);
+    if(i%5===0||i===days.length-1){const t=sv('text',{x:cx,y:H-8,'text-anchor':'middle'});t.textContent=x.d;svg.append(t)}
+  });
+  box.append(svg,tip);
 }
-loadRecent();setInterval(()=>{if(!document.hidden)loadRecent()},45000);
+function drawGauge(p){
+  const box=$('gauge');box.textContent='';
+  const svg=sv('svg',{viewBox:'0 0 300 165'});const n=18,cx=150,cy=150,r1=70,r2=140;
+  for(let i=0;i<n;i++){
+    const a0=Math.PI+i*Math.PI/n+.025,a1=Math.PI+(i+1)*Math.PI/n-.025;
+    const pt=(a,r)=>[cx+r*Math.cos(a),cy+r*Math.sin(a)];
+    const [x1,y1]=pt(a0,r2),[x2,y2]=pt(a1,r2),[x3,y3]=pt(a1,r1),[x4,y4]=pt(a0,r1);
+    const on=(i+1)/n*100<=p+100/n/2, light=.25+.75*(i/n);
+    svg.append(sv('path',{d:`M${x1} ${y1}A${r2} ${r2} 0 0 1 ${x2} ${y2}L${x3} ${y3}A${r1} ${r1} 0 0 0 ${x4} ${y4}Z`,fill:'var(--accent)','fill-opacity':on?light+.1:.16}));
+  }
+  box.append(svg,h('div',{class:'mid'},h('b',{text:p+'%'}),h('div',{class:'muted',text:'çatdırılma uğuru'})));
+}
+function drawOrders(){
+  if(!DASH)return;
+  const q=$('o-q').value.trim().toLowerCase(),s=$('o-store').value,c=$('o-st').value,body=$('recent');
+  body.textContent='';
+  const rows=DASH.recent.slice(0,q||s||c?12:8).filter(o=>(!s||o.store===s)&&(!c||o.cls===c)&&(!q||(String(o.number)+o.items.map(i=>i.name).join(' ')+o.customer).toLowerCase().includes(q)));
+  if(!rows.length){body.append(h('tr',{},h('td',{colspan:8,class:'empty',text:'Sifariş yoxdur.'})));return}
+  rows.forEach(o=>{
+    const first=o.items[0]||{name:'',img:''};
+    const pic=first.img?h('img',{class:'pic',src:first.img,alt:'',loading:'lazy'}):h('span',{class:'pic'});
+    const cell=h('div',{class:'pcell'},pic,h('div',{},h('div',{text:first.name.slice(0,40)}),o.items.length>1?h('small',{text:'+'+(o.items.length-1)+' digər məhsul'}):''));
+    body.append(h('tr',{},
+      h('td',{},h('a',{class:'lnk',href:o.url,text:'#'+o.number}),h('div',{class:'muted',text:o.store})),
+      h('td',{},cell),h('td',{text:o.customer||'—'}),h('td',{text:o.date}),h('td',{text:(o.payment||'—').replace('Təhvil alarkən bank kartı vasitəsi ilə','Təhvildə kartla').slice(0,20)}),
+      h('td',{class:'price',text:money(o.total)}),h('td',{},h('span',{class:'badge '+o.cls,text:o.state.replace('Çatdırılma xidmətində','Çatdırılmada')})),
+      h('td',{},h('a',{class:'btn dots',href:o.url,'aria-label':'Aç',text:'⋯'}))));
+  });
+}
+async function loadDash(){
+  try{
+    const d=await (await fetch('/api/dashboard',{cache:'no-store'})).json();DASH=d;
+    $('k-sales').textContent=d.kpi.sales.v;trend($('d-sales'),d.kpi.sales.d);
+    $('k-rev').textContent=money(d.kpi.revenue.v);trend($('d-rev'),d.kpi.revenue.d);
+    $('k-canc').textContent=d.kpi.cancelled.v;trend($('d-canc'),d.kpi.cancelled.d);
+    $('rev-all').textContent=money(d.revenue_all);
+    drawChart(d.chart);drawGauge(d.rate);
+    $('m-del').textContent=d.delivered;$('m-rev').textContent=money(d.kpi.revenue.v);
+    const sel=$('o-store'),cur=sel.value;sel.length=1;d.stores.forEach(s=>sel.append(h('option',{value:s,text:s})));sel.value=cur;
+    drawOrders();
+    const colors=['#8d6bf5','#f4a23c','#f2cf4d'],ov=$('ov3'),st=$('stripes');ov.textContent='';st.textContent='';
+    d.payments.forEach((p,i)=>{ov.append(h('div',{},h('small',{},h('span',{style:'display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px;background:'+colors[i]}),(p.name||'').slice(0,18)),h('b',{text:p.pct+'%'})));
+      st.append(h('i',{style:`flex:${Math.max(p.pct,4)};background:repeating-linear-gradient(90deg,${colors[i]} 0 5px,transparent 5px 9px)`}))});
+    const tb=$('topp');tb.textContent='';
+    if(!d.top.length)tb.append(h('tr',{},h('td',{colspan:3,class:'empty',text:'Hələ satış yoxdur.'})));
+    d.top.forEach(p=>tb.append(h('tr',{},h('td',{},h('div',{class:'pcell'},p.img?h('img',{class:'pic',src:p.img,alt:''}):h('span',{class:'pic'}),h('span',{text:p.name.slice(0,26)}))),h('td',{text:p.pct+'%'}),h('td',{class:'price',text:money(p.earn)}))));
+  }catch(e){const b=$("recent");if(b)b.innerHTML='<tr><td colspan="8" class="empty">Məlumat yüklənmədi.</td></tr>'}
+}
+['o-q','o-store','o-st'].forEach(i=>$(i).addEventListener('input',drawOrders));
+loadDash();setInterval(()=>{if(!document.hidden)loadDash()},60000);
 
 // yalnız məlumat hissələri yenilənir: səhifə atılmır, yazılan rəqəm itmir
 let dirty=false;

@@ -916,11 +916,54 @@ def put_order_state(st, oid, state):
     except Exception as e:
         return False, f"Xəta: {type(e).__name__}"
 
+def order_api(st, method, path, **kw):
+    """Birmarket mp-order sorğusu (partner yolu ilə)."""
+    url = f"https://umico.az/mp-order/api/v1/partners/{quote(st['merchant_uuid'], safe='')}/{path}"
+    token = st['bearer_token'].replace("Bearer ", "", 1)
+    for auth in (token, "Bearer " + token):
+        r = requests.request(method, url, timeout=25, headers={
+            "Authorization": auth, "Accept": "application/json", "Accept-Language": "az",
+            "Origin": "https://business.umico.az", "Referer": "https://business.umico.az/",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"}, **kw)
+        if r.status_code not in (401, 403):
+            break
+    return r
+
+def default_warehouse(st, oid):
+    """Sifarişin anbar id-si: əvvəl sifarişdən, sonra anbar siyahısından."""
+    wid_re = re.compile(r'"warehouse_id"\s*:\s*"([0-9a-f-]{36})"')
+    try:
+        for path in (f"orders/{oid}", "warehouses"):
+            r = order_api(st, "GET", path)
+            if r.status_code == 200:
+                m = wid_re.search(r.text)
+                if m:
+                    return m.group(1)
+                body = r.json()
+                data = body.get("data", body) if isinstance(body, dict) else body
+                if isinstance(data, list):
+                    for w in data:
+                        if isinstance(w, dict) and w.get("id"):
+                            return w["id"]
+    except Exception:
+        pass
+    return None
+
 @app.route('/orders/<int:sid>/<oid>/confirm', methods=['POST'])
 @login_required
 def order_confirm(sid, oid):
     st = get_store_or_404(sid)
     ok, msg = put_order_state(st, oid, "ON_PACKING")
+    if ok:
+        wid = default_warehouse(st, oid)
+        if wid:
+            try:
+                r = order_api(st, "POST", f"orders/{oid}/shipments", json={"warehouse_id": wid})
+                msg = "Təsdiqləndi, qutu yaradıldı" if r.status_code in (200, 201, 204) else f"Təsdiqləndi, qutu yaradılmadı (HTTP {r.status_code})"
+            except Exception:
+                msg = "Təsdiqləndi, qutu yaradılmadı"
+        else:
+            msg = "Təsdiqləndi, anbar tapılmadı: qutunu kabinetdə yaradın"
     return redirect(url_for('order_card', sid=sid, oid=oid, msg=msg, ok=1 if ok else 0))
 
 @app.route('/orders/<int:sid>/<oid>')

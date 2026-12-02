@@ -966,6 +966,49 @@ def order_confirm(sid, oid):
             msg = "Təsdiqləndi, anbar tapılmadı: qutunu kabinetdə yaradın"
     return redirect(url_for('order_card', sid=sid, oid=oid, msg=msg, ok=1 if ok else 0))
 
+def first_shipment_id(st, oid):
+    r = order_api(st, "GET", f"orders/{oid}/shipments")
+    if r.status_code != 200:
+        return None
+    body = r.json()
+    data = body.get("data", body) if isinstance(body, dict) else body
+    if isinstance(data, dict):
+        data = data.get("shipments") or [data]
+    for sh in data or []:
+        if isinstance(sh, dict) and sh.get("id"):
+            return sh["id"]
+    return None
+
+def raw_line_items(st, oid):
+    r = order_api(st, "GET", f"orders/{oid}")
+    if r.status_code == 200:
+        body = r.json()
+        data = body.get("data", body) if isinstance(body, dict) else {}
+        if isinstance(data, dict) and data.get("line_items"):
+            return data["line_items"], str(data.get("number") or "")
+    return None, ""
+
+@app.route('/orders/<int:sid>/<oid>/finish', methods=['POST'])
+@login_required
+def order_finish(sid, oid):
+    """Qablaşdırmanı yekunlaşdır: qutuya məhsulları yaz + READY_FOR_PICKUP."""
+    st = get_store_or_404(sid)
+    try:
+        items, number = raw_line_items(st, oid)
+        shid = first_shipment_id(st, oid)
+        if not items or not number or not shid:
+            return redirect(url_for('order_card', sid=sid, oid=oid, ok=0, msg="Qutu məlumatı tapılmadı, kabinetdə yekunlaşdırın"))
+        now = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        items = [dict(i, insertedToBoxAt=now) for i in items]
+        body = [{"number": "00" + number + "-01", "line_items": items, "type": "UNSPECIFIED"}]
+        r = order_api(st, "POST", f"orders/{oid}/shipments/{shid}/boxes", json=body)
+        if r.status_code not in (200, 201, 204):
+            return redirect(url_for('order_card', sid=sid, oid=oid, ok=0, msg=f"Qutu yazılmadı (HTTP {r.status_code})"))
+        ok, msg = put_order_state(st, oid, "READY_FOR_PICKUP")
+        return redirect(url_for('order_card', sid=sid, oid=oid, ok=1 if ok else 0, msg="Təhvilə hazırdır" if ok else msg))
+    except Exception as e:
+        return redirect(url_for('order_card', sid=sid, oid=oid, ok=0, msg=f"Xəta: {type(e).__name__}"))
+
 @app.route('/orders/<int:sid>/<oid>')
 @login_required
 def order_card(sid, oid):

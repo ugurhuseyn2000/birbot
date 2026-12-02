@@ -1451,7 +1451,10 @@ def dash_data(user):
     recent = [{"number": o["number"], "store": o["store"], "date": o["date"], "total": o["total"], "state": o["state"], "code": o["code"],
                "cls": "wait" if o["is_new"] else "bad" if o["cancelled"] else "ok", "payment": o["payment"], "customer": o["customer"],
                "items": [{"name": i["name"], "img": i["img"]} for i in o["items"]], "url": url_for("order_card", sid=o["sid"], oid=o["id"])} for o in rows[:12]]
-    return {"kpi": kpi, "chart": chart, "rate": rate, "delivered": delivered, "revenue_all": money(live), "payments": payments, "top": top, "recent": recent,
+    conn = get_db()
+    low = [dict(r) for r in conn.execute("SELECT p.name, p.qty, p.product_url, s.name AS store FROM products_v2 p JOIN stores_v2 s ON p.store_id = s.id WHERE p.user_id=? AND p.active=1 AND p.qty IS NOT NULL AND p.qty < 5 ORDER BY p.qty, p.name", (user['id'],)).fetchall()]
+    conn.close()
+    return {"low_stock": low, "kpi": kpi, "chart": chart, "rate": rate, "delivered": delivered, "revenue_all": money(live), "payments": payments, "top": top, "recent": recent,
             "stores": sorted({o["store"] for o in rows}), "total_orders": len(rows)}
 
 @app.route('/api/dashboard')

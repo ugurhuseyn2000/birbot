@@ -51,6 +51,11 @@
    <div class="k2"><div class="top"><span>Ləğv olunanlar</span><i class="ib">↩️</i></div><b id="k-canc">–</b><div class="foot"><span id="d-canc"></span><span>son 30 gün</span></div></div>
   </div></div>
 
+  <div class="card c12" id="lowcard">
+   <div class="head3"><h2>Az qalan məhsullar <span class="muted">(5-dən az)</span></h2><span class="muted" id="lowcnt"></span></div>
+   <div id="lowstock"></div>
+  </div>
+
   <div class="card c5">
    <div class="head3"><h2>Gəlir icmalı</h2></div>
    <div><span class="big" id="rev-all">–</span></div>
@@ -292,6 +297,11 @@ function renderDash(){
     $('k-rev').textContent=money(d.kpi.revenue.v);trend($('d-rev'),d.kpi.revenue.d);
     $('k-canc').textContent=d.kpi.cancelled.v;trend($('d-canc'),d.kpi.cancelled.d);
     $('rev-all').textContent=money(d.revenue_all);
+    const ls=$('lowstock');ls.textContent='';$('lowcnt').textContent=d.low_stock.length?d.low_stock.length+' məhsul':'';
+    if(!d.low_stock.length) ls.append(h('div',{class:'muted',text:'Hamısının qalığı kifayətdir.'}));
+    d.low_stock.forEach(x=>ls.append(h('div',{style:'display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)'},
+      h('span',{},h('b',{text:x.name.slice(0,60)}),h('small',{class:'muted',text:' · '+x.store})),
+      h('b',{style:'color:var(--red)',text:Math.floor(x.qty)+' ədəd ⚠'}))));
     const pf=d.kpi.profit;$('profit').innerHTML='Son 30 gün: gəlir <b>'+money(d.kpi.revenue.v)+'</b> − maya <b>'+money(pf.cost)+'</b> − komissiya <b>'+money(pf.fee)+'</b> = xalis gəlir <b style="color:var(--green)">'+money(pf.net)+'</b>'+(pf.unknown?' <span title="Mayası daxil edilməyən məhsullar nəzərə alınmır">· '+pf.unknown+' sətir mayasız</span>':'');
     drawChart(d.chart);drawGauge(d.rate);
     $('m-del').textContent=d.delivered;$('m-rev').textContent=money(d.kpi.revenue.v);

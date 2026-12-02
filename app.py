@@ -809,7 +809,7 @@ def parse_order(o, store_name, sid=0):
         "deadline": baku_time(o.get("respond_to") if code in NEW_ORDER_STATES else o.get("assemble_to")) if code in NEW_ORDER_STATES + ["ON_PACKING"] else "",
         "total": o.get("total_amount"),
         "payment": (o.get("payment_method") or {}).get("name") or "",
-        "items": [{"name": i.get("product_name") or "", "qty": i.get("quantity"), "price": i.get("price"), "mpn": i.get("mpn") or "", "brand": i.get("brand") or "", "sku": i.get("sku") or "", "img": i.get("image_url") or ""} for i in o.get("line_items") or []]
+        "items": [{"name": i.get("product_name") or "", "qty": i.get("quantity"), "price": i.get("price"), "mpn": i.get("mpn") or "", "brand": i.get("brand") or "", "sku": i.get("sku") or "", "offer_id": str(i.get("offer_id") or ""), "img": i.get("image_url") or ""} for i in o.get("line_items") or []]
     }
 
 def fetch_orders(st, states, page, per_page=20):
@@ -1412,27 +1412,227 @@ def dash_data(user):
 def api_dashboard():
     return jsonify(dash_data(current_user()))
 
+PAY_ORDER_PAGES = 80
+
+def orders_since(user, days_back, store_id=None):
+    """Sifarişlər: son days_back gün (mağazalar üzrə paralel səhifələmə, 5 dəq keş)."""
+    key = (user['id'], int(days_back) // 7, store_id)
+    c = _dash_cache.get(key)
+    if c and time.time() - c[0] < 300:
+        return c[1]
+    stores = [st for st in active_stores_for(user) if not store_id or st['id'] == store_id]
+    cutoff = (datetime.utcnow() - timedelta(days=days_back)).strftime("%Y-%m-%dT")
+
+    def one(st):
+        out, page = [], 1
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            while page <= PAY_ORDER_PAGES:
+                batch = list(pool.map(lambda p: fetch_orders(st, ALL_ORDER_STATES, p), range(page, page + 6)))
+                done = False
+                for rows, pages, err in batch:
+                    out += rows
+                    if err or not rows or rows[-1]["created"][:11] < cutoff:
+                        done = True
+                if done or page + 6 > batch[0][1]:
+                    break
+                page += 6
+        return out
+    rows = []
+    if stores:
+        with ThreadPoolExecutor(max_workers=min(len(stores), 4)) as pool:
+            for r in pool.map(one, stores):
+                rows += r
+    seen, uniq = set(), []
+    for o in rows:
+        if o["id"] not in seen:
+            seen.add(o["id"])
+            uniq.append(o)
+    uniq.sort(key=lambda o: o["created"], reverse=True)
+    _dash_cache[key] = (time.time(), uniq)
+    return uniq
+
+def _baku(o):
+    try:
+        return datetime.fromisoformat(o["created"].replace("Z", "+00:00")).replace(tzinfo=None) + timedelta(hours=4)
+    except ValueError:
+        return None
+
+def report_data(user, start, end, store_id=None, group="auto"):
+    from datetime import date
+    n = (end - start).days + 1
+    pstart, pend = start - timedelta(days=n), start - timedelta(days=1)
+    days_back = (datetime.utcnow() + timedelta(hours=4)).date() - pstart
+    rows = orders_since(user, days_back.days + 1, store_id)
+    def inr(o, a, b):
+        d = _baku(o)
+        return d is not None and a <= d.date() <= b
+    cur = [o for o in rows if inr(o, start, end)]
+    prev = [o for o in rows if inr(o, pstart, pend)]
+    money = lambda lst: round(sum(float(o["total"] or 0) for o in lst), 2)
+    live = [o for o in cur if not o["cancelled"]]
+    plive = [o for o in prev if not o["cancelled"]]
+    canc = [o for o in cur if o["cancelled"]]
+    delivered = [o for o in cur if o["code"] == "DELIVERED"]
+    delta = lambda a, b: round((a - b) * 100 / b, 1) if b else (100.0 if a else 0.0)
+    qty = sum(int(i["qty"] or 0) for o in live for i in o["items"])
+    # qazanc təxmini: maya + kateqoriya komissiyası (logistika daxil deyil)
+    conn = get_db()
+    pr = {p['offer_id']: p for p in conn.execute("SELECT offer_id, cost_price, sub_category FROM products_v2 WHERE user_id=?", (user['id'],)).fetchall()}
+    comm = {c['sub_category']: c['commission_pct'] for c in conn.execute("SELECT * FROM categories").fetchall()}
+    conn.close()
+    cost_total, net, known, unknown = 0.0, 0.0, 0, 0
+    for o in live:
+        for i in o["items"]:
+            p = pr.get(i["offer_id"])
+            amt = float(i["price"] or 0) * int(i["qty"] or 0)
+            if p and (p['cost_price'] or 0) > 0:
+                cst = float(p['cost_price']) * int(i["qty"] or 0)
+                cost_total += cst
+                net += amt * (1 - float(comm.get(p['sub_category'], 0) or 0) / 100) - cst
+                known += 1
+            else:
+                unknown += 1
+    kpi = {"orders": len(cur), "live": len(live), "revenue": money(live), "avg": round(money(live) / len(live), 2) if live else 0,
+           "cancelled": len(canc), "cancel_rate": round(len(canc) * 100 / len(cur), 1) if cur else 0, "delivered": len(delivered),
+           "delivered_revenue": money(delivered), "qty": qty, "cost": round(cost_total, 2), "net": round(net, 2), "net_known": known, "net_unknown": unknown,
+           "d_orders": delta(len(live), len(plive)), "d_revenue": delta(money(live), money(plive)), "d_cancel": delta(len(canc), len([o for o in prev if o["cancelled"]]))}
+    if group == "auto":
+        group = "day" if n <= 62 else "month" if n <= 800 else "year"
+    def bucket(d):
+        if group == "week":
+            m = d - timedelta(days=d.weekday())
+            return m.isoformat(), m.strftime("%d.%m")
+        if group == "month":
+            return d.strftime("%Y-%m"), d.strftime("%m.%Y")
+        if group == "year":
+            return d.strftime("%Y"), d.strftime("%Y")
+        return d.isoformat(), d.strftime("%d.%m")
+    series = {}
+    d = start
+    while d <= end:
+        k, lbl = bucket(d)
+        series.setdefault(k, {"k": k, "label": lbl, "orders": 0, "revenue": 0.0, "cancelled": 0})
+        d += timedelta(days=1)
+    for o in cur:
+        k, lbl = bucket(_baku(o).date())
+        e = series.setdefault(k, {"k": k, "label": lbl, "orders": 0, "revenue": 0.0, "cancelled": 0})
+        if o["cancelled"]:
+            e["cancelled"] += 1
+        else:
+            e["orders"] += 1
+            e["revenue"] = round(e["revenue"] + float(o["total"] or 0), 2)
+    def breakdown(keyf, lst=None, with_cancel=False):
+        agg = {}
+        for o in (cur if lst is None else lst):
+            k = keyf(o) or "—"
+            e = agg.setdefault(k, {"name": k, "orders": 0, "revenue": 0.0, "cancelled": 0})
+            if o["cancelled"]:
+                e["cancelled"] += 1
+            else:
+                e["orders"] += 1
+                e["revenue"] = round(e["revenue"] + float(o["total"] or 0), 2)
+        return sorted(agg.values(), key=lambda e: (-e["revenue"], -e["orders"], -e["cancelled"]))
+    status = {}
+    for o in cur:
+        e = status.setdefault(o["state"] or "—", {"name": o["state"] or "—", "orders": 0, "revenue": 0.0})
+        e["orders"] += 1
+        e["revenue"] = round(e["revenue"] + float(o["total"] or 0), 2)
+    prod = {}
+    for o in live:
+        for i in o["items"]:
+            e = prod.setdefault(i["name"], {"name": i["name"], "img": i["img"], "qty": 0, "revenue": 0.0, "orders": 0})
+            e["qty"] += int(i["qty"] or 0)
+            e["revenue"] = round(e["revenue"] + float(i["price"] or 0) * int(i["qty"] or 0), 2)
+            e["orders"] += 1
+    reasons = {}
+    for o in canc:
+        reasons[o["cancel_reason"] or "Səbəb göstərilməyib"] = reasons.get(o["cancel_reason"] or "Səbəb göstərilməyib", 0) + 1
+    weekday = [{"name": nm, "orders": 0, "revenue": 0.0} for nm in ("B.e.", "Ç.a.", "Çərş.", "C.a.", "Cümə", "Şənbə", "Bazar")]
+    hours = [{"name": f"{h:02d}", "orders": 0} for h in range(24)]
+    for o in live:
+        dt = _baku(o)
+        weekday[dt.weekday()]["orders"] += 1
+        weekday[dt.weekday()]["revenue"] = round(weekday[dt.weekday()]["revenue"] + float(o["total"] or 0), 2)
+        hours[dt.hour]["orders"] += 1
+    table = [{"number": o["number"], "store": o["store"], "date": o["date"], "state": o["state"], "cls": "wait" if o["is_new"] else "bad" if o["cancelled"] else "ok",
+              "payment": o["payment"], "ship": o["ship_method"], "total": o["total"], "qty": sum(int(i["qty"] or 0) for i in o["items"]),
+              "items": "; ".join(i["name"] for i in o["items"])[:120], "reason": o["cancel_reason"],
+              "url": url_for("order_card", sid=o["sid"], oid=o["id"])} for o in cur]
+    return {"from": start.isoformat(), "to": end.isoformat(), "days": n, "group": group, "kpi": kpi, "series": list(sorted(series.values(), key=lambda e: e["k"])),
+            "status": sorted(status.values(), key=lambda e: -e["orders"]), "payment": breakdown(lambda o: o["payment"], live), "ship": breakdown(lambda o: o["ship_method"], live),
+            "store": breakdown(lambda o: o["store"]), "products": sorted(prod.values(), key=lambda e: -e["revenue"])[:20],
+            "reasons": sorted(({"name": k, "orders": v} for k, v in reasons.items()), key=lambda e: -e["orders"]),
+            "weekday": weekday, "hours": hours, "table": table[:1000], "total_rows": len(table)}
+
+def parse_report_args():
+    today = (datetime.utcnow() + timedelta(hours=4)).date()
+    try:
+        end = datetime.strptime(request.args.get("to", ""), "%Y-%m-%d").date()
+        start = datetime.strptime(request.args.get("from", ""), "%Y-%m-%d").date()
+    except ValueError:
+        end, start = today, today - timedelta(days=29)
+    end = min(end, today)
+    if start > end:
+        start = end
+    start = max(start, end - timedelta(days=1100))
+    sid = request.args.get("store", type=int)
+    grp = request.args.get("group", "auto")
+    return start, end, sid, grp if grp in ("auto", "day", "week", "month", "year") else "auto"
+
+@app.route('/reports')
+@login_required
+def reports_page():
+    conn = get_db()
+    stores = conn.execute("SELECT id, name FROM stores_v2 WHERE user_id=?", (current_user()['id'],)).fetchall()
+    conn.close()
+    return render_template("reports.html", stores=stores, site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"))
+
+@app.route('/api/report')
+@login_required
+def api_report():
+    start, end, sid, grp = parse_report_args()
+    user = current_user()
+    if sid:
+        get_store_or_404(sid)
+    return jsonify(report_data(user, start, end, sid, grp))
+
 @app.route('/export/report.xlsx')
 @login_required
 def export_report():
+    start, end, sid, grp = parse_report_args()
     user = current_user()
+    if sid:
+        get_store_or_404(sid)
+    d = report_data(user, start, end, sid, grp)
     wb = openpyxl.Workbook()
     ws = wb.active
-    ws.title = "Sifarişlər"
-    ws.append(["Sifariş", "Mağaza", "Tarix", "Status", "Ödəniş", "Məbləğ ₼", "Məhsullar"])
-    for o in user_orders(user, ttl=10):
-        ws.append([str(o["number"]), o["store"], o["date"], o["state"], o["payment"], float(o["total"] or 0), "; ".join(f"{i['name']} × {i['qty']}" for i in o["items"])])
-    wp = wb.create_sheet("Məhsullar")
-    wp.append(["Məhsul", "Mağaza", "Maya ₼", "Alt limit ₼", "Qiymətiniz ₼", "Rəqib ₼", "Vəziyyət"])
-    conn = get_db()
-    for p in conn.execute("SELECT p.*, s.name as store_name FROM products_v2 p JOIN stores_v2 s ON p.store_id = s.id WHERE p.user_id=? ORDER BY p.id DESC", (user['id'],)).fetchall():
-        wp.append([p['name'], p['store_name'], p['cost_price'], p['min_allowed_price'], p['current_price'], p['competitor_price'], p['last_status'] or ""])
-    conn.close()
+    ws.title = "Xülasə"
+    k = d["kpi"]
+    for row in (["Dövr", f"{d['from']} — {d['to']}"], ["Sifariş sayı (hamısı)", k["orders"]], ["Uğurlu sifariş", k["live"]], ["Gəlir ₼", k["revenue"]], ["Orta çek ₼", k["avg"]],
+                ["Ləğv olunan", k["cancelled"]], ["Ləğv faizi %", k["cancel_rate"]], ["Çatdırılan", k["delivered"]], ["Çatdırılanın gəliri ₼", k["delivered_revenue"]],
+                ["Satılan məhsul sayı", k["qty"]], ["Maya (məlum olanlar) ₼", k["cost"]], ["Təxmini xalis qazanc ₼ (maya + kateqoriya komissiyası, logistika daxil deyil)", k["net"]]):
+        ws.append(row)
+    def sheet(name, head, rows):
+        w = wb.create_sheet(name)
+        w.append(head)
+        for r in rows:
+            w.append(r)
+    sheet("Dövr üzrə", ["Dövr", "Sifariş", "Gəlir ₼", "Ləğv"], [[e["label"], e["orders"], e["revenue"], e["cancelled"]] for e in d["series"]])
+    sheet("Status", ["Status", "Sifariş", "Məbləğ ₼"], [[e["name"], e["orders"], e["revenue"]] for e in d["status"]])
+    sheet("Ödəniş növü", ["Ödəniş", "Sifariş", "Gəlir ₼"], [[e["name"], e["orders"], e["revenue"]] for e in d["payment"]])
+    sheet("Çatdırılma", ["Çatdırılma", "Sifariş", "Gəlir ₼"], [[e["name"], e["orders"], e["revenue"]] for e in d["ship"]])
+    sheet("Mağaza", ["Mağaza", "Sifariş", "Gəlir ₼", "Ləğv"], [[e["name"], e["orders"], e["revenue"], e["cancelled"]] for e in d["store"]])
+    sheet("Məhsullar", ["Məhsul", "Say", "Gəlir ₼", "Sifariş"], [[e["name"], e["qty"], e["revenue"], e["orders"]] for e in d["products"]])
+    sheet("Ləğv səbəbləri", ["Səbəb", "Say"], [[e["name"], e["orders"]] for e in d["reasons"]])
+    sheet("Həftənin günü", ["Gün", "Sifariş", "Gəlir ₼"], [[e["name"], e["orders"], e["revenue"]] for e in d["weekday"]])
+    sheet("Saat üzrə", ["Saat", "Sifariş"], [[e["name"], e["orders"]] for e in d["hours"]])
+    sheet("Sifarişlər", ["Sifariş", "Mağaza", "Tarix", "Status", "Ödəniş", "Çatdırılma", "Məbləğ ₼", "Say", "Məhsullar", "Ləğv səbəbi"],
+          [[str(r["number"]), r["store"], r["date"], r["state"], r["payment"], r["ship"], float(r["total"] or 0), r["qty"], r["items"], r["reason"]] for r in d["table"]])
     buf = io.BytesIO()
     wb.save(buf)
     resp = make_response(buf.getvalue())
     resp.headers["Content-Type"] = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    resp.headers["Content-Disposition"] = f'attachment; filename="hesabat-{datetime.now().strftime("%Y%m%d")}.xlsx"'
+    resp.headers["Content-Disposition"] = f'attachment; filename="hesabat-{d["from"]}_{d["to"]}.xlsx"'
     return resp
 
 @app.route('/orders')

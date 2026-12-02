@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Hesabat · {{ site_name }}</title>
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+{% include "style.html" %}
+<style>
+.fl{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px}
+.fl label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);font-weight:600}
+.bar{height:8px;border-radius:99px;background:var(--soft);overflow:hidden;min-width:70px}.bar i{display:block;height:100%;background:var(--accent)}
+.tw{overflow:auto;max-height:520px}
+table.t{width:100%;border-collapse:collapse;font-size:13px}
+table.t th{text-align:left;color:var(--muted);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--card)}
+table.t td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+table.t td.n,table.t th.n{text-align:right;font-variant-numeric:tabular-nums}
+.dl{font-size:12px;font-weight:700}
+.cl3{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+.kg{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-bottom:16px}
+.kg .k2{min-height:120px}.kg .k2 b{font-size:28px}
+#load{color:var(--muted);padding:10px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+{% set active="reports" %}{% include "topbar.html" %}
+<div class="card">
+ <div class="seg" id="pre" style="margin-bottom:12px">
+  <a href="#" data-p="m0">Bu ay</a><a href="#" data-p="m1">Keçən ay</a><a href="#" data-p="d7">7 gün</a><a href="#" data-p="d30" class="on">30 gün</a><a href="#" data-p="d90">90 gün</a><a href="#" data-p="y0">Bu il</a><a href="#" data-p="y1">Keçən il</a>
+ </div>
+ <div class="fl">
+  <label>Başlanğıc<input type="date" id="f"></label>
+  <label>Son<input type="date" id="t"></label>
+  <label>Ay seç<input type="month" id="mp"></label>
+  <label>İl seç<select id="yp"></select></label>
+  <label>Mağaza<select id="st"><option value="">Hamısı</option>{% for s in stores %}<option value="{{ s['id'] }}">{{ s['name'] }}</option>{% endfor %}</select></label>
+  <label>Qruplaşdır<select id="gp"><option value="auto">Avtomatik</option><option value="day">Gün</option><option value="week">Həftə</option><option value="month">Ay</option><option value="year">İl</option></select></label>
+  <button id="go">Göstər</button>
+  <a class="btn ghost" id="xl" href="#">⬆ Excel</a>
+  <button class="ghost" onclick="window.print()">🖨 Çap</button>
+ </div>
+ <div id="load">Yüklənir…</div>
+</div>
+<div id="out" hidden>
+ <div class="kg" id="kpis"></div>
+ <div class="card"><h3 style="margin:0 0 10px">Dövr üzrə gəlir və sifarişlər</h3><div id="chart"></div><div class="muted" style="display:flex;gap:16px;font-size:12px;margin-top:6px"><span><b style="color:var(--accent)">■</b> Gəlir ₼</span><span><b style="color:var(--red)">■</b> Ləğv</span></div></div>
+ <div class="cl3">
+  <div class="card"><h3 style="margin:0 0 10px">Status üzrə</h3><div class="tw" id="b-status"></div></div>
+  <div class="card"><h3 style="margin:0 0 10px">Ödəniş növü üzrə</h3><div class="tw" id="b-pay"></div></div>
+  <div class="card"><h3 style="margin:0 0 10px">Çatdırılma üzrə</h3><div class="tw" id="b-ship"></div></div>
+  <div class="card"><h3 style="margin:0 0 10px">Mağaza üzrə</h3><div class="tw" id="b-store"></div></div>
+  <div class="card"><h3 style="margin:0 0 10px">Həftənin günü</h3><div class="tw" id="b-wd"></div></div>
+  <div class="card"><h3 style="margin:0 0 10px">Ləğv səbəbləri</h3><div class="tw" id="b-rs"></div></div>
+ </div>
+ <div class="card"><h3 style="margin:0 0 10px">Saat üzrə sifarişlər (Bakı vaxtı)</h3><div id="hrs"></div></div>
+ <div class="card"><h3 style="margin:0 0 10px">Ən çox satan məhsullar</h3><div class="tw" id="b-prod"></div></div>
+ <div class="card"><h3 style="margin:0 0 10px">Bütün sifarişlər <span class="muted" id="cnt"></span></h3><div class="tw" id="tbl"></div></div>
+</div>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+const fm=n=>Number(n||0).toLocaleString('az',{minimumFractionDigits:2,maximumFractionDigits:2})+' ₼';
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const iso=d=>{const z=new Date(d.getTime()-d.getTimezoneOffset()*6e4);return z.toISOString().slice(0,10)};
+const today=new Date();
+function setRange(a,b){$('#f').value=iso(a);$('#t').value=iso(b)}
+function preset(p){
+ const y=today.getFullYear(),m=today.getMonth();
+ if(p=='m0')setRange(new Date(y,m,1),today);
+ else if(p=='m1')setRange(new Date(y,m-1,1),new Date(y,m,0));
+ else if(p=='d7')setRange(new Date(Date.now()-6*864e5),today);
+ else if(p=='d30')setRange(new Date(Date.now()-29*864e5),today);
+ else if(p=='d90')setRange(new Date(Date.now()-89*864e5),today);
+ else if(p=='y0')setRange(new Date(y,0,1),today);
+ else if(p=='y1')setRange(new Date(y-1,0,1),new Date(y-1,11,31));
+}
+function qs(){const p=new URLSearchParams({from:$('#f').value,to:$('#t').value,group:$('#gp').value});if($('#st').value)p.set('store',$('#st').value);return p.toString()}
+function delta(v){if(v==null)return '';const c=v>0?'ok':v<0?'bad':'';return `<span class="dl ${c}">${v>0?'▲':v<0?'▼':'•'} ${Math.abs(v)}%</span>`}
+function delta_bad(v){const c=v>0?'bad':v<0?'ok':'';return `<span class="dl ${c}">${v>0?'▲':v<0?'▼':'•'} ${Math.abs(v)}%</span>`}
+function kpi(l,v,ic,foot){return `<div class="k2"><div class="top"><span>${l}</span><i class="ib">${ic}</i></div><b>${v}</b><div class="foot">${foot||''}</div></div>`}
+function tbl(rows,cols){
+ if(!rows.length)return '<div class="muted">Məlumat yoxdur</div>';
+ return '<table class="t"><tr>'+cols.map(c=>`<th class="${c.n?'n':''}">${c.h}</th>`).join('')+'</tr>'+rows.map(r=>'<tr>'+cols.map(c=>`<td class="${c.n?'n':''}">${c.f(r)}</td>`).join('')+'</tr>').join('')+'</table>';
+}
+function share(v,tot){const p=tot?Math.round(v*100/tot):0;return `<div style="display:flex;gap:8px;align-items:center"><div class="bar" style="flex:1"><i style="width:${p}%"></i></div><span class="muted">${p}%</span></div>`}
+function chart(s){
+ const W=900,H=280,L=56,B=34,T=14,R=10,n=s.length||1;
+ const mx=Math.max(1,...s.map(e=>e.revenue)),mc=Math.max(1,...s.map(e=>e.cancelled));
+ const bw=Math.max(2,(W-L-R)/n*0.7),step=(W-L-R)/n;
+ let g='';
+ for(let i=0;i<=4;i++){const y=T+(H-T-B)*i/4;g+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L-6}" y="${y+4}" text-anchor="end" font-size="11" fill="var(--muted)">${Math.round(mx*(1-i/4))}</text>`}
+ const every=Math.ceil(n/14);
+ s.forEach((e,i)=>{
+  const x=L+i*step+(step-bw)/2,h=(H-T-B)*e.revenue/mx;
+  g+=`<rect x="${x}" y="${H-B-h}" width="${bw}" height="${h}" rx="3" fill="var(--accent)"><title>${esc(e.label)}: ${fm(e.revenue)} · ${e.orders} sifariş · ${e.cancelled} ləğv</title></rect>`;
+  if(e.cancelled){const ch=Math.max(3,(H-T-B)*0.25*e.cancelled/mc);g+=`<rect x="${x}" y="${H-B-ch}" width="${bw}" height="${ch}" rx="3" fill="var(--red)" opacity=".85"><title>${e.cancelled} ləğv</title></rect>`}
+  if(i%every==0)g+=`<text x="${x+bw/2}" y="${H-12}" text-anchor="middle" font-size="11" fill="var(--muted)">${esc(e.label)}</text>`;
+ });
+ return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block">${g}</svg>`;
+}
+function hours(hs){
+ const mx=Math.max(1,...hs.map(h=>h.orders));
+ return `<div style="display:flex;gap:4px;align-items:flex-end;height:120px">`+hs.map(h=>`<div style="flex:1;text-align:center" title="${h.name}:00 — ${h.orders} sifariş"><div style="background:var(--accent);height:${Math.round(h.orders*90/mx)}px;border-radius:4px 4px 0 0;min-height:2px"></div><div class="muted" style="font-size:10px">${h.name}</div></div>`).join('')+'</div>';
+}
+async function load(){
+ $('#load').hidden=false;$('#load').textContent='Yüklənir… (çox sifariş olsa bir neçə saniyə çəkə bilər)';$('#out').hidden=true;
+ $('#xl').href='/export/report.xlsx?'+qs();
+ let d;
+ try{const r=await fetch('/api/report?'+qs(),{credentials:'same-origin'});d=await r.json()}catch(e){$('#load').textContent='Xəta baş verdi';return}
+ $('#load').hidden=true;$('#out').hidden=false;
+ const k=d.kpi;
+ $('#kpis').innerHTML=
+  kpi('Gəlir',fm(k.revenue),'💰',delta(k.d_revenue)+'<span>əvvəlki dövrə görə</span>')+
+  kpi('Uğurlu sifariş',k.live,'🛍️',delta(k.d_orders)+`<span>cəmi ${k.orders}</span>`)+
+  kpi('Orta çek',fm(k.avg),'🧾','<span>sifariş başına</span>')+
+  kpi('Satılan məhsul',k.qty,'📦','<span>ədəd</span>')+
+  kpi('Çatdırılan',k.delivered,'✅',`<span>${fm(k.delivered_revenue)}</span>`)+
+  kpi('Ləğv olunan',k.cancelled,'↩️',delta_bad(k.d_cancel)+`<span>${k.cancel_rate}%</span>`)+
+  kpi('Maya (məlum)',fm(k.cost),'🏷️',`<span>${k.net_known} sətir, ${k.net_unknown} mayasız</span>`)+
+  kpi('Təxmini qazanc',fm(k.net),'📊','<span>maya + komissiya, logistikasız</span>');
+ $('#chart').innerHTML=chart(d.series);
+ const tot=k.revenue,totO=k.live;
+ const nm=(r)=>esc(r.name);
+ $('#b-status').innerHTML=tbl(d.status,[{h:'Status',f:nm},{h:'Sifariş',n:1,f:r=>r.orders},{h:'Məbləğ',n:1,f:r=>fm(r.revenue)}]);
+ const gr=[{h:'Ad',f:nm},{h:'Sifariş',n:1,f:r=>r.orders},{h:'Gəlir',n:1,f:r=>fm(r.revenue)},{h:'Pay',f:r=>share(r.revenue,tot)}];
+ $('#b-pay').innerHTML=tbl(d.payment,gr);
+ $('#b-ship').innerHTML=tbl(d.ship,gr);
+ $('#b-store').innerHTML=tbl(d.store,[{h:'Mağaza',f:nm},{h:'Sifariş',n:1,f:r=>r.orders},{h:'Gəlir',n:1,f:r=>fm(r.revenue)},{h:'Ləğv',n:1,f:r=>r.cancelled},{h:'Pay',f:r=>share(r.revenue,tot)}]);
+ $('#b-wd').innerHTML=tbl(d.weekday,[{h:'Gün',f:nm},{h:'Sifariş',n:1,f:r=>r.orders},{h:'Gəlir',n:1,f:r=>fm(r.revenue)},{h:'Pay',f:r=>share(r.orders,totO)}]);
+ $('#b-rs').innerHTML=tbl(d.reasons,[{h:'Səbəb',f:nm},{h:'Say',n:1,f:r=>r.orders}]);
+ $('#hrs').innerHTML=hours(d.hours);
+ $('#b-prod').innerHTML=tbl(d.products,[{h:'Məhsul',f:r=>(r.img?`<img src="${esc(r.img)}" alt="" style="width:30px;height:30px;border-radius:8px;object-fit:cover;vertical-align:middle;margin-right:8px">`:'')+esc(r.name)},{h:'Say',n:1,f:r=>r.qty},{h:'Gəlir',n:1,f:r=>fm(r.revenue)},{h:'Pay',f:r=>share(r.revenue,tot)}]);
+ $('#cnt').textContent='('+d.total_rows+(d.total_rows>d.table.length?', ilk '+d.table.length:'')+')';
+ $('#tbl').innerHTML=tbl(d.table,[{h:'№',f:r=>`<a href="${esc(r.url)}">${esc(r.number)}</a>`},{h:'Mağaza',f:r=>esc(r.store)},{h:'Tarix',f:r=>esc(r.date)},{h:'Status',f:r=>`<span class="badge ${r.cls}">${esc(r.state)}</span>`},{h:'Ödəniş',f:r=>esc(r.payment)},{h:'Çatdırılma',f:r=>esc(r.ship)},{h:'Say',n:1,f:r=>r.qty},{h:'Məbləğ',n:1,f:r=>fm(r.total)},{h:'Məhsullar',f:r=>esc(r.items)}]);
+}
+const ys=$('#yp');for(let y=today.getFullYear();y>=today.getFullYear()-3;y--)ys.add(new Option(y,y));ys.insertBefore(new Option('—',''),ys.firstChild);ys.value='';
+document.querySelectorAll('#pre a').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();document.querySelectorAll('#pre a').forEach(x=>x.classList.remove('on'));a.classList.add('on');preset(a.dataset.p);$('#mp').value='';ys.value='';load()}));
+$('#mp').addEventListener('change',()=>{const v=$('#mp').value;if(!v)return;const [y,m]=v.split('-').map(Number);let e=new Date(y,m,0);if(e>today)e=today;setRange(new Date(y,m-1,1),e);document.querySelectorAll('#pre a').forEach(x=>x.classList.remove('on'));load()});
+ys.addEventListener('change',()=>{const y=+ys.value;if(!y)return;let e=new Date(y,11,31);if(e>today)e=today;setRange(new Date(y,0,1),e);document.querySelectorAll('#pre a').forEach(x=>x.classList.remove('on'));load()});
+$('#go').addEventListener('click',()=>{document.querySelectorAll('#pre a').forEach(x=>x.classList.remove('on'));load()});
+$('#st').addEventListener('change',load);$('#gp').addEventListener('change',load);
+preset('d30');load();
+</script>
+</body></html>

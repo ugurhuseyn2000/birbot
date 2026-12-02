@@ -4,6 +4,7 @@
   <a href="/#dashboard" data-tab="dashboard">Panel</a>
   <a href="/#products" data-tab="products">Məhsullar</a>
   <a href="/orders?view=new" data-tab="orders" class="{% if active=='orders' %}on{% endif %}">Sifarişlər <span class="count" data-newcount hidden>0</span></a>
+  <a href="/reports" data-tab="reports" class="{% if active=='reports' %}on{% endif %}">Hesabat</a>
   <a href="/#stores" data-tab="stores">Mağazalar</a>
   {% if nav_user and nav_user['role']=='admin' %}<a href="/#clients" data-tab="clients">Müştərilər</a><a href="/#settings" data-tab="settings">Ayarlar</a>{% endif %}
  </nav>

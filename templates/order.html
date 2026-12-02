@@ -30,7 +30,7 @@
   {% if o.note %}<tr><td>Qeyd</td><td>{{ o.note }}</td></tr>{% endif %}
  </tbody></table>
  {% if history %}<h3 style="margin:16px 0 6px">Sifariş tarixçəsi</h3>{% for when, name in history %}<div class="row" style="margin:4px 0"><span class="muted">{{ when }}</span> <span class="badge ok">{{ name }}</span></div>{% endfor %}{% endif %}
- <div class="actions" style="margin-top:14px"><a class="btn" target="_blank" href="{{ url_for('order_label', sid=o.sid, oid=o.id) }}">🏷 Etiket (PDF)</a></div>
+ <div class="actions" style="margin-top:14px"><a class="btn" target="_blank" href="{{ url_for('order_label', sid=o.sid, oid=o.id) }}">🏷 Etiket (PDF)</a><a class="btn ghost" target="_blank" href="{{ url_for('order_act', sid=o.sid, oid=o.id) }}">📄 Təhvil-təslim aktı</a></div>
 </div>
 </div>
 </body></html>

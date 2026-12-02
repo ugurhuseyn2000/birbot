@@ -741,7 +741,7 @@ def parse_order(o, store_name, sid=0):
         "deadline": baku_time(o.get("respond_to") if code in NEW_ORDER_STATES else o.get("assemble_to")) if code in NEW_ORDER_STATES + ["ON_PACKING"] else "",
         "total": o.get("total_amount"),
         "payment": (o.get("payment_method") or {}).get("name") or "",
-        "items": [{"name": i.get("product_name") or "", "qty": i.get("quantity"), "price": i.get("price"), "brand": i.get("brand") or "", "sku": i.get("sku") or "", "img": i.get("image_url") or ""} for i in o.get("line_items") or []]
+        "items": [{"name": i.get("product_name") or "", "qty": i.get("quantity"), "price": i.get("price"), "mpn": i.get("mpn") or "", "brand": i.get("brand") or "", "sku": i.get("sku") or "", "img": i.get("image_url") or ""} for i in o.get("line_items") or []]
     }
 
 def fetch_orders(st, states, page):
@@ -801,8 +801,8 @@ def pdf_fonts():
         from reportlab.pdfbase import pdfmetrics
         from reportlab.pdfbase.ttfonts import TTFont
         d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
-        pdfmetrics.registerFont(TTFont("F", os.path.join(d, "DejaVuSans.ttf")))
-        pdfmetrics.registerFont(TTFont("FB", os.path.join(d, "DejaVuSans-Bold.ttf")))
+        pdfmetrics.registerFont(TTFont("F", os.path.join(d, "FreeSans.ttf")))
+        pdfmetrics.registerFont(TTFont("FB", os.path.join(d, "FreeSansBold.ttf")))
         _PDF_FONTS.append(1)
 
 def pdf_response(buf, name):
@@ -839,72 +839,64 @@ def make_labels_pdf(orders):
         c.setFont("F", 9); c.drawCentredString(W / 2, rows[3] - 10, (o.get("pudo_name") or "")[:40])
         c.setFont("F", 5.5); c.drawCentredString(W / 2, rows[4] - 7, (o.get("pudo_addr") or "")[:110])
         c.setFont("F", 6); c.drawString(x0 + 5, rows[5] - 8, o["date"][:5].replace(".", ".") + "." + "")
-        c.drawRightString(x1 - 5, rows[5] - 8, str(o["total"]) + " AZN")
+        c.drawRightString(x1 - 5, rows[5] - 8, str(o["total"]) + " ₼")
         bc = code128.Code128(code, barHeight=11 * mm, barWidth=1.15, quiet=False)
         bc.drawOn(c, x0 + (x1 - x0 - bc.width) / 2, m + 3)
         c.showPage()
     c.save()
     return buf
 
-def make_act_pdf(orders, store_name, legal):
+def make_act_pdf(orders, store_name=None, legal=None):
     from io import BytesIO
     from reportlab.lib.pagesizes import A4
-    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    from reportlab.pdfgen import canvas
+    from reportlab.platypus import Paragraph, Table, TableStyle
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib import colors
     pdf_fonts()
     buf = BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=36, rightMargin=36, topMargin=36, bottomMargin=36)
-    st1 = ParagraphStyle("a", fontName="FB", fontSize=14, spaceAfter=8)
-    st2 = ParagraphStyle("b", fontName="F", fontSize=9, leading=12)
+    W, H = A4
+    c = canvas.Canvas(buf, pagesize=A4)
+    sty = ParagraphStyle("p", fontName="F", fontSize=10, leading=12)
     now = datetime.utcnow() + timedelta(hours=4)
-    els = [Paragraph("Təhvil-təslim aktı", st1),
-           Paragraph(f"Tarix: {now.strftime('%d.%m.%Y %H:%M')}<br/>Satıcı: {store_name} {('(' + legal + ')') if legal else ''}", st2), Spacer(1, 10)]
-    rows = [["№", "Sifariş", "Məhsullar", "Say", "Məbləğ"]]
-    for n, o in enumerate(orders, 1):
-        rows.append([n, str(o["number"]), Paragraph("<br/>".join(f"{i['name']} × {i['qty']}" for i in o["items"]), st2), sum(int(i["qty"] or 0) for i in o["items"]), f"{o['total']} AZN"])
-    t = Table(rows, colWidths=[24, 80, 270, 35, 60], repeatRows=1)
-    t.setStyle(TableStyle([("FONT", (0, 0), (-1, -1), "F", 9), ("FONT", (0, 0), (-1, 0), "FB", 9), ("GRID", (0, 0), (-1, -1), .5, colors.grey), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eeeeee")), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
-    els += [t, Spacer(1, 12), Paragraph(f"Cəmi sifariş: {len(orders)}", st2), Spacer(1, 40),
-            Paragraph("Təhvil verdi (satıcı): ______________________ &nbsp;&nbsp;&nbsp;&nbsp; Təhvil aldı (kuryer): ______________________", st2)]
-    doc.build(els)
+    for o in orders:
+        c.setFont("F", 14); c.drawCentredString(W / 2, H - 60, "Təhvil-təslim aktı")
+        c.setFont("FB", 14); c.drawCentredString(W / 2, H - 78, f"sifariş olunan məhsulun {o['number']}")
+        c.setFont("F", 10); c.drawRightString(W - 50, H - 110, now.strftime("%d.%m.%Y"))
+        rows = [["№", "Qutu", "Məhsulun adı", "Qiymət, ₼", "Miqdarı, əd", "Yekun qiymət, ₼"]]
+        for n, i in enumerate(o["items"], 1):
+            q = int(i["qty"] or 0); p = float(i["price"] or 0)
+            name = i["name"] + (f"<br/>Model: {i['mpn']}" if i.get("mpn") else "")
+            rows.append([n, "00" + str(o["number"]) + "-01", Paragraph(name, sty), f"{p:g}", q, f"{p * q:.2f}".rstrip("0").rstrip(".")])
+        t = Table(rows, colWidths=[24, 95, 185, 55, 55, 70])
+        t.setStyle(TableStyle([("FONT", (0, 0), (-1, -1), "F", 10), ("FONT", (0, 0), (-1, 0), "FB", 9), ("LINEBELOW", (0, 0), (-1, 0), .6, colors.black),
+                               ("VALIGN", (0, 0), (-1, -1), "TOP"), ("ALIGN", (3, 0), (-1, -1), "RIGHT")]))
+        tw, th = t.wrapOn(c, W - 100, H)
+        y = H - 130 - th
+        t.drawOn(c, 50, y)
+        y -= 50
+        c.setFont("F", 10); c.drawString(50, y, "Satıcı"); c.drawString(330, y, "Kuryer"); c.drawString(330, y - 13, "Birmarket")
+        y -= 40
+        lp = Paragraph(o.get("legal") or o["store"], sty); lw, lh = lp.wrapOn(c, 240, 60); lp.drawOn(c, 50, y - lh + 10)
+        y -= 50
+        c.line(50, y, 250, y); c.drawString(52, y - 12, "(hüquqi adı)")
+        y -= 45
+        c.line(50, y, 130, y); c.drawString(135, y, "/"); c.line(145, y, 290, y)
+        c.drawString(60, y - 12, "(imza)"); c.drawString(160, y - 12, "(Məsul şəxsin SAA)")
+        c.line(330, y + 15, 410, y + 15); c.drawString(415, y + 15, "/"); c.line(425, y + 15, 545, y + 15)
+        c.drawString(340, y + 3, "(imza)"); c.drawString(440, y + 3, "(Kuryerin SAA)")
+        c.showPage()
+    c.save()
     return buf
 
-def order_history(st, oid):
-    """Sifariş status tarixçəsi: [(vaxt, status)]."""
-    url = f"https://umico.az/mp-order/api/v1/merchant/orders/{quote(oid, safe='')}/history"
-    token = st['bearer_token'].replace("Bearer ", "", 1)
-    try:
-        for auth in (token, "Bearer " + token):
-            r = requests.get(url, timeout=20, headers={"Authorization": auth, "Accept": "application/json", "Accept-Language": "az",
-                             "Origin": "https://business.umico.az", "Referer": "https://business.umico.az/"})
-            if r.status_code not in (401, 403):
-                break
-        if r.status_code != 200:
-            return []
-        body = r.json()
-        items = body.get("data", body) if isinstance(body, dict) else body
-        if isinstance(items, dict):
-            items = next((v for v in items.values() if isinstance(v, list)), [])
-        out = []
-        for it in items or []:
-            if not isinstance(it, dict):
-                continue
-            when = next((it[k] for k in ("created_at", "changed_at", "updated_at", "date", "time", "timestamp", "at") if it.get(k)), "")
-            name = ""
-            for k in ("state", "status", "name", "title", "to_state"):
-                v = it.get(k)
-                if isinstance(v, dict):
-                    name = v.get("name") or v.get("code") or ""
-                elif isinstance(v, str):
-                    name = v
-                if name:
-                    break
-            out.append((baku_time(when) if when else "", name))
-        out.sort(key=lambda x: x[0], reverse=True)
-        return out
-    except Exception:
-        return []
+@app.route('/orders/<int:sid>/<oid>/act.pdf')
+@login_required
+def order_act(sid, oid):
+    st = get_store_or_404(sid)
+    o = find_order(st, oid)
+    if not o:
+        abort(404)
+    return pdf_response(make_act_pdf([o]), f"acceptance_certificate_{o['number']}.pdf")
 
 @app.route('/orders/<int:sid>/<oid>')
 @login_required

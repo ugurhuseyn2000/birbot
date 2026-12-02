@@ -1,0 +1,15 @@
+<div class="topbar">
+ <a class="brand" href="/#dashboard"><span class="logo">◆</span><span>{{ site_name }}</span></a>
+ <nav class="pill" id="mainnav" aria-label="Əsas menyu">
+  <a href="/#dashboard" data-tab="dashboard">Panel</a>
+  <a href="/#products" data-tab="products">Məhsullar</a>
+  <a href="/orders?view=new" data-tab="orders" class="{% if active=='orders' %}on{% endif %}">Sifarişlər <span class="count" data-newcount hidden>0</span></a>
+  <a href="/#stores" data-tab="stores">Mağazalar</a>
+  {% if nav_user and nav_user['role']=='admin' %}<a href="/#clients" data-tab="clients">Müştərilər</a><a href="/#settings" data-tab="settings">Ayarlar</a>{% endif %}
+ </nav>
+ <div class="actions">
+  <button type="button" class="ghost icon" id="theme" aria-label="İşıqlı və tünd rejim" title="İşıqlı / tünd rejim">🌓</button>
+  {% if nav_user %}<div class="who"><span class="avatar">{{ nav_user['username'][:1]|upper }}</span><span>{{ nav_user['username'] }}</span></div>{% endif %}
+  <a class="btn ghost small" href="/logout">Çıxış</a>
+ </div>
+</div>

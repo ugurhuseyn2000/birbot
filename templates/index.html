@@ -24,18 +24,7 @@
 </div>
 {% else %}
 {% set is_admin = user['role'] == 'admin' %}
-<header>
- <div>
-  <h1>🛡️ {{ site_name }}</h1>
-  <div class="muted">{{ user['username'] }}{% if not is_admin %} · abunəlik {{ user['expires_at'] }} tarixinədək{% endif %}</div>
- </div>
- <div class="actions">
-  {% if not is_admin %}<a class="btn wa" href="{{ support_link }}" target="_blank" rel="noopener">Texniki dəstək: {{ support_phone }}</a>{% endif %}
-  <button type="button" class="ghost" id="theme" aria-label="İşıqlı və tünd rejim">◐</button>
-  <a class="btn" href="/orders">📦 Sifarişlər</a>
-  <a class="btn ghost" href="/logout">Çıxış</a>
- </div>
-</header>
+{% include "topbar.html" %}
 
 {% with m=get_flashed_messages() %}{% for msg in m %}<div class="note">{{ msg }}</div>{% endfor %}{% endwith %}
 
@@ -48,19 +37,50 @@
  {% endif %}
 </div>
 
-<div class="stats" data-live="stats">
- <div class="stat"><span class="muted">Məhsul</span><b>{{ products|length }}</b></div>
- <div class="stat"><span class="muted">Rəqibi olan</span><b>{{ products|selectattr('competitor_price')|list|length }}</b></div>
- <div class="stat"><span class="muted">Maya yazılmayıb</span><b class="wait">{{ products|rejectattr('cost_price')|list|length }}</b></div>
- <div class="stat"><span class="muted">Mağaza</span><b>{{ stores|length }}</b></div>
- {% if is_admin %}<div class="stat"><span class="muted">Aktiv müştəri</span><b class="ok">{{ clients|selectattr('is_active')|list|length }} / {{ clients|length }}</b></div>{% endif %}
-</div>
+<section class="tab" id="tab-dashboard">
+ <div class="hello">
+  <div><h1>Salam, {{ user['username'] }} 👋</h1><p class="muted">Mağazalarınızın qiymət və sifariş icmalı</p></div>
+  <div class="note" style="margin:0" data-live="bot2"><span class="dot"></span><span>Bot: {% if auto_on %}{{ loop_status }}{% else %}söndürülüb{% endif %}</span></div>
+ </div>
 
-<nav>
- <button type="button" data-tab="products">Məhsullar</button>
- <button type="button" data-tab="stores">Mağazalar</button>
- {% if is_admin %}<button type="button" data-tab="clients">Müştərilər</button><button type="button" data-tab="settings">Ayarlar</button>{% endif %}
-</nav>
+ <div class="kpis" data-live="stats">
+  <a class="kpi" data-newcount-card href="/orders?view=new" style="text-decoration:none"><span>Yeni sifarişlər</span><i class="ico">🛍️</i><b data-newcount-text>…</b><small>işlənməmiş, təsdiq gözləyir</small></a>
+  <div class="kpi"><span>Məhsul</span><i class="ico">📦</i><b>{{ products|length }}</b><small>{{ stores|length }} mağazada</small></div>
+  <div class="kpi"><span>Rəqibi olan</span><i class="ico">🎯</i><b>{{ products|selectattr('competitor_price')|list|length }}</b><small>qiymət izlənilir</small></div>
+  <div class="kpi"><span>Maya yazılmayıb</span><i class="ico">✏️</i><b class="wait">{{ products|rejectattr('cost_price')|list|length }}</b><small>bot bunlara toxunmur</small></div>
+  {% if is_admin %}<div class="kpi"><span>Aktiv müştəri</span><i class="ico">👥</i><b class="ok">{{ clients|selectattr('is_active')|list|length }} / {{ clients|length }}</b><small>abunəliyi davam edən</small></div>{% endif %}
+ </div>
+
+ <div class="dash">
+  <div class="card" style="margin:0">
+   <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px"><h2 style="margin:0">Son sifarişlər</h2><a class="btn ghost small" href="/orders?view=all">Hamısı</a></div>
+   <div class="scroll"><table>
+    <thead><tr><th>Sifariş</th><th>Məhsul</th><th>Məbləğ</th><th>Status</th></tr></thead>
+    <tbody id="recent"><tr><td colspan="4" class="empty">Yüklənir…</td></tr></tbody>
+   </table></div>
+  </div>
+  <div class="card" style="margin:0" data-live="statuscard">
+   <h2>Qiymət vəziyyəti</h2>
+   {% set total = status_counts.ok + status_counts.limit + status_counts.nocost + status_counts.err + status_counts.wait %}
+   {% if total %}
+   <div class="stack">
+    <i style="width:{{ status_counts.ok*100/total }}%;background:var(--green)"></i>
+    <i style="width:{{ status_counts.limit*100/total }}%;background:var(--amber)"></i>
+    <i style="width:{{ status_counts.nocost*100/total }}%;background:var(--blue)"></i>
+    <i style="width:{{ status_counts.err*100/total }}%;background:var(--red)"></i>
+    <i style="width:{{ status_counts.wait*100/total }}%;background:var(--line)"></i>
+   </div>
+   <div class="legend">
+    <div><span><em style="background:var(--green)"></em>Qaydasındadır</span><b>{{ status_counts.ok }}</b></div>
+    <div><span><em style="background:var(--amber)"></em>Alt limitdədir</span><b>{{ status_counts.limit }}</b></div>
+    <div><span><em style="background:var(--blue)"></em>Maya daxil edin</span><b>{{ status_counts.nocost }}</b></div>
+    <div><span><em style="background:var(--red)"></em>Xəta</span><b>{{ status_counts.err }}</b></div>
+    <div><span><em style="background:var(--line)"></em>Növbədə</span><b>{{ status_counts.wait }}</b></div>
+   </div>
+   {% else %}<div class="empty">Hələ məhsul yoxdur.</div>{% endif %}
+  </div>
+ </div>
+</section>
 
 <section class="tab card" id="tab-products">
  <div class="row"><input type="search" id="search" placeholder="Məhsul və ya mağaza axtar"></div>
@@ -155,13 +175,14 @@ const store = {
   set(k,v){try{sessionStorage.setItem(k,v)}catch(e){}}
 };
 function show(name){
-  if(!document.getElementById('tab-'+name)) name='products';
+  if(!document.getElementById('tab-'+name)) name='dashboard';
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.id==='tab-'+name));
-  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===name));
+  document.querySelectorAll('#mainnav a[data-tab]').forEach(a=>a.classList.toggle('on',a.dataset.tab===name));
   store.set('tab',name);
 }
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.tab));
-show(store.get('tab')||'products');
+function fromHash(){show((location.hash||'').slice(1)||store.get('tab')||'dashboard')}
+window.addEventListener('hashchange',fromHash);
+fromHash();
 
 const search=document.getElementById('search');
 function filter(){
@@ -170,11 +191,26 @@ function filter(){
 }
 search.oninput=filter;
 
-document.getElementById('theme').onclick=()=>{
-  const root=document.documentElement, next=root.dataset.theme==='light'?'dark':'light';
-  root.dataset.theme=next; try{localStorage.setItem('theme',next)}catch(e){}
-};
 document.addEventListener('submit',e=>{if(e.target.dataset.confirm && !confirm(e.target.dataset.confirm)) e.preventDefault()});
+
+async function loadRecent(){
+  const body=document.getElementById('recent'); if(!body) return;
+  try{
+    const rows=await (await fetch('/orders/recent',{cache:'no-store'})).json();
+    body.textContent='';
+    if(!rows.length){body.innerHTML='<tr><td colspan="4" class="empty">Sifariş yoxdur.</td></tr>';return}
+    rows.forEach(o=>{
+      const tr=document.createElement('tr');
+      const a=document.createElement('a');a.className='lnk';a.href=o.url;a.textContent=o.number;
+      const c1=document.createElement('td');c1.appendChild(a);const m=document.createElement('div');m.className='muted';m.textContent=o.store+' · '+o.date;c1.appendChild(m);
+      const c2=document.createElement('td');c2.textContent=o.items;
+      const c3=document.createElement('td');c3.className='price';c3.textContent=o.total+' ₼';
+      const c4=document.createElement('td');const b=document.createElement('span');b.className='badge '+o.cls;b.textContent=o.state;c4.appendChild(b);
+      tr.append(c1,c2,c3,c4);body.appendChild(tr);
+    });
+  }catch(e){body.innerHTML='<tr><td colspan="4" class="empty">Sifarişlər yüklənmədi.</td></tr>'}
+}
+loadRecent();setInterval(()=>{if(!document.hidden)loadRecent()},45000);
 
 // yalnız məlumat hissələri yenilənir: səhifə atılmır, yazılan rəqəm itmir
 let dirty=false;
@@ -190,7 +226,7 @@ setInterval(async()=>{
       const busy=el.contains(document.activeElement) && document.activeElement!==document.body;
       if(fresh && !busy && !(dirty && el.dataset.live==='products')) el.innerHTML=fresh.innerHTML;
     });
-    filter();
+    filter(); if(window.applyCount) window.applyCount();
   }catch(e){}
 },20000);
 </script>

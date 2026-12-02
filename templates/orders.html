@@ -10,12 +10,10 @@
 </head>
 <body>
 <div class="wrap">
-<header>
- <h1>📦 Sifarişlər</h1>
- <div class="actions"><a class="btn ghost" href="/">← Məhsullar</a></div>
-</header>
+{% set active="orders" %}{% include "topbar.html" %}
+<div class="hello"><div><h1>Sifarişlər</h1><p class="muted">Bütün mağazalar bir yerdə</p></div></div>
 <div class="card">
- <nav class="seg" style="border:0;overflow:visible;margin-bottom:0">{% for key, label in [('new','Yeni'),('packing','Qablaşdırmada'),('pickup','Təhvilə'),('all','Hamısı')] %}<a class="{% if view==key %}on{% endif %}" href="{{ url_for('orders_page', view=key, store=chosen) }}">{{ label }}</a>{% endfor %}</nav>
+ <nav class="seg" style="border:0;overflow:visible;margin-bottom:0">{% for key, label in [('new','Yeni'),('packing','Qablaşdırmada'),('pickup','Təhvilə'),('all','Hamısı')] %}<a class="{% if view==key %}on{% endif %}" href="{{ url_for('orders_page', view=key, store=chosen) }}">{{ label }}{% if key=='new' %}<span class="count" data-newcount hidden>0</span>{% endif %}</a>{% endfor %}</nav>
  <form method="GET" action="/orders" class="row" style="margin-top:12px">
   <input type="hidden" name="view" value="{{ view }}">
   <select name="store" onchange="this.form.submit()">

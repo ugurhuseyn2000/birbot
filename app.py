@@ -4,7 +4,7 @@ from urllib.parse import quote, urlparse
 from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
 from functools import wraps
-from flask import Flask, render_template, request, redirect, url_for, flash, session, abort, make_response
+from flask import Flask, render_template, request, redirect, url_for, flash, session, abort, make_response, jsonify
 from werkzeug.security import generate_password_hash, check_password_hash
 from cryptography.fernet import Fernet, InvalidToken
 import psycopg2
@@ -647,7 +647,15 @@ def csrf_token():
 
 @app.context_processor
 def csrf_ctx():
-    return {"csrf_token": csrf_token}
+    nav_user = None
+    if session.get("user_id"):
+        try:
+            conn = get_db()
+            nav_user = conn.execute("SELECT id, username, role FROM users WHERE id=?", (session["user_id"],)).fetchone()
+            conn.close()
+        except Exception:
+            nav_user = None
+    return {"csrf_token": csrf_token, "nav_user": nav_user}
 
 BAD_AGENTS = re.compile(r"(curl|wget|httrack|scrapy|python-requests|python-urllib|aiohttp|libwww|nikto|sqlmap|masscan|nmap|zgrab|headlesschrome|phantomjs|selenium|puppeteer|playwright|webcopier|teleport|offline explorer|sitesucker|webzip|website extractor)", re.I)
 _hits = {}
@@ -741,7 +749,20 @@ def index():
     days_left = None
     if user['role'] == 'client' and user['expires_at']:
         days_left = (datetime.strptime(user['expires_at'], "%Y-%m-%d").date() - datetime.now().date()).days
-    return render_template("index.html", store_requests=store_requests, today=datetime.now().strftime("%Y-%m-%d"), days_left=days_left, loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, site_name=sn, admin_email=get_setting("admin_email"), has_smtp=bool(get_setting("smtp_pass")), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
+    sc = {"ok": 0, "limit": 0, "nocost": 0, "err": 0, "wait": 0}
+    for p in products:
+        stt = p['last_status'] or ''
+        if stt.startswith('Yeniləndi') or stt == '1-ci yerdədir':
+            sc["ok"] += 1
+        elif stt == 'Alt limitdədir':
+            sc["limit"] += 1
+        elif stt == 'Maya daxil edin':
+            sc["nocost"] += 1
+        elif stt:
+            sc["err"] += 1
+        else:
+            sc["wait"] += 1
+    return render_template("index.html", status_counts=sc, store_requests=store_requests, today=datetime.now().strftime("%Y-%m-%d"), days_left=days_left, loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, site_name=sn, admin_email=get_setting("admin_email"), has_smtp=bool(get_setting("smtp_pass")), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
 
 # Sifarişlər yalnız oxunur və bazada saxlanılmır (alıcı məlumatları toplanmır)
 NEW_ORDER_STATES = ["PARTNER_CONFIRMATION", "CLARIFICATION_WITH_CUSTOMER", "CUSTOMER_CLARIFICATION_OBTAINED"]
@@ -791,10 +812,10 @@ def parse_order(o, store_name, sid=0):
         "items": [{"name": i.get("product_name") or "", "qty": i.get("quantity"), "price": i.get("price"), "mpn": i.get("mpn") or "", "brand": i.get("brand") or "", "sku": i.get("sku") or "", "img": i.get("image_url") or ""} for i in o.get("line_items") or []]
     }
 
-def fetch_orders(st, states, page):
+def fetch_orders(st, states, page, per_page=20):
     """Bir mağazanın sifarişləri: (siyahı, səhifə sayı, xəta)."""
     url = f"https://umico.az/mp-order/api/v1/partners/{quote(st['merchant_uuid'], safe='')}/orders"
-    params = [("order_state[]", x) for x in states] + [("page", page), ("per_page", 20), ("order_direction", "desc"), ("include_line_items", "true")]
+    params = [("order_state[]", x) for x in states] + [("page", page), ("per_page", per_page), ("order_direction", "desc"), ("include_line_items", "true")]
     token = st['bearer_token'].replace("Bearer ", "", 1)
     try:
         for auth in (token, "Bearer " + token):
@@ -1187,6 +1208,58 @@ def orders_act(sid):
     if not rows:
         abort(404)
     return pdf_response(make_act_pdf(rows, st['name'], rows[0]["legal"]), "tehvil-teslim-akti.pdf")
+
+def active_stores_for(user):
+    conn = get_db()
+    stores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (user['id'],)).fetchall()
+    conn.close()
+    today = datetime.now().strftime("%Y-%m-%d")
+    if user['role'] == 'client' and user['expires_at'] and user['expires_at'] < today:
+        return []
+    return [st for st in stores if store_active(st, today)]
+
+_cnt_cache, _recent_cache = {}, {}
+
+def count_new(st):
+    """Mağazanın işlənməmiş yeni sifariş sayı (20 san keş)."""
+    c = _cnt_cache.get(st['id'])
+    if c and time.time() - c[0] < 20:
+        return c[1]
+    rows, pages, err = fetch_orders(st, NEW_ORDER_STATES, 1, per_page=1)
+    n = (pages if rows else 0) if not err else None
+    if n is not None:
+        _cnt_cache[st['id']] = (time.time(), n)
+    return n if n is not None else (c[1] if c else 0)
+
+@app.route('/orders/count')
+@login_required
+def orders_count():
+    stores = active_stores_for(current_user())
+    if not stores:
+        return jsonify({"new": 0})
+    with ThreadPoolExecutor(max_workers=min(len(stores), 6)) as pool:
+        counts = list(pool.map(count_new, stores))
+    return jsonify({"new": sum(counts), "stores": {str(st['id']): n for st, n in zip(stores, counts)}})
+
+@app.route('/orders/recent')
+@login_required
+def orders_recent():
+    user = current_user()
+    c = _recent_cache.get(user['id'])
+    if c and time.time() - c[0] < 30:
+        return jsonify(c[1])
+    stores = active_stores_for(user)
+    rows = []
+    if stores:
+        with ThreadPoolExecutor(max_workers=min(len(stores), 6)) as pool:
+            for r, _, _ in pool.map(lambda st: fetch_orders(st, ALL_ORDER_STATES, 1, per_page=6), stores):
+                rows += r
+    rows.sort(key=lambda o: o["created"], reverse=True)
+    out = [{"number": o["number"], "store": o["store"], "date": o["date"], "total": o["total"], "state": o["state"],
+            "cls": "wait" if o["is_new"] else "bad" if o["cancelled"] else "ok",
+            "items": ", ".join(i["name"] for i in o["items"])[:80], "url": url_for("order_card", sid=o["sid"], oid=o["id"])} for o in rows[:6]]
+    _recent_cache[user["id"]] = (time.time(), out)
+    return jsonify(out)
 
 @app.route('/orders')
 @login_required

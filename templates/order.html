@@ -10,13 +10,8 @@
 </head>
 <body>
 <div class="wrap">
-<header>
- <div>
-  <h1>Sifariş № {{ o.number }} <span class="badge {% if o.is_new %}wait{% elif o.cancelled %}bad{% else %}ok{% endif %}">{{ o.state }}</span></h1>
-  <div class="muted">{{ o.store }} · {{ o.date }}</div>
- </div>
- <div class="actions"><a class="btn ghost" href="javascript:history.back()">← Geri</a></div>
-</header>
+{% set active="orders" %}{% include "topbar.html" %}
+<div class="hello"><div><h1>Sifariş № {{ o.number }} <span class="badge {% if o.is_new %}wait{% elif o.cancelled %}bad{% else %}ok{% endif %}">{{ o.state }}</span></h1><div class="muted" style="margin-top:4px">{{ o.store }} · {{ o.date }}</div></div><a class="btn ghost" href="javascript:history.back()">← Geri</a></div>
 
 {% if request.args.get('msg') %}<div class="note {% if request.args.get('ok')!='1' %}warn{% endif %}">{{ request.args.get('msg') }}</div>{% endif %}
 {% if o.cancel_reason %}<div class="note warn">Ləğv səbəbi: <b>{{ o.cancel_reason }}</b></div>{% endif %}

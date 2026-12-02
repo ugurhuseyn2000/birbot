@@ -782,10 +782,10 @@ def index():
             sc["limit"] += 1
         elif stt == 'Maya daxil edin':
             sc["nocost"] += 1
-        elif stt:
+        elif stt.startswith('Xəta') or 'oxunmadı' in stt or 'xətası' in stt or 'açılmadı' in stt:
             sc["err"] += 1
         else:
-            sc["wait"] += 1
+            sc["wait"] += 1  # rəqib tapılmadı, mağaza siyahıda yoxdur və s. — xəta deyil
     return render_template("index.html", status_counts=sc, store_requests=store_requests, today=datetime.now().strftime("%Y-%m-%d"), days_left=days_left, loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, site_name=sn, admin_email=get_setting("admin_email"), has_smtp=bool(get_setting("smtp_pass")), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
 
 # Sifarişlər yalnız oxunur və bazada saxlanılmır (alıcı məlumatları toplanmır)

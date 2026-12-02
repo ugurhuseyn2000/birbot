@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Analitika · {{ site_name }}</title>
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+{% include "style.html" %}
+</head>
+<body>
+<div class="wrap">
+{% include "topbar.html" %}
+<div class="hello"><div><h1>Analitika</h1><p class="muted">Məhsulun öz qiymətinin və rəqibin qiymətinin tarixçəsi (hər dəyişiklikdə yazılır)</p></div></div>
+<div class="card">
+ <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px">
+  <label class="muted" style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;flex:1;min-width:260px">Məhsul
+   <select id="pid" style="width:100%">{% for p in products %}<option value="{{ p['id'] }}">{{ p['name'][:70] }} — {{ p['store'] }}</option>{% endfor %}</select></label>
+ </div>
+ <div id="stat" class="muted" style="margin-bottom:10px"></div>
+ <div id="chart" style="min-height:260px"></div>
+ <div class="scroll" style="margin-top:14px"><table><thead><tr><th>Vaxt</th><th class="n">Sizin qiymət</th><th class="n">Rəqib</th></tr></thead><tbody id="rows"></tbody></table></div>
+</div>
+</div>
+<script>
+const money=v=>v==null?'—':Number(v).toFixed(2)+' ₼';
+function draw(pts){
+ const box=document.getElementById('chart');
+ if(!pts.length){box.innerHTML='<div class="muted">Hələ tarixçə yoxdur. Qiymət botu dəyişiklik etdikdə burada görünəcək.</div>';return}
+ const W=900,H=260,L=50,R=16,T=16,B=30;
+ const vals=pts.flatMap(p=>[p.price,p.competitor].filter(v=>v>0));
+ const mn=Math.min(...vals)*0.95,mx=Math.max(...vals)*1.05||1;
+ const x=i=>L+(pts.length<2?(W-L-R)/2:i*(W-L-R)/(pts.length-1));
+ const y=v=>T+(H-T-B)*(1-(v-mn)/((mx-mn)||1));
+ const path=k=>pts.map((p,i)=>p[k]>0?`${i?'L':'M'}${x(i).toFixed(1)},${y(p[k]).toFixed(1)}`:'').join(' ');
+ let g='';
+ for(let i=0;i<=4;i++){const v=mn+(mx-mn)*i/4;g+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end" font-size="11" fill="var(--muted)">${v.toFixed(2)}</text>`}
+ pts.forEach((p,i)=>{if(i%Math.ceil(pts.length/8)===0)g+=`<text x="${x(i)}" y="${H-8}" text-anchor="middle" font-size="11" fill="var(--muted)">${p.t}</text>`});
+ g+=`<path d="${path('competitor')}" fill="none" stroke="var(--orange)" stroke-width="2" stroke-dasharray="5 4"/>`;
+ g+=`<path d="${path('price')}" fill="none" stroke="var(--accent)" stroke-width="3"/>`;
+ pts.forEach((p,i)=>{g+=`<circle cx="${x(i)}" cy="${y(p.price)}" r="3.5" fill="var(--accent)"><title>${p.t}: ${money(p.price)} (rəqib ${money(p.competitor)})</title></circle>`});
+ box.innerHTML=`<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block">${g}</svg><div class="muted" style="display:flex;gap:16px;font-size:12px;margin-top:6px"><span><b style="color:var(--accent)">━</b> Sizin qiymət</span><span><b style="color:var(--orange)">┅</b> Rəqib</span></div>`;
+}
+async function load(){
+ const pid=document.getElementById('pid').value;
+ const d=await (await fetch('/api/price-history/'+pid,{cache:'no-store'})).json();
+ const pts=d.points||[];
+ const last=pts[pts.length-1];
+ document.getElementById('stat').textContent=last?`Son qiymət: ${money(last.price)} · rəqib: ${money(last.competitor)} · dəyişiklik sayı: ${pts.length}`:'';
+ draw(pts);
+ document.getElementById('rows').innerHTML=pts.slice().reverse().map(p=>`<tr><td>${p.t}</td><td class="n price">${money(p.price)}</td><td class="n">${money(p.competitor)}</td></tr>`).join('')||'<tr><td colspan="3" class="empty">Məlumat yoxdur</td></tr>';
+}
+document.getElementById('pid').addEventListener('change',load);
+load();
+</script>
+</body>
+</html>

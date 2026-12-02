@@ -68,6 +68,8 @@ def init_db():
     conn.execute('CREATE TABLE IF NOT EXISTS products_v2 (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, store_id INTEGER NOT NULL, offer_id TEXT NOT NULL, product_url TEXT NOT NULL, name TEXT NOT NULL, sub_category TEXT, cost_price REAL DEFAULT 0.0, margin_val REAL DEFAULT 0.0, margin_type TEXT DEFAULT \'azn\', length_cm REAL DEFAULT 10.0, width_cm REAL DEFAULT 10.0, height_cm REAL DEFAULT 10.0, weight_kg REAL DEFAULT 0.5, current_price REAL DEFAULT 0.0, min_allowed_price REAL DEFAULT 0.0, competitor_price REAL DEFAULT 0.0, last_status TEXT DEFAULT \'Maya daxil edin\', active INTEGER DEFAULT 1)')
     conn.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS max_months INTEGER DEFAULT 0")
     conn.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS qty REAL DEFAULT NULL")
+    conn.execute("CREATE TABLE IF NOT EXISTS price_history (id SERIAL PRIMARY KEY, product_id INTEGER NOT NULL, price REAL, competitor REAL, at TIMESTAMP DEFAULT NOW())")
+    conn.execute("CREATE INDEX IF NOT EXISTS ph_prod ON price_history(product_id, at)")
     conn.execute("ALTER TABLE stores_v2 ADD COLUMN IF NOT EXISTS approved INTEGER DEFAULT 1")
     conn.execute("ALTER TABLE stores_v2 ADD COLUMN IF NOT EXISTS expires_at TEXT")
     if cipher:
@@ -1684,6 +1686,26 @@ def export_report():
     resp.headers["Content-Disposition"] = f'attachment; filename="hesabat-{d["from"]}_{d["to"]}.xlsx"'
     return resp
 
+@app.route('/analytics')
+@login_required
+def analytics_page():
+    conn = get_db()
+    prods = conn.execute("SELECT p.id, p.name, p.current_price, p.competitor_price, p.min_allowed_price, s.name AS store FROM products_v2 p JOIN stores_v2 s ON p.store_id=s.id WHERE p.user_id=? ORDER BY p.name", (current_user()['id'],)).fetchall()
+    conn.close()
+    return render_template("analytics.html", products=prods, active="analytics", site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"))
+
+@app.route('/api/price-history/<int:pid>')
+@login_required
+def api_price_history(pid):
+    conn = get_db()
+    own = conn.execute("SELECT id FROM products_v2 WHERE id=? AND user_id=?", (pid, current_user()['id'])).fetchone()
+    if not own:
+        conn.close()
+        return jsonify({"points": []})
+    rows = conn.execute("SELECT price, competitor, to_char(at, 'DD.MM HH24:MI') AS t FROM price_history WHERE product_id=? ORDER BY at DESC LIMIT 300", (pid,)).fetchall()
+    conn.close()
+    return jsonify({"points": [dict(r) for r in reversed(rows)]})
+
 @app.route('/orders')
 @login_required
 def orders_page():
@@ -2023,6 +2045,7 @@ def process_product(conn, p, st, own, info=None):
             ok, msg = update_price_api(res["token"], st['merchant_uuid'], p['offer_id'], tp)
     if ok:
         save(tp, f"Yeniləndi: {tp}₼")
+        conn.execute("INSERT INTO price_history (product_id, price, competitor) VALUES (?, ?, ?)", (p['id'], tp, lcomp))
         return 1
     save(cp, f"Xəta: {msg}"[:200])
     return 0

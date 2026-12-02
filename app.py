@@ -505,7 +505,9 @@ def parse_competitors(url, own_uuids, my_uuid, my_offer=""):
             count = re.search(r'"offerCount":\s*(\d+)', html)
             title = re.search(r"<title>(.*?)</title>", html, re.S)
             info["error"] = (f"Satıcılar oxunmadı ({len(html) // 1024} KB, data: {'var' if '__UMICO__' in html else 'yox'}, "
-                             f"satıcı sayı: {count.group(1) if count else '?'}, başlıq: {title.group(1).strip()[:30] if title else '?'})")
+                             f"satıcı sayı: {count.group(1) if count else '?'}, default: {'var' if 'default_offer=' in html else 'yox'}, "
+                             f"other-list: {'var' if 'item-other-seller-list' in html else 'yox'}, "
+                             f"başlıq: {title.group(1).strip()[:30] if title else '?'})")
         elif not mine:
             info["error"] = f"Satıcı siyahısında mağazanız yoxdur ({len(offers)} satıcı)"
         else:

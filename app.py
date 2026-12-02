@@ -470,10 +470,11 @@ def parse_offers(html):
         if price and supplier:
             offers[o.group(1)] = {"price": float(price), "supplier_id": str(supplier), "offer_id": o.group(1)}
     total = re.search(r'"offerCount":\s*(\d+)', html)
-    if not offers and total and int(total.group(1)) == 1:
+    if not offers and (total is None or int(total.group(1)) == 1):
         d = re.search(r'default_offer=\{uuid:' + val + r',(?:(?!\{uuid:).){0,800}?retail_price:' + val + r',supplier_id:' + val, body, re.S)
         if d and value(d.group(2)) and value(d.group(3)):
-            offers[d.group(1)] = {"price": float(value(d.group(2))), "supplier_id": str(value(d.group(3))), "offer_id": d.group(1)}
+            oid = str(value(d.group(1)) or d.group(1)).strip('"')
+            offers[oid] = {"price": float(value(d.group(2))), "supplier_id": str(value(d.group(3))), "offer_id": oid}
     if total and int(total.group(1)) != len(offers):
         return []
     if offers:

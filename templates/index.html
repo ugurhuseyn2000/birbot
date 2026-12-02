@@ -141,10 +141,11 @@
   <button>Qoş və məhsulları çək</button>
  </form>
  <div class="scroll" data-live="stores"><table>
-  <thead><tr><th>Mağaza</th><th>Login</th><th>Vəziyyət</th><th></th></tr></thead>
+  <thead><tr><th>Mağaza</th><th>Login</th><th>Vəziyyət</th><th>Standart anbar</th><th></th></tr></thead>
   <tbody>
   {% for s in stores %}<tr><td><b>{{ s['name'] }}</b></td><td>{{ s['bm_login'] }}</td>
    <td>{% if not s['approved'] %}<span class="badge wait">Təsdiq gözləyir</span>{% elif s['expires_at'] and s['expires_at'] < today %}<span class="badge bad">Abunəlik bitib</span>{% else %}<span class="badge ok">Aktiv{% if s['expires_at'] %} · {{ s['expires_at'] }}{% endif %}</span>{% endif %}</td>
+   <td>{% if s['approved'] %}<form method="POST" action="/store/{{ s['id'] }}/warehouse" class="actions" style="flex-wrap:nowrap"><select name="warehouse_id" class="whsel" data-store="{{ s['id'] }}" style="max-width:260px"><option value="">Yüklənir…</option></select><button class="ghost small">Saxla</button></form>{% endif %}</td>
    <td><div class="actions" style="justify-content:flex-end">
     <form method="POST" action="/sync-store/{{ s['id'] }}"><button class="ghost small">Məhsulları yenilə</button></form>
     <form method="POST" action="/delete-store/{{ s['id'] }}" data-confirm="Mağaza və məhsulları silinsin?"><button class="danger small">Sil</button></form>
@@ -296,6 +297,18 @@ async function loadDash(){
     d.top.forEach(p=>tb.append(h('tr',{},h('td',{},h('div',{class:'pcell'},p.img?h('img',{class:'pic',src:p.img,alt:''}):h('span',{class:'pic'}),h('span',{text:p.name.slice(0,26)}))),h('td',{text:p.pct+'%'}),h('td',{class:'price',text:money(p.earn)}))));
   }catch(e){const b=$("recent");if(b)b.innerHTML='<tr><td colspan="8" class="empty">Məlumat yüklənmədi.</td></tr>'}
 }
+
+async function loadWarehouses(){
+  for(const sel of document.querySelectorAll('.whsel')){
+    try{
+      const d=await (await fetch('/store/'+sel.dataset.store+'/warehouses',{cache:'no-store'})).json();
+      sel.textContent='';
+      sel.append(h('option',{value:'',text:d.items.length?'Sifarişin öz anbarı':(d.error||'Anbar tapılmadı')}));
+      d.items.forEach(w=>{const o=h('option',{value:w.id,text:w.label});if(w.id===d.default)o.selected=true;sel.append(o)});
+    }catch(e){sel.textContent='';sel.append(h('option',{value:'',text:'Anbarlar yüklənmədi'}))}
+  }
+}
+loadWarehouses();
 ['o-q','o-store','o-st'].forEach(i=>$(i).addEventListener('input',drawOrders));
 loadDash();setInterval(()=>{if(!document.hidden)loadDash()},60000);
 

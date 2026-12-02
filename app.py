@@ -997,8 +997,78 @@ def order_api(st, method, path, **kw):
             break
     return r
 
+_wh_cache = {}
+
+def _wh_label(w):
+    parts = []
+    for k in ("name", "title", "address", "full_address", "description", "city"):
+        v = w.get(k)
+        if isinstance(v, dict):
+            v = ", ".join(str(x) for x in v.values() if isinstance(x, str) and x)
+        if isinstance(v, str) and v and v not in parts:
+            parts.append(v)
+    return " · ".join(parts)[:140] or str(w.get("id"))
+
+def get_warehouses(st):
+    """Mağazanın anbarları: ([{id,label}], xəta)."""
+    c = _wh_cache.get(st['id'])
+    if c and time.time() - c[0] < 600:
+        return c[1], ""
+    tried = []
+    for call in (lambda: order_api(st, "GET", "warehouses"), lambda: order_api_merchant(st, "warehouses"),
+                 lambda: order_api(st, "GET", "pickup-points"), lambda: order_api(st, "GET", "warehouses?per_page=100")):
+        try:
+            r = call()
+        except Exception as e:
+            tried.append(type(e).__name__)
+            continue
+        tried.append(str(r.status_code))
+        if r.status_code != 200:
+            continue
+        try:
+            body = r.json()
+        except ValueError:
+            continue
+        data = body.get("data", body) if isinstance(body, dict) else body
+        if isinstance(data, dict):
+            data = next((v for v in data.values() if isinstance(v, list)), [])
+        items = [{"id": w["id"], "label": _wh_label(w)} for w in data or [] if isinstance(w, dict) and w.get("id")]
+        if items:
+            _wh_cache[st['id']] = (time.time(), items)
+            return items, ""
+    return [], "Anbar siyahısı oxunmadı (" + ", ".join(tried) + ")"
+
+def store_default_warehouse(sid):
+    return get_setting(f"wh_{sid}", "")
+
+@app.route('/store/<int:sid>/warehouses')
+@login_required
+def store_warehouses(sid):
+    st = get_store_or_404(sid)
+    items, err = get_warehouses(st)
+    return jsonify({"items": items, "default": store_default_warehouse(sid), "error": err})
+
+@app.route('/store/<int:sid>/warehouse', methods=['POST'])
+@login_required
+def store_set_warehouse(sid):
+    st = get_store_or_404(sid)
+    wid = request.form.get("warehouse_id", "")
+    items, _ = get_warehouses(st)
+    if wid and wid not in [w["id"] for w in items]:
+        flash("Belə anbar tapılmadı.")
+        return redirect(url_for("index") + "#stores")
+    conn = get_db()
+    set_setting(conn, f"wh_{sid}", wid)
+    conn.commit()
+    conn.close()
+    flash("Standart anbar yadda saxlanıldı." if wid else "Standart anbar sıfırlandı: sifarişin öz anbarı seçiləcək.")
+    return redirect(url_for("index") + "#stores")
+
 def default_warehouse(st, oid):
     """Sifarişin anbar id-si: əvvəl sifarişdən, sonra anbar siyahısından."""
+    saved = store_default_warehouse(st['id'])
+    if saved:
+        return saved
     wid_re = re.compile(r'"warehouse_id"\s*:\s*"([0-9a-f-]{36})"')
     try:
         for path in (f"orders/{oid}", "warehouses"):
@@ -1023,7 +1093,7 @@ def order_confirm(sid, oid):
     st = get_store_or_404(sid)
     ok, msg = put_order_state(st, oid, "ON_PACKING")
     if ok:
-        wid = default_warehouse(st, oid)
+        wid = request.form.get("warehouse_id") or default_warehouse(st, oid)
         if wid:
             try:
                 r = order_api(st, "POST", f"orders/{oid}/shipments", json={"warehouse_id": wid})
@@ -1124,7 +1194,8 @@ def order_card(sid, oid):
     o = find_order(st, oid)
     if not o:
         abort(404)
-    return render_template("order.html", o=o, history=order_history(st, oid), site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"))
+    whs, wh_err = get_warehouses(st) if o["is_new"] else ([], "")
+    return render_template("order.html", o=o, whs=whs, wh_default=store_default_warehouse(sid), history=order_history(st, oid), site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"))
 
 def birmarket_label(st, o):
     """Birmarketin öz etiket PDF-i: (bytes, mənbə)."""

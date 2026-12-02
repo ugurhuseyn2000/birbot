@@ -1,17 +1,17 @@
-<div class="topbar">
- <a class="brand" href="/#dashboard"><span class="logo">◆</span><span>{{ site_name }}</span></a>
- <nav class="pill" id="mainnav" aria-label="Əsas menyu">
-  <a href="/#dashboard" data-tab="dashboard">Panel</a>
-  <a href="/#products" data-tab="products">Məhsullar</a>
-  <a href="/orders?view=new" data-tab="orders" class="{% if active=='orders' %}on{% endif %}">Sifarişlər <span class="count" data-newcount hidden>0</span></a>
-  <a href="/reports" data-tab="reports" class="{% if active=='reports' %}on{% endif %}">Hesabat</a>
-  <a href="/#stores" data-tab="stores">Mağazalar</a>
-  {% if nav_user and nav_user['role']=='admin' %}<a href="/#clients" data-tab="clients">Müştərilər</a><a href="/#settings" data-tab="settings">Ayarlar</a>{% endif %}
+<aside class="side" aria-label="Əsas menyu">
+ <a class="brand" href="/#dashboard"><span class="logo">◆</span><span class="bt">{{ site_name }}</span></a>
+ <nav class="nv" id="mainnav">
+  <a href="/#dashboard" data-tab="dashboard"><i>▦</i><span>Panel</span></a>
+  <a href="/#products" data-tab="products"><i>▤</i><span>Məhsullar</span></a>
+  <a href="/orders?view=new" data-tab="orders" class="{% if active=='orders' %}on{% endif %}"><i>🛍</i><span>Sifarişlər</span><span class="count" data-newcount hidden>0</span></a>
+  <a href="/reports" data-tab="reports" class="{% if active=='reports' %}on{% endif %}"><i>▥</i><span>Hesabat</span></a>
+  <a href="/#stores" data-tab="stores"><i>⌂</i><span>Mağazalar</span></a>
+  {% if nav_user and nav_user['role']=='admin' %}<a href="/#clients" data-tab="clients"><i>☺</i><span>Müştərilər</span></a><a href="/#settings" data-tab="settings"><i>⚙</i><span>Ayarlar</span></a>{% endif %}
  </nav>
- <div class="actions">
-  <a class="bell" href="/orders?view=new" aria-label="Yeni sifarişlər">🔔<i class="dot2" data-newcount-dot hidden></i></a>
+ <div class="foot">
+  <a class="bell" href="/orders?view=new" aria-label="Yeni sifarişlər"><i>🔔</i><span>Bildirişlər</span><i class="dot2" data-newcount-dot hidden></i></a>
   <button type="button" class="ghost icon" id="theme" aria-label="İşıqlı və tünd rejim" title="İşıqlı / tünd rejim">🌓</button>
   {% if nav_user %}<div class="who"><span class="avatar">{{ nav_user['username'][:1]|upper }}</span><span>{{ nav_user['username'] }}</span></div>{% endif %}
   <a class="btn ghost small" href="/logout">Çıxış</a>
  </div>
-</div>
+</aside>

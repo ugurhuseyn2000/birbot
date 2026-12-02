@@ -205,7 +205,7 @@ td input{width:84px;padding:7px 9px}td select{padding:7px 4px}
   if(document.hidden||!document.querySelector("[data-newcount]"))return;
   fetch("/orders/count",{cache:"no-store",credentials:"same-origin"}).then(function(r){return r.ok?r.json():null}).then(function(j){
    if(!j||typeof j.new!=="number")return;
-   var grew=last!==null&&j.new>last; last=j.new; window.__newCount=j.new; window.applyCount();
+   var grew=last!==null&&j.new>last, chg=last!==null&&j.new!==last; last=j.new; window.__newCount=j.new; window.applyCount(); if(chg)document.dispatchEvent(new Event("orders-changed"));
    if(grew){
     document.querySelectorAll("[data-newcount]").forEach(function(el){el.classList.remove("pulse");void el.offsetWidth;el.classList.add("pulse")});
     var t=document.createElement("div");t.className="toast";t.innerHTML='<span>🛍️</span><div><b>Yeni sifariş gəldi</b><div class="muted"></div></div><a class="btn small" href="/orders?view=new">Bax</a>';
@@ -213,7 +213,7 @@ td input{width:84px;padding:7px 9px}td select{padding:7px 4px}
    }
   }).catch(function(){});
  }
- document.addEventListener("DOMContentLoaded",function(){poll();setInterval(poll,30000)});
+ document.addEventListener("DOMContentLoaded",function(){poll();setInterval(poll,15000)});
  document.addEventListener("visibilitychange",function(){if(!document.hidden)poll()});
 })();
 </script>

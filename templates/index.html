@@ -281,7 +281,12 @@ function drawOrders(){
 }
 async function loadDash(){
   try{
-    const d=await (await fetch('/api/dashboard',{cache:'no-store'})).json();DASH=d;
+    DASH=await (await fetch('/api/dashboard',{cache:'no-store'})).json();renderDash();
+  }catch(e){const b=$("recent");if(b&&!DASH)b.innerHTML='<tr><td colspan="8" class="empty">Məlumat yüklənmədi.</td></tr>'}
+}
+function renderDash(){
+  const d=DASH;if(!d)return;
+  try{
     $('k-sales').textContent=d.kpi.sales.v;trend($('d-sales'),d.kpi.sales.d);
     $('k-rev').textContent=money(d.kpi.revenue.v);trend($('d-rev'),d.kpi.revenue.d);
     $('k-canc').textContent=d.kpi.cancelled.v;trend($('d-canc'),d.kpi.cancelled.d);
@@ -312,7 +317,7 @@ async function loadWarehouses(){
 }
 loadWarehouses();
 ['o-q','o-store','o-st'].forEach(i=>$(i).addEventListener('input',drawOrders));
-loadDash();setInterval(()=>{if(!document.hidden)loadDash()},15000);
+loadDash();document.addEventListener('orders-changed',loadDash);
 
 // yalnız məlumat hissələri yenilənir: səhifə atılmır, yazılan rəqəm itmir
 let dirty=false;
@@ -329,7 +334,7 @@ setInterval(async()=>{
       if(fresh && !busy && !(dirty && el.dataset.live==='products')) el.innerHTML=fresh.innerHTML;
     });
     filter(); if(window.applyCount) window.applyCount();
-    loadDash();
+    renderDash();
   }catch(e){}
 },15000);
 </script>

@@ -67,6 +67,7 @@ def init_db():
     conn.execute('CREATE TABLE IF NOT EXISTS categories (id SERIAL PRIMARY KEY, sub_category TEXT UNIQUE NOT NULL, commission_pct REAL NOT NULL)')
     conn.execute('CREATE TABLE IF NOT EXISTS products_v2 (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, store_id INTEGER NOT NULL, offer_id TEXT NOT NULL, product_url TEXT NOT NULL, name TEXT NOT NULL, sub_category TEXT, cost_price REAL DEFAULT 0.0, margin_val REAL DEFAULT 0.0, margin_type TEXT DEFAULT \'azn\', length_cm REAL DEFAULT 10.0, width_cm REAL DEFAULT 10.0, height_cm REAL DEFAULT 10.0, weight_kg REAL DEFAULT 0.5, current_price REAL DEFAULT 0.0, min_allowed_price REAL DEFAULT 0.0, competitor_price REAL DEFAULT 0.0, last_status TEXT DEFAULT \'Maya daxil edin\', active INTEGER DEFAULT 1)')
     conn.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS max_months INTEGER DEFAULT 0")
+    conn.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS qty REAL DEFAULT NULL")
     conn.execute("ALTER TABLE stores_v2 ADD COLUMN IF NOT EXISTS approved INTEGER DEFAULT 1")
     conn.execute("ALTER TABLE stores_v2 ADD COLUMN IF NOT EXISTS expires_at TEXT")
     if cipher:
@@ -2017,6 +2018,23 @@ def process_product(conn, p, st, own, info=None):
     save(cp, f"Xəta: {msg}"[:200])
     return 0
 
+def refresh_stock(st, token, conn):
+    """Mağazanın bütün təkliflərinin qalığını Birmarketdən oxuyub products_v2.qty-yə yazır."""
+    token = token.replace("Bearer ", "", 1)
+    page, total_pages = 1, 1
+    qtys = {}
+    while page <= total_pages and page <= 100:
+        od = get_products_page(requests.Session(), token, st['merchant_uuid'], page)
+        for row in od.get("data") or []:
+            for o in (row.get("attributes") or {}).get("product_offers") or []:
+                if o.get("merchant_uuid") == st['merchant_uuid'] and not o.get("deleted") and o.get("qty") is not None:
+                    qtys[str(o.get("id"))] = float(o["qty"])
+        total_pages = int((od.get("meta") or {}).get("total_pages") or 1)
+        page += 1
+    for oid, q in qtys.items():
+        conn.execute("UPDATE products_v2 SET qty=? WHERE store_id=? AND offer_id=?", (q, st['id'], oid))
+    return len(qtys)
+
 def run_cycle(only_user=None):
     if not cycle_lock.acquire(blocking=False):
         return 0
@@ -2040,6 +2058,14 @@ def run_cycle(only_user=None):
                 if only_user and u['id'] != only_user:
                     continue
                 stores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (u['id'],)).fetchall()
+                for st in stores:
+                    if st['bearer_token'] and due(f"stock-{st['id']}", 60):
+                        try:
+                            refresh_stock(st, st['bearer_token'], conn)
+                            conn.commit()
+                        except Exception as e:
+                            conn.rollback()
+                            errors.append(f"qalıq {st['id']}: {type(e).__name__}")
                 # eyni hesabdakı mağazalar bir-birinə rəqib sayılmır
                 own = [s['merchant_uuid'] for s in stores]
                 smap = {s['id']: s for s in stores if store_active(s, today)}

@@ -1015,7 +1015,7 @@ def get_warehouses(st):
     if c and time.time() - c[0] < 600:
         return c[1], ""
     tried = []
-    for call in (lambda: order_api(st, "GET", "warehouses"), lambda: order_api_merchant(st, "warehouses"),
+    for call in (lambda: order_api_merchant(st, "warehouses", "partner"), lambda: order_api(st, "GET", "warehouses"), lambda: order_api_merchant(st, "warehouses"),
                  lambda: order_api(st, "GET", "pickup-points"), lambda: order_api(st, "GET", "warehouses?per_page=100")):
         try:
             r = call()
@@ -1032,7 +1032,7 @@ def get_warehouses(st):
         data = body.get("data", body) if isinstance(body, dict) else body
         if isinstance(data, dict):
             data = next((v for v in data.values() if isinstance(v, list)), [])
-        items = [{"id": w["id"], "label": _wh_label(w)} for w in data or [] if isinstance(w, dict) and w.get("id")]
+        items = [{"id": w["id"], "label": _wh_label(w)} for w in data or [] if isinstance(w, dict) and w.get("id") and w.get("state", "ACTIVE") == "ACTIVE"]
         if items:
             _wh_cache[st['id']] = (time.time(), items)
             return items, ""
@@ -1134,8 +1134,8 @@ def order_history(st, oid):
     except Exception:
         return []
 
-def order_api_merchant(st, path):
-    url = f"https://umico.az/mp-order/api/v1/merchant/{path}"
+def order_api_merchant(st, path, scope="merchant"):
+    url = f"https://umico.az/mp-order/api/v1/{scope}/{path}"
     token = st['bearer_token'].replace("Bearer ", "", 1)
     for auth in (token, "Bearer " + token):
         r = requests.get(url, timeout=20, headers={"Authorization": auth, "Accept": "application/json", "Accept-Language": "az",

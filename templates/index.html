@@ -39,8 +39,19 @@
 
 <section class="tab" id="tab-dashboard">
  <div class="hello">
-  <div><h1>Xoş gəldiniz, {{ user['username'] }} 👋</h1><p class="muted">Satış, gəlir və qiymət botunun ümumi icmalı.</p></div>
-  <a class="btn ghost" href="/export/report.xlsx">⬆ Hesabatı yüklə</a>
+  <div><h1>Panel</h1><p class="muted">{{ user['username'] }} · son 30 gün üzrə icmal · {{ today }}</p></div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap">
+   <a class="btn ghost" href="/reports">Hesabat aç</a>
+   <a class="btn ghost" href="/export/report.xlsx">⬆ Excel</a>
+  </div>
+ </div>
+ <div class="card" style="margin-bottom:16px;display:flex;gap:18px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+  <div style="display:flex;gap:18px;flex-wrap:wrap">
+   <span><span class="dot"></span> Qiymət botu: <b>{% if auto_on %}işləyir{% else %}söndürülüb{% endif %}</b></span>
+   <span class="muted">Tarif: {{ tariff_status }}</span>
+   <span class="muted">Yeni sifariş bildirişi: aktiv (hər 15 san)</span>
+  </div>
+  <span class="muted" style="font-size:12.5px">{{ loop_status }}</span>
  </div>
 
  <div class="rx">

@@ -546,6 +546,39 @@ def update_price_api(token, uuid, offer_id, new_price):
     except Exception as e:
         return False, str(e)
 
+def send_daily_digest():
+    """Hər gün Bakı vaxtı 09:00-da admin_email-ə qısa icmal göndərir (SMTP quraşdırılıbsa)."""
+    ae, sp, sn = get_setting("admin_email"), get_setting("smtp_pass"), get_setting("site_name", "Birmarket Qiymət Patrulu")
+    if not (ae and sp):
+        return False
+    conn = get_db()
+    admin = conn.execute("SELECT * FROM users WHERE role='admin' ORDER BY id LIMIT 1").fetchone()
+    low = conn.execute("SELECT name, qty FROM products_v2 WHERE qty IS NOT NULL AND qty < 5 AND active=1 ORDER BY qty LIMIT 20").fetchall() if admin else []
+    changes = conn.execute("SELECT COUNT(*) AS n FROM price_history WHERE at >= NOW() - INTERVAL '1 day'").fetchone()['n'] if admin else 0
+    conn.close()
+    if not admin:
+        return False
+    d = dash_data(dict(admin))
+    k = d["kpi"]
+    lines = [
+        f"{sn} — gündəlik icmal ({datetime.now().strftime('%d.%m.%Y')})",
+        "",
+        f"Son 30 gün sifariş: {k['sales']['v']}, gəlir: {k['revenue']['v']:.2f} ₼, ləğv: {k['cancelled']['v']}",
+        f"Son 24 saatda qiymət dəyişikliyi: {changes}",
+        "",
+        "Az qalan məhsullar (5-dən az):",
+    ] + ([f"  • {r['name'][:60]} — {int(r['qty'])} ədəd" for r in low] or ["  yoxdur"])
+    try:
+        msg = MIMEText("\n".join(lines), _charset="utf-8")
+        msg["Subject"], msg["From"], msg["To"] = f"{sn}: gündəlik icmal", ae, ae
+        with smtplib.SMTP_SSL('smtp.gmail.com', 465, timeout=15) as smtp:
+            smtp.login(ae, sp)
+            smtp.send_message(msg)
+        return True
+    except Exception as e:
+        print("Gündəlik icmal göndərilmədi:", e)
+        return False
+
 def check_subs():
     conn = get_db()
     today = datetime.now().date()
@@ -2074,6 +2107,9 @@ def run_cycle(only_user=None):
     try:
         errors = []
         tasks = [("abunəlik", 3600, check_subs), ("tarif", 600, sync_tariffs), ("mağaza yeniləmə", 3600, resync_stores)]
+        bak_hour = (datetime.utcnow() + timedelta(hours=4)).hour
+        if bak_hour == 9:
+            tasks.append(("gündəlik icmal", 20 * 3600, send_daily_digest))
         for title, every, task in tasks:
             if due(title, every):
                 set_loop_status(f"{title} yoxlanır")

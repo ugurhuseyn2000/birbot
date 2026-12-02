@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Birmarket qiymət botu: rəqibləri izləyir, alt limit daxilində qiyməti avtomatik tənzimləyir, sifarişləri və hesabatı bir paneldə göstərir.">
+<meta name="robots" content="index,follow">
+<title>{{ site_name }} — Birmarket üçün avtomatik qiymət botu</title>
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<style>
+:root{--bg:#070b09;--bg2:#0d1410;--card:rgba(255,255,255,.035);--card2:rgba(255,255,255,.06);--line:rgba(255,255,255,.09);--text:#eef5f0;--muted:#97a79c;--accent:#a6e37a;--accent2:#5fd3b4;--on:#0b1606;--warn:#f0b35a;--r:22px;--shadow:0 30px 80px -20px rgba(0,0,0,.6)}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font:15px/1.6 "Inter",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--text);background:var(--bg);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+body::before{content:"";position:fixed;inset:-20%;z-index:-1;background:radial-gradient(600px 420px at 12% 8%,rgba(166,227,122,.16),transparent 70%),radial-gradient(520px 380px at 92% 14%,rgba(95,211,180,.13),transparent 70%),radial-gradient(700px 500px at 50% 110%,rgba(122,167,247,.10),transparent 70%)}
+a{color:inherit}
+.wrap{max-width:1180px;margin:0 auto;padding:0 22px}
+/* nav */
+nav.top{position:sticky;top:0;z-index:50;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);background:rgba(7,11,9,.62);border-bottom:1px solid var(--line)}
+nav.top .in{display:flex;align-items:center;justify-content:space-between;gap:16px;height:68px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;font-weight:800;font-size:16px;letter-spacing:-.01em}
+.logo{width:36px;height:36px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(135deg,var(--accent),var(--accent2));color:var(--on);font-weight:900;box-shadow:0 8px 24px -6px rgba(166,227,122,.55)}
+.links{display:flex;gap:26px;font-size:14px;color:var(--muted)}
+.links a{text-decoration:none}.links a:hover{color:var(--text)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font:inherit;font-weight:700;text-decoration:none;border:0;border-radius:14px;padding:12px 20px;cursor:pointer;transition:transform .15s,box-shadow .2s,background .2s;white-space:nowrap}
+.btn:hover{transform:translateY(-1px)}
+.btn.p{background:linear-gradient(135deg,var(--accent),var(--accent2));color:var(--on);box-shadow:0 14px 34px -12px rgba(166,227,122,.6)}
+.btn.g{background:var(--card2);color:var(--text);border:1px solid var(--line)}
+.btn.sm{padding:9px 16px;font-size:14px;border-radius:12px}
+.btn.wa{background:#25d366;color:#04200c}
+/* hero */
+.hero{padding:86px 0 40px;display:grid;grid-template-columns:1.05fr .95fr;gap:50px;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;color:var(--accent);background:rgba(166,227,122,.1);border:1px solid rgba(166,227,122,.25);padding:6px 12px;border-radius:99px;margin-bottom:22px}
+.chip i{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px rgba(166,227,122,.2)}
+h1{font-size:clamp(34px,5vw,58px);line-height:1.04;letter-spacing:-.035em;margin:0 0 18px;font-weight:900}
+h1 span{background:linear-gradient(120deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:17px;color:var(--muted);max-width:560px;margin:0 0 28px}
+.ctas{display:flex;gap:12px;flex-wrap:wrap}
+.proof{display:flex;gap:26px;margin-top:34px;flex-wrap:wrap}
+.proof div{font-size:13px;color:var(--muted)}
+.proof b{display:block;font-size:24px;color:var(--text);letter-spacing:-.02em}
+/* mock */
+.mock{position:relative;border-radius:var(--r);background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.02));border:1px solid var(--line);padding:18px;box-shadow:var(--shadow)}
+.mock .bar{display:flex;gap:6px;margin-bottom:14px}.mock .bar i{width:10px;height:10px;border-radius:50%;background:rgba(255,255,255,.15)}
+.mock .kpi{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.mock .k{background:var(--card2);border:1px solid var(--line);border-radius:16px;padding:14px}
+.mock .k small{color:var(--muted);font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+.mock .k b{display:block;font-size:22px;letter-spacing:-.02em;margin-top:4px}
+.mock .ok{color:var(--accent);font-size:12px;font-weight:700}
+.spark{background:var(--card2);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+.row{display:flex;justify-content:space-between;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line);font-size:13.5px}
+.row:last-child{border:0}
+.tag{font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:99px;background:rgba(166,227,122,.12);color:var(--accent)}
+.tag.w{background:rgba(240,179,90,.14);color:var(--warn)}
+.mock .note{position:absolute;right:-14px;top:-18px;background:var(--bg2);border:1px solid var(--line);border-radius:16px;padding:12px 14px;box-shadow:var(--shadow);font-size:13px;display:flex;gap:10px;align-items:center}
+.mock .note b{display:block}
+.mock-cap{font-size:11.5px;color:var(--muted);margin-top:14px;text-align:center}
+/* sections */
+section{padding:74px 0}
+.eyebrow{font-size:12.5px;font-weight:800;text-transform:uppercase;letter-spacing:.14em;color:var(--accent);margin-bottom:10px}
+h2{font-size:clamp(26px,3.4vw,40px);letter-spacing:-.03em;line-height:1.1;margin:0 0 12px;font-weight:850}
+.sub{color:var(--muted);max-width:620px;margin:0 0 40px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.card{position:relative;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:26px;transition:transform .2s,border-color .2s,background .2s;overflow:hidden}
+.card:hover{transform:translateY(-3px);border-color:rgba(166,227,122,.35);background:var(--card2)}
+.ic{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;font-size:21px;background:linear-gradient(135deg,rgba(166,227,122,.18),rgba(95,211,180,.10));border:1px solid rgba(166,227,122,.22);margin-bottom:16px}
+.card h3{margin:0 0 8px;font-size:18px;letter-spacing:-.01em}
+.card p{margin:0;color:var(--muted);font-size:14.5px}
+.steps{counter-reset:s;display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+.step{padding:24px;border-radius:var(--r);border:1px dashed rgba(166,227,122,.3);background:rgba(166,227,122,.03)}
+.step b.n{display:inline-grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--accent);color:var(--on);font-weight:900;margin-bottom:14px}
+.step h4{margin:0 0 6px;font-size:16px}.step p{margin:0;color:var(--muted);font-size:14px}
+.svc{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.svc .card{display:flex;gap:18px;align-items:flex-start}
+.svc .ic{margin:0;flex:0 0 52px;height:52px}
+.svc .tagline{font-size:12px;font-weight:800;color:var(--accent2);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px}
+.svc ul{margin:12px 0 0;padding-left:18px;color:var(--muted);font-size:14px}
+.svc li{margin:4px 0}
+.cta{margin:20px 0 0;border-radius:28px;padding:48px 40px;background:linear-gradient(120deg,rgba(166,227,122,.2),rgba(95,211,180,.12) 50%,rgba(122,167,247,.12));border:1px solid rgba(166,227,122,.3);display:flex;justify-content:space-between;gap:24px;align-items:center;flex-wrap:wrap;position:relative;overflow:hidden}
+.cta h2{margin:0 0 6px;font-size:clamp(24px,3vw,34px)}
+.cta p{margin:0;color:var(--muted);max-width:560px}
+.faq{display:grid;gap:12px;max-width:820px}
+details{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 22px}
+summary{cursor:pointer;font-weight:750;list-style:none;display:flex;justify-content:space-between;gap:12px}
+summary::after{content:"+";font-size:20px;color:var(--accent);line-height:1}
+details[open] summary::after{content:"–"}
+details p{color:var(--muted);margin:12px 0 0;font-size:14.5px}
+footer{border-top:1px solid var(--line);padding:34px 0 46px;margin-top:40px;color:var(--muted);font-size:13.5px}
+footer .in{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;align-items:center}
+/* modal */
+.modal{position:fixed;inset:0;z-index:100;display:none;align-items:center;justify-content:center;padding:18px;background:rgba(3,6,4,.66);backdrop-filter:blur(8px)}
+.modal.open{display:flex}
+.box{width:100%;max-width:400px;background:var(--bg2);border:1px solid var(--line);border-radius:24px;padding:30px;box-shadow:var(--shadow);position:relative}
+.box h3{margin:0 0 4px;font-size:22px;letter-spacing:-.02em}
+.box p{margin:0 0 20px;color:var(--muted);font-size:14px}
+.box input{width:100%;margin-bottom:12px;padding:13px 14px;border-radius:13px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--text);font:inherit}
+.box input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(166,227,122,.2)}
+.box button[type=submit]{width:100%;padding:13px;border:0;border-radius:13px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:var(--on);font:inherit;font-weight:800;cursor:pointer}
+.x{position:absolute;right:14px;top:12px;background:none;border:0;color:var(--muted);font-size:22px;cursor:pointer}
+.flash{background:rgba(240,179,90,.12);border:1px solid rgba(240,179,90,.35);color:var(--warn);border-radius:14px;padding:11px 14px;font-size:13.5px;margin-bottom:14px}
+.ghostlink{display:block;margin-top:14px;text-align:center;color:var(--muted);font-size:13px}
+@media (max-width:920px){
+ .hero{grid-template-columns:1fr;padding-top:50px}
+ .grid{grid-template-columns:1fr 1fr}
+ .steps{grid-template-columns:1fr 1fr}
+ .svc{grid-template-columns:1fr}
+ .links{display:none}
+}
+@media (max-width:600px){
+ .wrap{padding:0 16px}
+ .grid,.steps{grid-template-columns:1fr}
+ section{padding:56px 0}
+ .cta{padding:30px 22px}
+ .mock .note{position:static;margin-top:12px}
+ .proof{gap:18px}
+}
+</style>
+</head>
+<body>
+<nav class="top">
+ <div class="wrap in">
+  <a class="brand" href="#top"><span class="logo">◆</span><span>{{ site_name }}</span></a>
+  <div class="links"><a href="#xususiyyet">Xüsusiyyətlər</a><a href="#nece">Necə işləyir</a><a href="#xidmet">Xidmətlər</a><a href="#suallar">Suallar</a></div>
+  <button class="btn p sm" type="button" data-open>Daxil ol</button>
+ </div>
+</nav>
+
+<header id="top" class="wrap hero">
+ <div>
+  <span class="chip"><i></i> Birmarket satıcıları üçün</span>
+  <h1>Qiymətləriniz <span>rəqiblərdən ayrılmadan</span>, avtomatik idarə olunsun.</h1>
+  <p class="lead">Birmarket qiymət botu rəqibləri izləyir, sizin müəyyən etdiyiniz alt limit daxilində qiyməti dəqiqliklə tənzimləyir. Sifarişləri, qalığı və hesabatı bir paneldə, bir neçə mağaza üçün birdən görürsünüz.</p>
+  <div class="ctas">
+   <button class="btn p" type="button" data-open>Panelə daxil ol</button>
+   <a class="btn g" href="{{ support_link }}" target="_blank" rel="noopener">WhatsApp-da yazın</a>
+  </div>
+  <div class="proof">
+   <div><b>20 san</b>qiymət yoxlama intervalı</div>
+   <div><b>Çoxlu</b>mağaza bir paneldə</div>
+   <div><b>Canlı</b>qalıq və sifariş izləmə</div>
+  </div>
+ </div>
+
+ <div>
+  <div class="mock" aria-label="Panelin nümunə görünüşü">
+   <div class="bar"><i></i><i></i><i></i></div>
+   <div class="kpi">
+    <div class="k"><small>Xalis gəlir</small><b>1 248 ₼</b><span class="ok">▲ 12,4%</span></div>
+    <div class="k"><small>Sifarişlər</small><b>64</b><span class="ok">▲ 8,1%</span></div>
+   </div>
+   <div class="spark">
+    <svg viewBox="0 0 320 90" width="100%" height="90" preserveAspectRatio="none" aria-hidden="true">
+     <defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#a6e37a" stop-opacity=".35"/><stop offset="1" stop-color="#a6e37a" stop-opacity="0"/></linearGradient></defs>
+     <path d="M0 70 C40 60 60 74 100 56 S160 40 200 44 260 18 320 22 L320 90 L0 90Z" fill="url(#g)"/>
+     <path d="M0 70 C40 60 60 74 100 56 S160 40 200 44 260 18 320 22" fill="none" stroke="#a6e37a" stroke-width="2.6"/>
+    </svg>
+   </div>
+   <div class="row"><span>Yeni sifariş</span><span class="tag">Təsdiq gözləyir</span></div>
+   <div class="row"><span>Qiymət yeniləndi · 17.39 ₼</span><span class="tag">Alt limitdə</span></div>
+   <div class="row"><span>Qalıq az · 3 ədəd</span><span class="tag w">Diqqət</span></div>
+   <div class="note"><span>🔔</span><div><b>Yeni sifariş gəldi</b><span class="muted">indi</span></div></div>
+  </div>
+  <div class="mock-cap">Nümunə ekran. Real məlumatlar mağazanızın öz panelindədir.</div>
+ </div>
+</header>
+
+<section id="xususiyyet">
+ <div class="wrap">
+  <div class="eyebrow">Xüsusiyyətlər</div>
+  <h2>Satışı izləmək üçün lazım olan hər şey</h2>
+  <p class="sub">Qiymət, sifariş və hesabat bir yerdə. Hər dəqiqə nəzarət etmək lazım deyil — bot işləyir, siz nəticəyə baxırsınız.</p>
+  <div class="grid">
+   <div class="card"><div class="ic">⚡</div><h3>Avtomatik qiymət</h3><p>Rəqibin qiyməti dəyişəndə bot sizin qiymətinizi 0.01 ₼ aşağı və ya yuxarı tənzimləyir. Heç bir əllə iş tələb olunmur.</p></div>
+   <div class="card"><div class="ic">🛡️</div><h3>Alt limit qorunması</h3><p>Maya və marjaya görə hesablanmış alt limit heç vaxt aşılmır. Rəqib ucuzlaşsa belə zərərə satış olmur.</p></div>
+   <div class="card"><div class="ic">🏪</div><h3>Çoxlu mağaza</h3><p>Bir hesabdan bir neçə Birmarket mağazasını idarə edin. Öz mağazalarınız bir-birinə rəqib sayılmır.</p></div>
+   <div class="card"><div class="ic">📦</div><h3>Sifarişlər</h3><p>Yeni sifarişi dərhal görün, anbar seçib təsdiq edin, qutu əlavə edin, etiket PDF və təhvil-təslim aktını yükləyin.</p></div>
+   <div class="card"><div class="ic">📊</div><h3>Hesabat və Excel</h3><p>Gün, ay və il üzrə gəlir, ödəniş növü, məhsul, mağaza və ləğv səbəbləri. Hər şey Excel-ə çıxarılır.</p></div>
+   <div class="card"><div class="ic">🔔</div><h3>Canlı bildiriş</h3><p>Yeni sifariş gələndə panel özü yenilənir. Az qalan qalıq və qiymət dəyişikliyi üçün xəbərdarlıq alırsınız.</p></div>
+  </div>
+ </div>
+</section>
+
+<section id="nece" style="padding-top:20px">
+ <div class="wrap">
+  <div class="eyebrow">Necə işləyir</div>
+  <h2>Dörd addımda başlayın</h2>
+  <p class="sub">Qurulum bir neçə dəqiqə çəkir. Birmarket login və şifrənizlə daxil olursunuz, qalanını bot edir.</p>
+  <div class="steps">
+   <div class="step"><b class="n">1</b><h4>Mağazanı qoşun</h4><p>Birmarket satıcı login və şifrəniz ilə daxil olun, məhsullar avtomatik gəlir.</p></div>
+   <div class="step"><b class="n">2</b><h4>Maya və marja</h4><p>Hər məhsulun maya qiymətini və marjasını yazın. Alt limit avtomatik hesablanır.</p></div>
+   <div class="step"><b class="n">3</b><h4>Bot işləyir</h4><p>Bot rəqibləri yoxlayır və qiyməti tənzimləyir. Vəziyyət hər məhsul üçün göstərilir.</p></div>
+   <div class="step"><b class="n">4</b><h4>Nəticəyə baxın</h4><p>Panel, sifariş və hesabat hər zaman əlinizdədir. Gündəlik icmal e-poçtla gəlir.</p></div>
+  </div>
+ </div>
+</section>
+
+<section id="xidmet">
+ <div class="wrap">
+  <div class="eyebrow">Xidmətlərimiz</div>
+  <h2>Patrul-un təklif etdiyi xidmətlər</h2>
+  <p class="sub">Satış, sifariş və kontent üzrə həllərimiz. Hər xidmətin qiyməti layihəyə görə müəyyən olunur — ətraflı üçün bizə yazın.</p>
+  <div class="svc">
+   <div class="card">
+    <div class="ic">🤖</div>
+    <div>
+     <div class="tagline">Birmarket</div>
+     <h3>Qiymət botu</h3>
+     <p>Yuxarıda təsvir olunan avtomatik qiymət və alt limit sistemi. Abunə ilə işləyir, mağaza sayına görə genişlənir.</p>
+     <ul><li>20 saniyədə bir yoxlama</li><li>Alt limit və marja hesablanması</li><li>Mağaza başına ayrıca vəziyyət</li></ul>
+    </div>
+   </div>
+   <div class="card">
+    <div class="ic">🧾</div>
+    <div>
+     <div class="tagline">Birmarket</div>
+     <h3>Sifariş və hesabat paneli</h3>
+     <p>Birmarket sifarişlərini saytdan çıxmadan idarə etmək: təsdiq, anbar, qutu, etiket və akt.</p>
+     <ul><li>Yeni sifariş bildirişi</li><li>Gün, ay, il hesabatları</li><li>Excel ixracı</li></ul>
+    </div>
+   </div>
+   <div class="card">
+    <div class="ic">🛒</div>
+    <div>
+     <div class="tagline">E-ticarət</div>
+     <h3>Shopify mağaza qurulumu</h3>
+     <p>Shopify mağazasının sıfırdan qurulması, dizaynı, məhsul əlavəsi və ödəniş-çatdırılma quruluşu. Aptrul Store layihəsi bu xidmətin nümunəsidir.</p>
+     <ul><li>Tünd və müasir dizayn</li><li>Məhsul və kolleksiya strukturu</li><li>Ödəniş və çatdırılma quruluşu</li></ul>
+    </div>
+   </div>
+   <div class="card">
+    <div class="ic">🎬</div>
+    <div>
+     <div class="tagline">Kontent</div>
+     <h3>Reklam videosu və kontent</h3>
+     <p>Məhsul təqdimatı, Reels/hekayə videoları, səsləndirmə və ssenari. Real aktyor və ya anime üslubunda, brendə uyğun.</p>
+     <ul><li>15–60 saniyəlik reklam formatları</li><li>Azərbaycan dilində səsləndirmə</li><li>Ssenari təsdiqi sonra istehsal</li></ul>
+    </div>
+   </div>
+   <div class="card">
+    <div class="ic">⌚</div>
+    <div>
+     <div class="tagline">Məhsul</div>
+     <h3>Smart qolbaq</h3>
+     <p>Rəqəmsal ekranlı smart qolbaq — addım sayma, vibrasiya ilə bildiriş və gündəlik fəaliyyət izləmə. Qara, göy, qırmızı və bənövşəyi rənglərdə.</p>
+     <ul><li>Addım və qaçış izləmə</li><li>Vibrasiya ilə xatırlatma</li><li>Rəngli çeşid</li></ul>
+    </div>
+   </div>
+   <div class="card">
+    <div class="ic">💬</div>
+    <div>
+     <div class="tagline">Dəstək</div>
+     <h3>Texniki dəstək</h3>
+     <p>Qurulum, giriş və bot ilə bağlı suallar üçün WhatsApp üzərindən dəstək. Bloklanma və abunəlik məsələləri də burada həll olunur.</p>
+     <ul><li>WhatsApp dəstəyi</li><li>Abunəlik xatırlatması</li><li>Giriş və aktivləşdirmə</li></ul>
+    </div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section style="padding-top:20px">
+ <div class="wrap">
+  <div class="cta">
+   <div>
+    <h2>Qiymət botunu bu gün qoşun</h2>
+    <p>Mağazanızı Birmarket login və şifrəniz ilə qoşun. Abunə və qiymət barədə məlumat üçün WhatsApp-da yazın — cavab verəcəyik.</p>
+   </div>
+   <div class="ctas">
+    <button class="btn p" type="button" data-open>Daxil ol</button>
+    <a class="btn wa" href="{{ support_link }}" target="_blank" rel="noopener">WhatsApp: {{ support_phone }}</a>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section id="suallar" style="padding-top:20px">
+ <div class="wrap">
+  <div class="eyebrow">Suallar</div>
+  <h2>Tez-tez verilən suallar</h2>
+  <div class="faq" style="margin-top:28px">
+   <details><summary>Giriş məlumatlarım təhlükəlidir?</summary><p>Birmarket şifrəsi şifrələnmiş formada saxlanılır. Hesab yalnız sizin giriş məlumatlarınızla açılır, paneldə başqa istifadəçilər sizin şifrənizi görə bilmir.</p></details>
+   <details><summary>Bot qiyməti necə dəyişir?</summary><p>Bot rəqibin ən aşağı qiymətini tapır və sizin qiymətinizi onun 0.01 ₼ aşağısına qoyur. Lakin alt limitdən aşağı düşmür. Rəqib yoxa çıxsa, qiymət dərhal yuxarı qalxır.</p></details>
+   <details><summary>Öz mağazalarım bir-birinə rəqib sayılırmı?</summary><p>Xeyr. Eyni hesabda olan mağazalar bir-birinin rəqibi kimi qəbul edilmir.</p></details>
+   <details><summary>Abunəlik necə işləyir?</summary><p>Abunəlik 30 gündür. Bitməyə 2 gün qalanda xəbərdarlıq gəlir. Ödəniş edilməzsə bot dayanır, ödənişdən sonra yenidən aktivləşdirilir. Qiymətlər üçün WhatsApp-da yazın.</p></details>
+   <details><summary>Hansı mağazalar dəstəklənir?</summary><p>Birmarket satıcı hesabları. Mağazanızın login və şifrəsi ilə qoşulursunuz.</p></details>
+  </div>
+ </div>
+</section>
+
+<footer>
+ <div class="wrap in">
+  <div><b style="color:var(--text)">{{ site_name }}</b> · Patrul · © 2026</div>
+  <div>Dəstək: <a href="{{ support_link }}" target="_blank" rel="noopener" style="color:var(--accent)">WhatsApp {{ support_phone }}</a></div>
+ </div>
+</footer>
+
+<div class="modal" id="login" role="dialog" aria-modal="true" aria-labelledby="lt">
+ <div class="box">
+  <button class="x" type="button" data-close aria-label="Bağla">×</button>
+  <h3 id="lt">Daxil ol</h3>
+  <p>Birmarket satıcı login və şifrəniz ilə daxil olun.</p>
+  {% with m=get_flashed_messages() %}{% if m %}<div class="flash">{{ m|join(" ") }}</div>{% endif %}{% endwith %}
+  <form method="POST" action="/login">
+   <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+   <input type="text" name="username" autocomplete="username" placeholder="Birmarket mağaza logini" required>
+   <input type="password" name="password" autocomplete="current-password" placeholder="Birmarket şifrəsi" required>
+   <button type="submit">Daxil ol</button>
+  </form>
+  <a class="ghostlink" href="{{ support_link }}" target="_blank" rel="noopener">Hesabınız yoxdur? WhatsApp-da yazın</a>
+ </div>
+</div>
+
+<script>
+if(location.host!=={{ request.host|tojson }}){document.documentElement.innerHTML=""}
+const modal=document.getElementById('login');
+function openM(){modal.classList.add('open');setTimeout(()=>modal.querySelector('input').focus(),50)}
+function closeM(){modal.classList.remove('open')}
+document.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click',openM));
+document.querySelector('[data-close]').addEventListener('click',closeM);
+modal.addEventListener('click',e=>{if(e.target===modal)closeM()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeM()});
+if(location.search.includes('login=1')||document.querySelector('.flash'))openM();
+</script>
+</body>
+</html>

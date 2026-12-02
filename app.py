@@ -785,6 +785,8 @@ def index():
     sn = get_setting("site_name", "Birmarket Qiymət Patrulu")
     is_admin_dom = "birbotadmin" in request.host.lower()
     if 'user_id' not in session:
+        if not is_admin_dom:
+            return render_template("landing.html", site_name=sn)
         return render_template("index.html", user=None, site_name=sn, is_admin_domain=is_admin_dom)
     conn = get_db()
     user = conn.execute("SELECT * FROM users WHERE id=?", (session['user_id'],)).fetchone()
@@ -792,6 +794,8 @@ def index():
         session.clear()
         if user:
             flash(inactive_message(user))
+        if not is_admin_dom:
+            return render_template("landing.html", site_name=sn)
         return render_template("index.html", user=None, site_name=sn, is_admin_domain=is_admin_dom)
     stores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (user['id'],)).fetchall()
     products = conn.execute("SELECT p.*, s.name as store_name FROM products_v2 p JOIN stores_v2 s ON p.store_id = s.id WHERE p.user_id=? ORDER BY p.id DESC", (user['id'],)).fetchall()

@@ -1970,9 +1970,11 @@ def process_product(conn, p, st, own):
     if p['cost_price'] <= 0 or floor <= 0:
         save(cp, "Maya daxil edin" if lcomp else note)
         return 0
-    if lcomp and info["own_price"]:
+    # rəqib varsa (bizim təklif səhifədə görünməsə belə) qiymət rəqibin 0.01 aşağısına düşür, alt limitdən aşağı getmir.
+    # rəqib çıxanda (stok bitib / mağazadan atılıb) qiymət dərhal yuxarı qalxır
+    if lcomp:
         tp = max(round(lcomp - 0.01, 2), floor)
-    elif 0 < cp < floor:
+    elif info["own_price"] and 0 < cp < floor:
         tp = floor  # maya artıbsa rəqib olmasa da alt limitə qaldırılır
     else:
         save(cp, note)

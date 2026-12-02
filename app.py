@@ -1976,8 +1976,9 @@ def resync_stores():
     conn.close()
     recalc_min_prices()
 
-def process_product(conn, p, st, own):
-    info = parse_competitors(p['product_url'], own, st['merchant_uuid'], p['offer_id'])
+def process_product(conn, p, st, own, info=None):
+    if info is None:
+        info = parse_competitors(p['product_url'], own, st['merchant_uuid'], p['offer_id'])
     lcomp = info["competitors"][0] if info["competitors"] else 0.0
     cp = info["own_price"] or p['current_price']
     floor = p['min_allowed_price']
@@ -2042,13 +2043,22 @@ def run_cycle(only_user=None):
                 # eyni hesabdakı mağazalar bir-birinə rəqib sayılmır
                 own = [s['merchant_uuid'] for s in stores]
                 smap = {s['id']: s for s in stores if store_active(s, today)}
-                for p in conn.execute("SELECT * FROM products_v2 WHERE user_id=? AND active=1 ORDER BY (cost_price > 0) DESC, id", (u['id'],)).fetchall():
-                    if p['store_id'] not in smap:
-                        continue
+                todo = [p for p in conn.execute("SELECT * FROM products_v2 WHERE user_id=? AND active=1 ORDER BY (cost_price > 0) DESC, id", (u['id'],)).fetchall() if p['store_id'] in smap]
+                # səhifələr paralel oxunur (DB yazışı yalnız ardıcıl olaraq edilir)
+                def fetch(p):
+                    try:
+                        return p['id'], parse_competitors(p['product_url'], own, smap[p['store_id']]['merchant_uuid'], p['offer_id'])
+                    except Exception as e:
+                        return p['id'], {"own_price": 0.0, "competitors": [], "error": f"Səhifə xətası: {type(e).__name__}"}
+                pages = {}
+                with ThreadPoolExecutor(max_workers=8) as pool:
+                    for pid, info in pool.map(fetch, todo):
+                        pages[pid] = info
+                for p in todo:
                     checked += 1
                     set_loop_status(f"məhsul yoxlanır: {p['name'][:40]}")
                     try:
-                        upd += process_product(conn, p, smap[p['store_id']], own)
+                        upd += process_product(conn, p, smap[p['store_id']], own, pages.get(p['id']))
                         conn.commit()
                     except Exception as e:
                         conn.rollback()

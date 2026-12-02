@@ -467,9 +467,15 @@ def parse_offers(html):
 
 def parse_competitors(url, own_uuids, my_uuid):
     info = {"own_price": 0.0, "competitors": []}
-    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Accept-Language": "az,en;q=0.9"}
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+               "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "az,en;q=0.9"}
     try:
-        resp = requests.get(url, headers=headers, timeout=15)
+        resp = None
+        for attempt in range(3):
+            resp = requests.get(url, headers=headers, timeout=15)
+            if resp.status_code not in (429, 500, 502, 503, 504):
+                break
+            time.sleep(1.5 * (attempt + 1))
         if resp.status_code != 200:
             info["error"] = f"Məhsul səhifəsi açılmadı (HTTP {resp.status_code})"
             return info

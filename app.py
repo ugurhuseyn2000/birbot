@@ -423,6 +423,19 @@ def split_js_args(text):
     parts.append(text[start:])
     return parts
 
+def parse_offers_dom(html):
+    """Səhifənin HTML-indəki 'Digər satıcıların qiymətləri' siyahısından təklifləri oxuyur."""
+    out, count = [], re.search(r'"offerCount":\s*(\d+)', html) or re.search(r'itemprop="offerCount"[^>]*content="(\d+)"', html)
+    items = re.findall(r'<li[^>]*data-info="item-other-seller-list"[^>]*data-id="([0-9a-fA-F-]{36})"(.*?)</li>', html, re.S)
+    for oid, block in items:
+        pm = re.search(r'data-info="item-desc-price-new"[^>]*>\s*([\d.,]+)', block)
+        sm = re.search(r'sellers-item-seller"[^>]*>\s*(?:<[^>]+>\s*)*([^<]+?)\s*<', block)
+        if pm:
+            out.append({"offer_id": oid, "price": float(pm.group(1).replace(",", ".")), "supplier_id": "", "seller": sm.group(1) if sm else ""})
+    if not out or (count and int(count.group(1)) != len(out)):
+        return []
+    return out
+
 def parse_offers(html):
     """Məhsul səhifəsindəki bütün satıcı təkliflərini qaytarır; natamam oxunsa boş siyahı."""
     m = re.search(r'window\.__UMICO__=\(function\(([^)]*)\)\{(.*?)</script>', html, re.S)
@@ -455,17 +468,19 @@ def parse_offers(html):
     for o in re.finditer(pattern, body, re.S):
         price, supplier = value(o.group(2)), value(o.group(3))
         if price and supplier:
-            offers[o.group(1)] = {"price": float(price), "supplier_id": str(supplier)}
+            offers[o.group(1)] = {"price": float(price), "supplier_id": str(supplier), "offer_id": o.group(1)}
     total = re.search(r'"offerCount":\s*(\d+)', html)
     if not offers and total and int(total.group(1)) == 1:
         d = re.search(r'default_offer=\{uuid:' + val + r',(?:(?!\{uuid:).){0,800}?retail_price:' + val + r',supplier_id:' + val, body, re.S)
         if d and value(d.group(2)) and value(d.group(3)):
-            offers[d.group(1)] = {"price": float(value(d.group(2))), "supplier_id": str(value(d.group(3)))}
+            offers[d.group(1)] = {"price": float(value(d.group(2))), "supplier_id": str(value(d.group(3))), "offer_id": d.group(1)}
     if total and int(total.group(1)) != len(offers):
         return []
-    return list(offers.values())
+    if offers:
+        return list(offers.values())
+    return parse_offers_dom(html)
 
-def parse_competitors(url, own_uuids, my_uuid):
+def parse_competitors(url, own_uuids, my_uuid, my_offer=""):
     info = {"own_price": 0.0, "competitors": []}
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "az,en;q=0.9"}
@@ -481,8 +496,10 @@ def parse_competitors(url, own_uuids, my_uuid):
             return info
         html = resp.content.decode("utf-8", errors="replace")
         offers = parse_offers(html)
-        info["competitors"] = sorted({o["price"] for o in offers if o["supplier_id"] not in own_uuids})
-        mine = [o["price"] for o in offers if o["supplier_id"] == my_uuid]
+        mine_ids = {my_offer} if my_offer else set()
+        is_mine = lambda o: o.get("offer_id") in mine_ids or (o["supplier_id"] and o["supplier_id"] == my_uuid)
+        info["competitors"] = sorted({o["price"] for o in offers if not is_mine(o) and o["supplier_id"] not in own_uuids})
+        mine = [o["price"] for o in offers if is_mine(o)]
         if not offers:
             count = re.search(r'"offerCount":\s*(\d+)', html)
             title = re.search(r"<title>(.*?)</title>", html, re.S)
@@ -1957,7 +1974,7 @@ def resync_stores():
     recalc_min_prices()
 
 def process_product(conn, p, st, own):
-    info = parse_competitors(p['product_url'], own, st['merchant_uuid'])
+    info = parse_competitors(p['product_url'], own, st['merchant_uuid'], p['offer_id'])
     lcomp = info["competitors"][0] if info["competitors"] else 0.0
     cp = info["own_price"] or p['current_price']
     floor = p['min_allowed_price']

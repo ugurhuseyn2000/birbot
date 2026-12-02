@@ -39,19 +39,8 @@
 
 <section class="tab" id="tab-dashboard">
  <div class="hello">
-  <div><h1>Panel</h1><p class="muted">{{ user['username'] }} · son 30 gün üzrə icmal · {{ today }}</p></div>
-  <div style="display:flex;gap:10px;flex-wrap:wrap">
-   <a class="btn ghost" href="/reports">Hesabat aç</a>
-   <a class="btn ghost" href="/export/report.xlsx">⬆ Excel</a>
-  </div>
- </div>
- <div class="card" style="margin-bottom:16px;display:flex;gap:18px;flex-wrap:wrap;align-items:center;justify-content:space-between">
-  <div style="display:flex;gap:18px;flex-wrap:wrap">
-   <span><span class="dot"></span> Qiymət botu: <b>{% if auto_on %}işləyir{% else %}söndürülüb{% endif %}</b></span>
-   <span class="muted">Tarif: {{ tariff_status }}</span>
-   <span class="muted">Yeni sifariş bildirişi: aktiv (hər 15 san)</span>
-  </div>
-  <span class="muted" style="font-size:12.5px">{{ loop_status }}</span>
+  <div><h1>Xoş gəldiniz, {{ user['username'] }} 👋</h1><p class="muted">Satış, gəlir və qiymət botunun ümumi icmalı.</p></div>
+  <a class="btn ghost" href="/export/report.xlsx">⬆ Hesabatı yüklə</a>
  </div>
 
  <div class="rx">
@@ -73,11 +62,6 @@
    <div class="muted" id="profit" style="font-size:12.5px;margin:6px 0 2px;line-height:1.7"></div>
    <div class="lg"><span><i style="background:#c9d3c8"></i>Satış sayı</span><span><i style="background:var(--orange)"></i>Gəlir</span></div>
    <div class="chart" id="chart"></div>
-  </div>
-
-  <div class="card c4">
-   <div class="head3"><h2>Sifariş hunisi</h2><span class="muted">son 30 gün</span></div>
-   <div class="funnel" id="funnel"></div>
   </div>
 
   <div class="card c3">
@@ -313,8 +297,6 @@ function renderDash(){
     $('k-rev').textContent=money(d.kpi.revenue.v);trend($('d-rev'),d.kpi.revenue.d);
     $('k-canc').textContent=d.kpi.cancelled.v;trend($('d-canc'),d.kpi.cancelled.d);
     $('rev-all').textContent=money(d.revenue_all);
-    const fu=$('funnel');if(fu){fu.textContent='';const st=d.funnel||[];const mx=Math.max(1,...st.map(x=>x.n));
-      st.forEach(x=>fu.append(h('div',{class:'row'},h('span',{class:'muted',text:x.label}),h('div',{class:'bar'},h('i',{style:'width:'+Math.round(x.n*100/mx)+'%'})),h('b',{style:'text-align:right',text:x.n}))));}
     const ls=$('lowstock');ls.textContent='';$('lowcnt').textContent=d.low_stock.length?d.low_stock.length+' məhsul':'';
     if(!d.low_stock.length) ls.append(h('div',{class:'muted',text:'Hamısının qalığı kifayətdir.'}));
     d.low_stock.forEach(x=>ls.append(h('div',{style:'display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)'},

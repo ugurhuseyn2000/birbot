@@ -54,6 +54,7 @@
   <div class="card c5">
    <div class="head3"><h2>Gəlir icmalı</h2></div>
    <div><span class="big" id="rev-all">–</span></div>
+   <div class="muted" id="profit" style="font-size:12.5px;margin:6px 0 2px;line-height:1.7"></div>
    <div class="lg"><span><i style="background:#c9d3c8"></i>Satış sayı</span><span><i style="background:var(--orange)"></i>Gəlir</span></div>
    <div class="chart" id="chart"></div>
   </div>
@@ -285,6 +286,7 @@ async function loadDash(){
     $('k-rev').textContent=money(d.kpi.revenue.v);trend($('d-rev'),d.kpi.revenue.d);
     $('k-canc').textContent=d.kpi.cancelled.v;trend($('d-canc'),d.kpi.cancelled.d);
     $('rev-all').textContent=money(d.revenue_all);
+    const pf=d.kpi.profit;$('profit').innerHTML='Son 30 gün: gəlir <b>'+money(d.kpi.revenue.v)+'</b> − maya <b>'+money(pf.cost)+'</b> − komissiya <b>'+money(pf.fee)+'</b> = xalis gəlir <b style="color:var(--green)">'+money(pf.net)+'</b>'+(pf.unknown?' <span title="Mayası daxil edilməyən məhsullar nəzərə alınmır">· '+pf.unknown+' sətir mayasız</span>':'');
     drawChart(d.chart);drawGauge(d.rate);
     $('m-del').textContent=d.delivered;$('m-rev').textContent=money(d.kpi.revenue.v);
     const sel=$('o-store'),cur=sel.value;sel.length=1;d.stores.forEach(s=>sel.append(h('option',{value:s,text:s})));sel.value=cur;
@@ -310,7 +312,7 @@ async function loadWarehouses(){
 }
 loadWarehouses();
 ['o-q','o-store','o-st'].forEach(i=>$(i).addEventListener('input',drawOrders));
-loadDash();setInterval(()=>{if(!document.hidden)loadDash()},60000);
+loadDash();setInterval(()=>{if(!document.hidden)loadDash()},15000);
 
 // yalnız məlumat hissələri yenilənir: səhifə atılmır, yazılan rəqəm itmir
 let dirty=false;
@@ -327,8 +329,9 @@ setInterval(async()=>{
       if(fresh && !busy && !(dirty && el.dataset.live==='products')) el.innerHTML=fresh.innerHTML;
     });
     filter(); if(window.applyCount) window.applyCount();
+    loadDash();
   }catch(e){}
-},20000);
+},15000);
 </script>
 {% endif %}
 </body>

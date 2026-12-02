@@ -119,7 +119,8 @@ async function load(){
   kpi('Çatdırılan',k.delivered,'✅',`<span>${fm(k.delivered_revenue)}</span>`)+
   kpi('Ləğv olunan',k.cancelled,'↩️',delta_bad(k.d_cancel)+`<span>${k.cancel_rate}%</span>`)+
   kpi('Maya (məlum)',fm(k.cost),'🏷️',`<span>${k.net_known} sətir, ${k.net_unknown} mayasız</span>`)+
-  kpi('Təxmini qazanc',fm(k.net),'📊','<span>maya + komissiya, logistikasız</span>');
+  kpi('Komissiya',fm(k.fee),'💳','<span>kateqoriya üzrə</span>')+
+  kpi('Xalis gəlir',fm(k.net),'📊','<span>gəlir − maya − komissiya</span>');
  $('#chart').innerHTML=chart(d.series);
  const tot=k.revenue,totO=k.live;
  const nm=(r)=>esc(r.name);

@@ -1344,7 +1344,28 @@ def all_orders(st, max_pages=12, days=75):
             break
     return out
 
-def user_orders(user, ttl=60):
+def profit_calc(user, orders):
+    """Maya və kateqoriya komissiyası çıxılmaqla xalis gəlir (yalnız mayası daxil edilmiş məhsullar)."""
+    conn = get_db()
+    pr = {p['offer_id']: p for p in conn.execute("SELECT offer_id, cost_price, sub_category FROM products_v2 WHERE user_id=?", (user['id'],)).fetchall()}
+    comm = {c['sub_category']: c['commission_pct'] for c in conn.execute("SELECT * FROM categories").fetchall()}
+    conn.close()
+    cost = fee = net = 0.0
+    known = unknown = 0
+    for o in orders:
+        for i in o["items"]:
+            p = pr.get(i["offer_id"])
+            amt = float(i["price"] or 0) * int(i["qty"] or 0)
+            if p and (p['cost_price'] or 0) > 0:
+                c = float(p['cost_price']) * int(i["qty"] or 0)
+                f = amt * float(comm.get(p['sub_category'], 0) or 0) / 100
+                cost += c; fee += f; net += amt - c - f
+                known += 1
+            else:
+                unknown += 1
+    return {"cost": round(cost, 2), "fee": round(fee, 2), "net": round(net, 2), "known": known, "unknown": unknown}
+
+def user_orders(user, ttl=12):
     c = _dash_cache.get(user['id'])
     if c and time.time() - c[0] < ttl:
         return c[1]
@@ -1380,6 +1401,7 @@ def dash_data(user):
         "sales": {"v": len(last30), "d": delta(len(sales_w), len(sales_p))},
         "revenue": {"v": money(last30), "d": delta(money(sales_w), money(sales_p))},
         "cancelled": {"v": len(span([o for o in rows if o["cancelled"]], 0, 30)), "d": delta(len(canc_w), len(canc_p))},
+        "profit": profit_calc(user, last30),
     }
     chart = []
     for i in range(29, -1, -1):
@@ -1475,26 +1497,10 @@ def report_data(user, start, end, store_id=None, group="auto"):
     delivered = [o for o in cur if o["code"] == "DELIVERED"]
     delta = lambda a, b: round((a - b) * 100 / b, 1) if b else (100.0 if a else 0.0)
     qty = sum(int(i["qty"] or 0) for o in live for i in o["items"])
-    # qazanc təxmini: maya + kateqoriya komissiyası (logistika daxil deyil)
-    conn = get_db()
-    pr = {p['offer_id']: p for p in conn.execute("SELECT offer_id, cost_price, sub_category FROM products_v2 WHERE user_id=?", (user['id'],)).fetchall()}
-    comm = {c['sub_category']: c['commission_pct'] for c in conn.execute("SELECT * FROM categories").fetchall()}
-    conn.close()
-    cost_total, net, known, unknown = 0.0, 0.0, 0, 0
-    for o in live:
-        for i in o["items"]:
-            p = pr.get(i["offer_id"])
-            amt = float(i["price"] or 0) * int(i["qty"] or 0)
-            if p and (p['cost_price'] or 0) > 0:
-                cst = float(p['cost_price']) * int(i["qty"] or 0)
-                cost_total += cst
-                net += amt * (1 - float(comm.get(p['sub_category'], 0) or 0) / 100) - cst
-                known += 1
-            else:
-                unknown += 1
+    pf = profit_calc(user, live)
     kpi = {"orders": len(cur), "live": len(live), "revenue": money(live), "avg": round(money(live) / len(live), 2) if live else 0,
            "cancelled": len(canc), "cancel_rate": round(len(canc) * 100 / len(cur), 1) if cur else 0, "delivered": len(delivered),
-           "delivered_revenue": money(delivered), "qty": qty, "cost": round(cost_total, 2), "net": round(net, 2), "net_known": known, "net_unknown": unknown,
+           "delivered_revenue": money(delivered), "qty": qty, "cost": pf["cost"], "fee": pf["fee"], "net": pf["net"], "net_known": pf["known"], "net_unknown": pf["unknown"],
            "d_orders": delta(len(live), len(plive)), "d_revenue": delta(money(live), money(plive)), "d_cancel": delta(len(canc), len([o for o in prev if o["cancelled"]]))}
     if group == "auto":
         group = "day" if n <= 62 else "month" if n <= 800 else "year"
@@ -1610,7 +1616,7 @@ def export_report():
     k = d["kpi"]
     for row in (["Dövr", f"{d['from']} — {d['to']}"], ["Sifariş sayı (hamısı)", k["orders"]], ["Uğurlu sifariş", k["live"]], ["Gəlir ₼", k["revenue"]], ["Orta çek ₼", k["avg"]],
                 ["Ləğv olunan", k["cancelled"]], ["Ləğv faizi %", k["cancel_rate"]], ["Çatdırılan", k["delivered"]], ["Çatdırılanın gəliri ₼", k["delivered_revenue"]],
-                ["Satılan məhsul sayı", k["qty"]], ["Maya (məlum olanlar) ₼", k["cost"]], ["Təxmini xalis qazanc ₼ (maya + kateqoriya komissiyası, logistika daxil deyil)", k["net"]]):
+                ["Satılan məhsul sayı", k["qty"]], ["Maya (məlum olanlar) ₼", k["cost"]], ["Komissiya ₼", k["fee"]], ["Xalis gəlir ₼ (gəlir − maya − komissiya, logistika daxil deyil)", k["net"]]):
         ws.append(row)
     def sheet(name, head, rows):
         w = wb.create_sheet(name)

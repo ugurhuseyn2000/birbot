@@ -185,12 +185,17 @@ td input{width:84px;padding:7px 9px}td select{padding:7px 4px}
 .side .nv a.on::before{content:"";position:absolute;left:-14px;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:var(--accent)}
 .side .nv a.on i{color:var(--accent)}
 .side .nv .count{margin-left:auto}
-.side .foot{margin-top:auto;display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:14px}
-.side .foot .bell{display:flex;align-items:center;gap:11px;padding:8px 12px;border-radius:12px;color:var(--muted);text-decoration:none;font-weight:600}
-.side .foot .bell:hover{background:var(--soft)}
+.side .foot{margin-top:auto;display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:14px}
+.side .foot .fbar{display:flex;align-items:center;gap:6px;background:var(--soft);border-radius:14px;padding:5px}
+.side .foot .bell{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;color:var(--text);text-decoration:none;font-weight:600;font-size:14px}
+.side .foot .bell:hover{background:var(--line)}
+.side .foot .bell i:first-child{width:18px;text-align:center}
 .side .foot .bell .dot2{margin-left:auto;position:static}
-.side .foot .who{display:flex;align-items:center;gap:9px;padding:0 6px;font-weight:700}
-.side .foot #theme{align-self:flex-start}
+.side .foot #theme{flex:0 0 36px;width:36px;height:36px;padding:0;border-radius:10px;display:flex;align-items:center;justify-content:center}
+.side .foot .fuser{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 2px 2px 6px}
+.side .foot .who{display:flex;align-items:center;gap:9px;min-width:0;font-weight:700;font-size:14px}
+.side .foot .who span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side .foot .fuser .btn{padding:7px 12px;font-size:13px;flex:0 0 auto}
 .wrap{margin-left:248px;max-width:1280px;padding:22px 26px 40px}
 .topbar{display:none}
 .card{border-radius:18px}
@@ -203,8 +208,11 @@ td input{width:84px;padding:7px 9px}td select{padding:7px 4px}
  .side .nv a.on::before{display:none}
  .side .nv a span:not(.count){display:none}
  .side .nv a.on span:not(.count){display:inline}
- .side .foot{margin-top:0;flex-direction:row;border-top:0;padding-top:0;align-items:center}
- .side .foot .bell span{display:none}
+ .side .foot{margin-top:0;flex-direction:row;gap:8px;border-top:0;padding-top:0;align-items:center}
+ .side .foot .fbar{background:none;padding:0}
+ .side .foot .bell{flex:0 0 auto;padding:8px}
+ .side .foot .bell span:not(.dot2){display:none}
+ .side .foot .fuser{padding:0}
  .side .foot .who span:last-child{display:none}
  .wrap{margin-left:0;padding:12px 12px 30px}
 }

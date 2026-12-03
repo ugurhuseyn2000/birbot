@@ -53,8 +53,20 @@ def password_ok(stored, given):
         return check_password_hash(stored, given)
     return hmac.compare_digest(stored.encode(), given.encode())
 
+def _has_column(conn, table, col):
+    return conn.execute("SELECT 1 FROM information_schema.columns WHERE table_name=? AND column_name=?", (table, col)).fetchone() is not None
+
+def _has_index(conn, name):
+    return conn.execute("SELECT 1 FROM pg_indexes WHERE indexname=?", (name,)).fetchone() is not None
+
 def init_db():
+    """Sxem miqrasiyası: idempotent. Köhnə və yeni instansiya eyni anda işləyəndə kilid toqquşmasın deyə
+    ALTER/INDEX yalnız lazım olanda icra olunur və lock_timeout qoyulur."""
     conn = get_db()
+    try:
+        conn.execute("SET lock_timeout = '3s'")
+    except Exception:
+        pass
     conn.execute('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)')
     conn.execute("INSERT INTO settings (key, value) VALUES ('site_name', 'Birmarket Qiymət Patrulu') ON CONFLICT (key) DO NOTHING")
     conn.execute("INSERT INTO settings (key, value) VALUES ('admin_email', '') ON CONFLICT (key) DO NOTHING")
@@ -66,12 +78,17 @@ def init_db():
     conn.execute('CREATE TABLE IF NOT EXISTS stores_v2 (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL, bm_login TEXT NOT NULL, bm_password TEXT NOT NULL, merchant_uuid TEXT NOT NULL, bearer_token TEXT NOT NULL)')
     conn.execute('CREATE TABLE IF NOT EXISTS categories (id SERIAL PRIMARY KEY, sub_category TEXT UNIQUE NOT NULL, commission_pct REAL NOT NULL)')
     conn.execute('CREATE TABLE IF NOT EXISTS products_v2 (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, store_id INTEGER NOT NULL, offer_id TEXT NOT NULL, product_url TEXT NOT NULL, name TEXT NOT NULL, sub_category TEXT, cost_price REAL DEFAULT 0.0, margin_val REAL DEFAULT 0.0, margin_type TEXT DEFAULT \'azn\', length_cm REAL DEFAULT 10.0, width_cm REAL DEFAULT 10.0, height_cm REAL DEFAULT 10.0, weight_kg REAL DEFAULT 0.5, current_price REAL DEFAULT 0.0, min_allowed_price REAL DEFAULT 0.0, competitor_price REAL DEFAULT 0.0, last_status TEXT DEFAULT \'Maya daxil edin\', active INTEGER DEFAULT 1)')
-    conn.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS max_months INTEGER DEFAULT 0")
-    conn.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS qty REAL DEFAULT NULL")
+    if not _has_column(conn, "products_v2", "max_months"):
+        conn.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS max_months INTEGER DEFAULT 0")
+    if not _has_column(conn, "products_v2", "qty"):
+        conn.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS qty REAL DEFAULT NULL")
     conn.execute("CREATE TABLE IF NOT EXISTS price_history (id SERIAL PRIMARY KEY, product_id INTEGER NOT NULL, price REAL, competitor REAL, at TIMESTAMP DEFAULT NOW())")
-    conn.execute("CREATE INDEX IF NOT EXISTS ph_prod ON price_history(product_id, at)")
-    conn.execute("ALTER TABLE stores_v2 ADD COLUMN IF NOT EXISTS approved INTEGER DEFAULT 1")
-    conn.execute("ALTER TABLE stores_v2 ADD COLUMN IF NOT EXISTS expires_at TEXT")
+    if not _has_index(conn, "ph_prod"):
+        conn.execute("CREATE INDEX IF NOT EXISTS ph_prod ON price_history(product_id, at)")
+    if not _has_column(conn, "stores_v2", "approved"):
+        conn.execute("ALTER TABLE stores_v2 ADD COLUMN IF NOT EXISTS approved INTEGER DEFAULT 1")
+    if not _has_column(conn, "stores_v2", "expires_at"):
+        conn.execute("ALTER TABLE stores_v2 ADD COLUMN IF NOT EXISTS expires_at TEXT")
     if cipher:
         for st in conn.execute("SELECT id, bm_password FROM stores_v2").fetchall():
             if not st['bm_password'].startswith("enc:"):
@@ -79,7 +96,16 @@ def init_db():
     conn.commit()
     conn.close()
 
-init_db()
+def init_db_safe():
+    for attempt in range(6):
+        try:
+            init_db()
+            return
+        except Exception as e:
+            print(f"init_db cəhdi {attempt + 1} alınmadı:", e)
+            time.sleep(4)
+
+init_db_safe()
 def current_user():
     if 'user_id' not in session:
         return None

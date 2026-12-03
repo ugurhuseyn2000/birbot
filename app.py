@@ -693,7 +693,7 @@ def login():
 
 @app.context_processor
 def domain_flags():
-    return {"is_users_domain": "birbotuser" in request.host.lower(), "support_phone": SUPPORT_PHONE,
+    return {"is_users_domain": "birbotadmin" not in request.host.lower(), "support_phone": SUPPORT_PHONE,
             "support_link": "https://wa.me/" + re.sub(r"\D", "", SUPPORT_PHONE)}
 
 def csrf_token():

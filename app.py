@@ -603,7 +603,7 @@ def check_subs():
     conn.commit()
     conn.close()
 SUPPORT_PHONE = os.environ.get("SUPPORT_PHONE", "+994512407070")
-REGISTERED_MSG = f"Hesabınız qeydə alındı. Aktivləşdirmək üçün {SUPPORT_PHONE} WhatsApp nömrəsinə mağaza logininizi yazmağınız xahiş olunur."
+REGISTERED_MSG = "Sorğunuz admin-ə göndərildi. Təsdiq edildikdən sonra həmin giriş məlumatları ilə daxil ola biləcəksiniz."
 BLOCKED_MSG = f"Hesabınız Baş ofis tərəfindən bloklandı. {SUPPORT_PHONE} WhatsApp nömrəsinə mağaza logininizi yazmağınız xahiş olunur."
 EXPIRED_MSG = f"Abunəliyiniz aktiv deyil. {SUPPORT_PHONE} WhatsApp nömrəsinə mağaza logininizi yazmağınız xahiş olunur."
 
@@ -626,6 +626,20 @@ def too_many_attempts():
 
 def find_store_owner(conn, bm_login, uuid):
     return conn.execute("SELECT s.id AS store_id, u.id AS user_id, u.role, u.is_active, u.expires_at FROM stores_v2 s JOIN users u ON u.id = s.user_id WHERE s.bm_login=? OR s.merchant_uuid=? ORDER BY (u.role='admin') DESC, s.id LIMIT 1", (bm_login, uuid)).fetchone()
+
+def notify_admin_new_request(bm_login, store_name):
+    """Yeni mağaza sorğusu gələndə admin_email-ə dərhal e-poçt göndərir (SMTP quraşdırılıbsa)."""
+    ae, sp, sn = get_setting("admin_email"), get_setting("smtp_pass"), get_setting("site_name", "Birmarket Qiymət Patrulu")
+    if not (ae and sp):
+        return
+    try:
+        msg = MIMEText(f"Yeni mağaza sorğusu\n\nMağaza: {store_name}\nBirmarket login: {bm_login}\n\nAdmin panelində 'Təsdiq et +30g' düyməsi ilə aktivləşdirin.", _charset="utf-8")
+        msg["Subject"], msg["From"], msg["To"] = f"{sn}: yeni sorğu — {store_name}", ae, ae
+        with smtplib.SMTP_SSL('smtp.gmail.com', 465, timeout=15) as smtp:
+            smtp.login(ae, sp)
+            smtp.send_message(msg)
+    except Exception as e:
+        print("Sorğu bildirişi göndərilmədi:", e)
 
 def birmarket_login(bm_login, bm_password):
     """Müştəri girişi: şifrəni Birmarket yoxlayır. (user_id, mesaj) qaytarır."""
@@ -654,6 +668,8 @@ def birmarket_login(bm_login, bm_password):
     finally:
         conn.close()
     if not active:
+        if not owner:
+            threading.Thread(target=notify_admin_new_request, args=(bm_login, res["store_name"]), daemon=True).start()
         return None, inactive_message(owner or {})
     return uid, ""
 

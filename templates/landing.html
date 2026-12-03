@@ -132,7 +132,7 @@ footer .in{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;al
   <p class="lead">Birmarket qiymət botu rəqibləri izləyir, sizin müəyyən etdiyiniz alt limit daxilində qiyməti dəqiqliklə tənzimləyir. Sifarişləri, qalığı və hesabatı bir paneldə, bir neçə mağaza üçün birdən görürsünüz.</p>
   <div class="ctas">
    <button class="btn p" type="button" data-open>Panelə daxil ol</button>
-   <a class="btn g" href="{{ support_link }}" target="_blank" rel="noopener">WhatsApp-da yazın</a>
+   <a class="btn g" href="#xidmet">Xidmətlərə bax</a>
   </div>
   <div class="proof">
    <div><b>20 san</b>qiymət yoxlama intervalı</div>
@@ -197,8 +197,8 @@ footer .in{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;al
 <section id="xidmet">
  <div class="wrap">
   <div class="eyebrow">Xidmətlərimiz</div>
-  <h2>Patrul-un təklif etdiyi xidmətlər</h2>
-  <p class="sub">Satış, sifariş və kontent üzrə həllərimiz. Hər xidmətin qiyməti layihəyə görə müəyyən olunur — ətraflı üçün bizə yazın.</p>
+  <h2>Xidmətlərimiz</h2>
+  <p class="sub">Birmarket satıcıları üçün əsas xidmətlərimiz. Abunə şərtləri təsdiqdən sonra bildirilir.</p>
   <div class="svc">
    <div class="card">
     <div class="ic">🤖</div>
@@ -218,42 +218,6 @@ footer .in{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;al
      <ul><li>Yeni sifariş bildirişi</li><li>Gün, ay, il hesabatları</li><li>Excel ixracı</li></ul>
     </div>
    </div>
-   <div class="card">
-    <div class="ic">🛒</div>
-    <div>
-     <div class="tagline">E-ticarət</div>
-     <h3>Shopify mağaza qurulumu</h3>
-     <p>Shopify mağazasının sıfırdan qurulması, dizaynı, məhsul əlavəsi və ödəniş-çatdırılma quruluşu. Aptrul Store layihəsi bu xidmətin nümunəsidir.</p>
-     <ul><li>Tünd və müasir dizayn</li><li>Məhsul və kolleksiya strukturu</li><li>Ödəniş və çatdırılma quruluşu</li></ul>
-    </div>
-   </div>
-   <div class="card">
-    <div class="ic">🎬</div>
-    <div>
-     <div class="tagline">Kontent</div>
-     <h3>Reklam videosu və kontent</h3>
-     <p>Məhsul təqdimatı, Reels/hekayə videoları, səsləndirmə və ssenari. Real aktyor və ya anime üslubunda, brendə uyğun.</p>
-     <ul><li>15–60 saniyəlik reklam formatları</li><li>Azərbaycan dilində səsləndirmə</li><li>Ssenari təsdiqi sonra istehsal</li></ul>
-    </div>
-   </div>
-   <div class="card">
-    <div class="ic">⌚</div>
-    <div>
-     <div class="tagline">Məhsul</div>
-     <h3>Smart qolbaq</h3>
-     <p>Rəqəmsal ekranlı smart qolbaq — addım sayma, vibrasiya ilə bildiriş və gündəlik fəaliyyət izləmə. Qara, göy, qırmızı və bənövşəyi rənglərdə.</p>
-     <ul><li>Addım və qaçış izləmə</li><li>Vibrasiya ilə xatırlatma</li><li>Rəngli çeşid</li></ul>
-    </div>
-   </div>
-   <div class="card">
-    <div class="ic">💬</div>
-    <div>
-     <div class="tagline">Dəstək</div>
-     <h3>Texniki dəstək</h3>
-     <p>Qurulum, giriş və bot ilə bağlı suallar üçün WhatsApp üzərindən dəstək. Bloklanma və abunəlik məsələləri də burada həll olunur.</p>
-     <ul><li>WhatsApp dəstəyi</li><li>Abunəlik xatırlatması</li><li>Giriş və aktivləşdirmə</li></ul>
-    </div>
-   </div>
   </div>
  </div>
 </section>
@@ -263,11 +227,11 @@ footer .in{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;al
   <div class="cta">
    <div>
     <h2>Qiymət botunu bu gün qoşun</h2>
-    <p>Mağazanızı Birmarket login və şifrəniz ilə qoşun. Abunə və qiymət barədə məlumat üçün WhatsApp-da yazın — cavab verəcəyik.</p>
+    <p>Birmarket login və şifrənizlə daxil olun. Sorğunuz dərhal admin-ə gedir, təsdiq edildikdən sonra panelinizə girə bilərsiniz.</p>
    </div>
    <div class="ctas">
     <button class="btn p" type="button" data-open>Daxil ol</button>
-    <a class="btn wa" href="{{ support_link }}" target="_blank" rel="noopener">WhatsApp: {{ support_phone }}</a>
+ 
    </div>
   </div>
  </div>
@@ -281,8 +245,8 @@ footer .in{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;al
    <details><summary>Giriş məlumatlarım təhlükəlidir?</summary><p>Birmarket şifrəsi şifrələnmiş formada saxlanılır. Hesab yalnız sizin giriş məlumatlarınızla açılır, paneldə başqa istifadəçilər sizin şifrənizi görə bilmir.</p></details>
    <details><summary>Bot qiyməti necə dəyişir?</summary><p>Bot rəqibin ən aşağı qiymətini tapır və sizin qiymətinizi onun 0.01 ₼ aşağısına qoyur. Lakin alt limitdən aşağı düşmür. Rəqib yoxa çıxsa, qiymət dərhal yuxarı qalxır.</p></details>
    <details><summary>Öz mağazalarım bir-birinə rəqib sayılırmı?</summary><p>Xeyr. Eyni hesabda olan mağazalar bir-birinin rəqibi kimi qəbul edilmir.</p></details>
-   <details><summary>Abunəlik necə işləyir?</summary><p>Abunəlik 30 gündür. Bitməyə 2 gün qalanda xəbərdarlıq gəlir. Ödəniş edilməzsə bot dayanır, ödənişdən sonra yenidən aktivləşdirilir. Qiymətlər üçün WhatsApp-da yazın.</p></details>
-   <details><summary>Hansı mağazalar dəstəklənir?</summary><p>Birmarket satıcı hesabları. Mağazanızın login və şifrəsi ilə qoşulursunuz.</p></details>
+   <details><summary>Abunəlik necə işləyir?</summary><p>Abunəlik 30 gündür. Bitməyə 2 gün qalanda xəbərdarlıq gəlir. Ödəniş edilməzsə bot dayanır, ödənişdən sonra yenidən aktivləşdirilir.</p></details>
+   <details><summary>Hansı mağazalar dəstəklənir?</summary><p>Birmarket satıcı hesabları. Mağazanızın login və şifrəsi ilə daxil olursunuz.</p></details>
   </div>
  </div>
 </section>
@@ -306,7 +270,7 @@ footer .in{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;al
    <input type="password" name="password" autocomplete="current-password" placeholder="Birmarket şifrəsi" required>
    <button type="submit">Daxil ol</button>
   </form>
-  <a class="ghostlink" href="{{ support_link }}" target="_blank" rel="noopener">Hesabınız yoxdur? WhatsApp-da yazın</a>
+  <p class="ghostlink">Qeydiyyat yoxdur: ilk dəfə giriş məlumatlarınızı yazdıqda sorğu admin-ə gedir.</p>
  </div>
 </div>
 

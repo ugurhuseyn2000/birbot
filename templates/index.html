@@ -94,7 +94,7 @@
    <span><em style="display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--amber);margin-right:6px"></em>Alt limitdədir <b>{{ status_counts.limit }}</b></span>
    <span><em style="display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--blue);margin-right:6px"></em>Maya daxil edin <b>{{ status_counts.nocost }}</b></span>
    <span><em style="display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--red);margin-right:6px"></em>Xəta <b>{{ status_counts.err }}</b></span>
-   <span class="muted">Məhsul: {{ products|length }} · Rəqibi olan: {{ products|selectattr('competitor_price')|list|length }} · Maya yazılmayıb: {{ products|rejectattr('cost_price')|list|length }}</span>
+   <span class="muted">Məhsul: {{ products|length }} · Rəqibi olan: {{ products|selectattr('competitor_price')|list|length }} · Maya yazılmayıb: {{ status_counts.nocost }}</span>
   </div>
   {% else %}<div class="empty">Hələ məhsul yoxdur. “Mağazalar” bölməsindən mağazanızı qoşun.</div>{% endif %}
  </div>

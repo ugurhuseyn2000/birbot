@@ -858,12 +858,13 @@ def index():
     sc = {"ok": 0, "limit": 0, "nocost": 0, "err": 0, "wait": 0}
     for p in products:
         stt = p['last_status'] or ''
-        if stt.startswith('Yeniləndi') or stt == '1-ci yerdədir':
+        if not (p['cost_price'] or 0) > 0:
+            # maya real olaraq yazılmayıb — status-a yox, bazadakı dəyərə görə sayılır
+            sc["nocost"] += 1
+        elif stt.startswith('Yeniləndi') or stt == '1-ci yerdədir':
             sc["ok"] += 1
         elif stt == 'Alt limitdədir':
             sc["limit"] += 1
-        elif stt == 'Maya daxil edin':
-            sc["nocost"] += 1
         elif stt.startswith('Xəta') or 'oxunmadı' in stt or 'xətası' in stt or 'açılmadı' in stt:
             sc["err"] += 1
         else:

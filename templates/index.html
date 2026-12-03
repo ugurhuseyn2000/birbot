@@ -152,7 +152,7 @@
 {% if is_admin %}
 <section class="tab card" id="tab-clients">
  <h2>Müştəri hesabları</h2>
- <p class="muted">Müştərilər birbot.patrul.llc ünvanından özləri qeydiyyatdan keçir. Ödənişdən sonra “+30 gün” basın.</p>
+ <p class="muted">Müştərilər birbot.patrul.llc ünvanından özləri qeydiyyatdan keçir. Ödənişi bankda gördükdən sonra “Ödənişi təsdiqlə +30g” basın — müştəri və onun bütün mağazaları 30 gün aktiv olur, sonra avtomatik deaktiv olur.</p>
  <div class="scroll" data-live="clients">
  {% if clients %}<table>
   <thead><tr><th>Login</th><th>WhatsApp</th><th>Bitmə</th><th>Vəziyyət</th><th></th></tr></thead>
@@ -160,7 +160,7 @@
   {% for c in clients %}<tr><td><b>{{ c['username'] }}</b></td><td>{{ c['whatsapp'] }}</td><td>{{ c['expires_at'] or '—' }}</td>
    <td>{% if c['is_active'] %}<span class="badge ok">Aktiv</span>{% elif not c['expires_at'] %}<span class="badge wait">Yeni, gözləyir</span>{% elif c['expires_at'] < today %}<span class="badge bad">Abunəlik bitib</span>{% else %}<span class="badge bad">Bloklanıb</span>{% endif %}</td>
    <td><div class="actions" style="justify-content:flex-end">
-    <form method="POST" action="/extend-client/{{ c['id'] }}"><button class="small">+30 gün</button></form>
+    <form method="POST" action="/extend-client/{{ c['id'] }}"><button class="small">Ödənişi təsdiqlə +30g</button></form>
     <form method="POST" action="/toggle-client/{{ c['id'] }}"><button class="ghost small">{% if c['is_active'] %}Blokla{% else %}Aktivləşdir{% endif %}</button></form>
     <form method="POST" action="/delete-client/{{ c['id'] }}" data-confirm="Müştəri və bütün məlumatları silinsin?"><button class="danger small">Sil</button></form>
    </div></td></tr>{% endfor %}

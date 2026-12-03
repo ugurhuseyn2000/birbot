@@ -202,19 +202,27 @@ td input{width:84px;padding:7px 9px}td select{padding:7px 4px}
 .card{border-radius:18px}
 .k2{border-radius:18px}
 @media (max-width:899px){
- .side{position:sticky;top:0;bottom:auto;width:auto;flex-direction:row;align-items:center;gap:10px;padding:10px 12px;border-right:0;border-bottom:1px solid var(--line);overflow-x:auto}
+ .side{position:sticky;top:0;bottom:auto;width:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 12px 8px;border-right:0;border-bottom:1px solid var(--line);overflow:visible;z-index:40}
+ .side .brand{padding:0;margin-right:auto;gap:0}
  .side .brand .bt{display:none}
- .side .nv{flex-direction:row;gap:4px;flex-wrap:nowrap}
- .side .nv a{padding:8px 10px;font-size:13px;white-space:nowrap}
+ .side .foot{order:2;margin:0 0 0 auto;flex-direction:row;gap:6px;border-top:0;padding-top:0;align-items:center}
+ .side .foot .fbar{background:none;padding:0;gap:4px}
+ .side .foot .bell{flex:0 0 auto;padding:6px 8px;font-size:0}
+ .side .foot .bell i:first-child{font-size:15px}
+ .side .foot .bell span{display:none}
+ .side .foot #theme{width:32px;height:32px;flex:0 0 32px}
+ .side .foot .fuser{padding:0;gap:6px}
+ .side .foot .who span:last-child{display:none}
+ .side .foot .fuser .btn{padding:6px 12px;font-size:12px}
+ .side .nv{order:3;flex:0 0 100%;flex-direction:row;flex-wrap:nowrap;gap:4px;overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none;margin:0 -2px;padding:2px}
+ .side .nv::-webkit-scrollbar{display:none}
+ .side .nv a{flex:0 0 auto;padding:8px 11px;font-size:13px;white-space:nowrap;border-radius:12px}
  .side .nv a.on::before{display:none}
  .side .nv a span:not(.count){display:none}
  .side .nv a.on span:not(.count){display:inline}
- .side .foot{margin-top:0;flex-direction:row;gap:8px;border-top:0;padding-top:0;align-items:center}
- .side .foot .fbar{background:none;padding:0}
- .side .foot .bell{flex:0 0 auto;padding:8px}
- .side .foot .bell span:not(.dot2){display:none}
- .side .foot .fuser{padding:0}
- .side .foot .who span:last-child{display:none}
+ .side .nv a.on{background:var(--accent);color:var(--on)}
+ .side .nv a.on i{color:var(--on)}
+ .side .nv .count{position:absolute;top:3px;right:3px;margin:0;font-size:10px;min-width:16px;padding:0 4px}
  .wrap{margin-left:0;padding:12px 12px 30px}
 }
 </style>

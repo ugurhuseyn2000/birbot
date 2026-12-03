@@ -57,19 +57,6 @@
    <div id="lowstock"></div>
   </div>
 
-  <div class="card c5">
-   <div class="head3"><h2>Gəlir icmalı</h2></div>
-   <div><span class="big" id="rev-all">–</span></div>
-   <div class="muted" id="profit" style="font-size:12.5px;margin:6px 0 2px;line-height:1.7"></div>
-   <div class="lg"><span><i style="background:#c9d3c8"></i>Satış sayı</span><span><i style="background:var(--orange)"></i>Gəlir</span></div>
-   <div class="chart" id="chart"></div>
-  </div>
-
-  <div class="card c3">
-   <div class="head3"><h2>Uğur nisbəti</h2></div>
-   <div class="gauge" id="gauge"></div>
-   <div class="mini"><div><span class="muted">Çatdırılan</span><b id="m-del">–</b></div><div><span class="muted">Ümumi gəlir</span><b id="m-rev">–</b></div></div>
-  </div>
  </div>
 
  <div class="rx">
@@ -233,42 +220,6 @@ const svgns='http://www.w3.org/2000/svg';
 const sv=(tag,attrs)=>{const e=document.createElementNS(svgns,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);return e};
 function trend(el,d){el.textContent='';const up=d>=0;el.append(h('span',{class:'tr '+(up?'up':'down'),text:(up?'▲ ':'▼ ')+Math.abs(d)+'%'}),document.createTextNode(' həftəlik'))}
 let DASH=null;
-function drawChart(days){
-  const box=$('chart');box.textContent='';
-  const W=620,H=230,pl=44,pb=26,pt=10,iw=W-pl-6,ih=H-pb-pt;
-  const maxR=Math.max(1,...days.map(x=>x.r)),maxN=Math.max(1,...days.map(x=>x.n));
-  const nice=Math.ceil(maxR/4/10)*10||10,top=nice*4;
-  const svg=sv('svg',{viewBox:`0 0 ${W} ${H}`});
-  const defs=sv('defs',{});const pat=sv('pattern',{id:'hatch',width:6,height:6,patternUnits:'userSpaceOnUse',patternTransform:'rotate(45)'});
-  pat.append(sv('rect',{width:6,height:6,fill:'#e4ebe2'}),sv('rect',{width:2.4,height:6,fill:'#c9d3c8'}));defs.append(pat);svg.append(defs);
-  for(let i=0;i<=4;i++){const y=pt+ih-ih*i/4;svg.append(sv('line',{x1:pl,x2:W-6,y1:y,y2:y,stroke:'currentColor','stroke-opacity':.08}));const t=sv('text',{x:pl-8,y:y+3,'text-anchor':'end'});t.textContent=Math.round(top*i/4);svg.append(t)}
-  const step=iw/days.length,bw=Math.max(3,step*.34);
-  const tip=h('div',{class:'tip',style:'display:none'});
-  days.forEach((x,i)=>{
-    const cx=pl+step*i+step/2;
-    const hn=ih*x.n/Math.max(maxN,1)*.7,hr=ih*x.r/top;
-    const g=sv('g',{});
-    g.append(sv('rect',{x:cx-bw-1,y:pt+ih-hn,width:bw,height:hn,rx:3,fill:'url(#hatch)'}),sv('rect',{x:cx+1,y:pt+ih-hr,width:bw,height:hr,rx:3,fill:'var(--orange)'}));
-    const hit=sv('rect',{x:cx-step/2,y:pt,width:step,height:ih,fill:'transparent'});
-    hit.addEventListener('mouseenter',()=>{tip.style.display='block';tip.style.left=(cx/W*100)+'%';tip.style.top=((pt+ih-Math.max(hr,hn))/H*100)+'%';tip.textContent=x.d+' · '+x.n+' sifariş · '+money(x.r)});
-    hit.addEventListener('mouseleave',()=>tip.style.display='none');
-    g.append(hit);svg.append(g);
-    if(i%5===0||i===days.length-1){const t=sv('text',{x:cx,y:H-8,'text-anchor':'middle'});t.textContent=x.d;svg.append(t)}
-  });
-  box.append(svg,tip);
-}
-function drawGauge(p){
-  const box=$('gauge');box.textContent='';
-  const svg=sv('svg',{viewBox:'0 0 300 165'});const n=18,cx=150,cy=150,r1=70,r2=140;
-  for(let i=0;i<n;i++){
-    const a0=Math.PI+i*Math.PI/n+.025,a1=Math.PI+(i+1)*Math.PI/n-.025;
-    const pt=(a,r)=>[cx+r*Math.cos(a),cy+r*Math.sin(a)];
-    const [x1,y1]=pt(a0,r2),[x2,y2]=pt(a1,r2),[x3,y3]=pt(a1,r1),[x4,y4]=pt(a0,r1);
-    const on=(i+1)/n*100<=p+100/n/2, light=.25+.75*(i/n);
-    svg.append(sv('path',{d:`M${x1} ${y1}A${r2} ${r2} 0 0 1 ${x2} ${y2}L${x3} ${y3}A${r1} ${r1} 0 0 0 ${x4} ${y4}Z`,fill:'var(--accent)','fill-opacity':on?light+.1:.16}));
-  }
-  box.append(svg,h('div',{class:'mid'},h('b',{text:p+'%'}),h('div',{class:'muted',text:'çatdırılma uğuru'})));
-}
 function drawOrders(){
   if(!DASH)return;
   const q=$('o-q').value.trim().toLowerCase(),s=$('o-store').value,c=$('o-st').value,body=$('recent');
@@ -297,15 +248,11 @@ function renderDash(){
     $('k-sales').textContent=d.kpi.sales.v;trend($('d-sales'),d.kpi.sales.d);
     $('k-rev').textContent=money(d.kpi.revenue.v);trend($('d-rev'),d.kpi.revenue.d);
     $('k-canc').textContent=d.kpi.cancelled.v;trend($('d-canc'),d.kpi.cancelled.d);
-    $('rev-all').textContent=money(d.revenue_all);
     const ls=$('lowstock');ls.textContent='';$('lowcnt').textContent=d.low_stock.length?d.low_stock.length+' məhsul':'';
     if(!d.low_stock.length) ls.append(h('div',{class:'muted',text:'Hamısının qalığı kifayətdir.'}));
     d.low_stock.forEach(x=>ls.append(h('div',{style:'display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)'},
       h('span',{},h('b',{text:x.name.slice(0,60)}),h('small',{class:'muted',text:' · '+x.store})),
       h('b',{style:'color:var(--red)',text:Math.floor(x.qty)+' ədəd ⚠'}))));
-    const pf=d.kpi.profit;$('profit').innerHTML='Son 30 gün: gəlir <b>'+money(d.kpi.revenue.v)+'</b> − maya <b>'+money(pf.cost)+'</b> − komissiya <b>'+money(pf.fee)+'</b> = xalis gəlir <b style="color:var(--green)">'+money(pf.net)+'</b>'+(pf.unknown?' <span title="Mayası daxil edilməyən məhsullar nəzərə alınmır">· '+pf.unknown+' sətir mayasız</span>':'');
-    drawChart(d.chart);drawGauge(d.rate);
-    $('m-del').textContent=d.delivered;$('m-rev').textContent=money(d.kpi.revenue.v);
     const sel=$('o-store'),cur=sel.value;sel.length=1;d.stores.forEach(s=>sel.append(h('option',{value:s,text:s})));sel.value=cur;
     drawOrders();
     const colors=['#8d6bf5','#f4a23c','#f2cf4d'],ov=$('ov3'),st=$('stripes');ov.textContent='';st.textContent='';

@@ -201,28 +201,29 @@ td input{width:84px;padding:7px 9px}td select{padding:7px 4px}
 .topbar{display:none}
 .card{border-radius:18px}
 .k2{border-radius:18px}
+/* mobil: yuxarıda ☰ düyməsi, menyu soldan açılan panel kimi */
+.mtop{display:none}
+.scrim{display:none}
 @media (max-width:899px){
- .side{position:sticky;top:0;bottom:auto;width:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 12px 8px;border-right:0;border-bottom:1px solid var(--line);overflow:visible;z-index:40}
- .side .brand{padding:0;margin-right:auto;gap:0}
- .side .brand .bt{display:none}
- .side .foot{order:2;margin:0 0 0 auto;flex-direction:row;gap:6px;border-top:0;padding-top:0;align-items:center}
- .side .foot .fbar{background:none;padding:0;gap:4px}
- .side .foot .bell{flex:0 0 auto;padding:6px 8px;font-size:0}
- .side .foot .bell i:first-child{font-size:15px}
- .side .foot .bell span{display:none}
- .side .foot #theme{width:32px;height:32px;flex:0 0 32px}
- .side .foot .fuser{padding:0;gap:6px}
- .side .foot .who span:last-child{display:none}
- .side .foot .fuser .btn{padding:6px 12px;font-size:12px}
- .side .nv{order:3;flex:0 0 100%;flex-direction:row;flex-wrap:nowrap;gap:4px;overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none;margin:0 -2px;padding:2px}
- .side .nv::-webkit-scrollbar{display:none}
- .side .nv a{flex:0 0 auto;padding:8px 11px;font-size:13px;white-space:nowrap;border-radius:12px}
- .side .nv a.on::before{display:none}
- .side .nv a span:not(.count){display:none}
- .side .nv a.on span:not(.count){display:inline}
- .side .nv a.on{background:var(--accent);color:var(--on)}
- .side .nv a.on i{color:var(--on)}
- .side .nv .count{position:absolute;top:3px;right:3px;margin:0;font-size:10px;min-width:16px;padding:0 4px}
+ .mtop{display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:50;padding:10px 12px;background:var(--bg2);border-bottom:1px solid var(--line)}
+ .mtop .menu-btn{width:40px;height:40px;padding:0;font-size:18px;flex:0 0 40px}
+ .mtop .mt-title{font-weight:800;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+ .mtop .mt-bell{margin-left:auto;position:relative;width:40px;height:40px;display:grid;place-items:center;border-radius:12px;text-decoration:none;color:var(--text);background:var(--soft)}
+ .side{position:fixed;left:0;top:0;bottom:0;width:272px;max-width:82vw;transform:translateX(-104%);transition:transform .25s ease;z-index:60;padding:18px 14px;border-right:1px solid var(--line);border-bottom:0;flex-direction:column;align-items:stretch;gap:14px;overflow-y:auto;box-shadow:0 0 40px rgba(0,0,0,.35)}
+ .side .brand .bt{display:inline}
+ .side .nv{flex-direction:column;gap:3px;overflow:visible}
+ .side .nv a{padding:10px 12px;font-size:14px}
+ .side .nv a span:not(.count){display:inline}
+ .side .nv a.on::before{display:block}
+ .side .nv .count{margin-left:auto;position:static}
+ .side .foot{order:0;margin-top:auto;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:14px}
+ .side .foot .bell{padding:8px 10px;font-size:14px}
+ .side .foot .bell span{display:inline}
+ .side .foot #theme{width:36px;height:36px;flex:0 0 36px}
+ .side .foot .fuser{padding:2px 2px 2px 6px}
+ .side .foot .who span:last-child{display:inline}
+ body.menu-open .side{transform:none}
+ body.menu-open .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:55}
  .wrap{margin-left:0;padding:12px 12px 30px}
 }
 </style>
@@ -236,6 +237,13 @@ td input{width:84px;padding:7px 9px}td select{padding:7px 4px}
   var f=e.target; if(!f||(f.method||"").toLowerCase()!=="post"||f.querySelector("[name=_csrf]"))return;
   var i=document.createElement("input");i.type="hidden";i.name="_csrf";i.value=TOKEN;f.appendChild(i);
  },true);
+ // mobil menyu: ☰ ilə aç, kənara və ya link-ə basanda bağla
+ document.addEventListener("click",function(e){
+  var t=e.target; if(!t||!t.closest)return;
+  if(t.closest("#menubtn")){document.body.classList.toggle("menu-open");return}
+  if(t.id==="scrim"||t.closest(".side .nv a")){document.body.classList.remove("menu-open")}
+ });
+ document.addEventListener("keydown",function(e){if(e.key==="Escape")document.body.classList.remove("menu-open")});
  // işıqlı / tünd rejim
  document.addEventListener("click",function(e){
   var b=e.target.closest&&e.target.closest("#theme"); if(!b)return;

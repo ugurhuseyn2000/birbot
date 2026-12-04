@@ -14,11 +14,11 @@
 {% set active="orders" %}{% include "topbar.html" %}
 <div class="hello"><div><h1>Sifarişlər</h1><p class="muted">Bütün mağazalar bir yerdə</p></div></div>
 <div class="card">
- <nav class="seg" style="border:0;overflow:visible;margin-bottom:0">{% for key, label in [('new','Yeni'),('packing','Qablaşdırmada'),('pickup','Təhvilə'),('all','Hamısı')] %}<a class="{% if view==key %}on{% endif %}" href="{{ url_for('orders_page', view=key, store=chosen) }}">{{ label }}{% if key=='new' %}<span class="count" data-newcount hidden>0</span>{% endif %}</a>{% endfor %}</nav>
+ <nav class="seg" style="border:0;overflow:visible;margin-bottom:0">{% for key, label in [('new','Yeni'),('packing','Qablaşdırmada'),('pickup','Təhvilə'),('delivered','Çatdırılıb'),('cust','Müştəri imtina'),('mine','Satıcı imtina'),('all','Hamısı')] %}<a class="{% if view==key %}on{% endif %}" href="{{ url_for('orders_page', view=key, store=chosen) }}">{{ label }}{% if key=='new' %}<span class="count" data-newcount hidden>0</span>{% endif %}</a>{% endfor %}</nav>
  <form method="GET" action="/orders" class="row" style="margin-top:12px">
   <input type="hidden" name="view" value="{{ view }}">
   <select name="store" onchange="this.form.submit()" style="flex:1 1 0;min-width:0;width:auto">
-   <option value="">Mağazalar ({{ stores|length }})</option>
+   <option value="">Mağazalar</option>
    {% for s in stores %}<option value="{{ s['id'] }}" {% if chosen==s['id'] %}selected{% endif %}>{{ s['name'] }}</option>{% endfor %}
   </select>
   <button type="submit" style="flex:0 0 auto;width:auto;padding:10px 16px">Yenilə</button>
@@ -34,7 +34,7 @@
    <td data-label="Məhsullar"><div>{% for i in o["items"] %}<div>{{ i.name }} <span class="muted">× {{ i.qty }} · {{ i.price }} ₼</span></div>{% endfor %}</div></td>
    <td data-label="Məbləğ" class="price">{{ o.total }} ₼</td>
    <td data-label="Ödəniş">{{ o.payment }}</td>
-   <td data-label="Status"><div><span class="badge {% if o.is_new %}wait{% elif o.cancelled %}bad{% else %}ok{% endif %}">{{ o.label or o.state }}</span>{% if o.cancel_reason %}<div class="muted">{{ o.cancel_reason }}</div>{% endif %}{% if o.deadline %}<div class="muted">son vaxt: {{ o.deadline }}</div>{% endif %}</div></td>
+   <td data-label="Status"><div><span class="badge {% if o.is_new %}wait{% elif o.cancelled %}bad{% else %}ok{% endif %}">{{ o.state }}</span>{% if o.cancel_reason %}<div class="muted">{{ o.cancel_reason }}</div>{% endif %}{% if o.deadline %}<div class="muted">son vaxt: {{ o.deadline }}</div>{% endif %}</div></td>
   </tr>{% endfor %}</tbody>
  </table></div>
  {% elif not stores %}<div class="empty">Aktiv mağaza yoxdur.</div>

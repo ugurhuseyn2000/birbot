@@ -876,7 +876,8 @@ def index():
 NEW_ORDER_STATES = ["PARTNER_CONFIRMATION", "CLARIFICATION_WITH_CUSTOMER", "CUSTOMER_CLARIFICATION_OBTAINED"]
 PACKING_STATES = ["ON_PACKING"]
 PICKUP_STATES = ["READY_FOR_PICKUP"]
-ORDER_VIEWS = {"new": ("Yeni", NEW_ORDER_STATES), "packing": ("Qablaşdırmada", PACKING_STATES), "pickup": ("Təhvilə", PICKUP_STATES)}
+ORDER_VIEWS = {"new": ("Yeni", NEW_ORDER_STATES), "packing": ("Qablaşdırmada", PACKING_STATES), "pickup": ("Təhvilə", PICKUP_STATES),
+    "delivered": ("Çatdırılıb", ["DELIVERED"]), "cust": ("Müştəri imtina", ["CANCELLED_BY_CUSTOMER"]), "mine": ("Satıcı imtina", ["CANCELLED_BY_MARKETPLACE"])}
 ALL_ORDER_STATES = NEW_ORDER_STATES + ["ON_PACKING", "READY_FOR_PICKUP", "ON_THE_WAY_TO_DC", "STORAGE_AT_DC", "ON_DELIVERY", "ON_PUDO",
     "DELIVERED", "CANCELLED_BY_MARKETPLACE", "CANCELLED_BY_CUSTOMER"]
 
@@ -1451,7 +1452,7 @@ def orders_recent():
             for r, _, _ in pool.map(lambda st: fetch_orders(st, ALL_ORDER_STATES, 1, per_page=6), stores):
                 rows += r
     rows.sort(key=lambda o: o["created"], reverse=True)
-    out = [{"number": o["number"], "store": o["store"], "date": o["date"], "total": o["total"], "state": o["label"], "kind": o["kind"],
+    out = [{"number": o["number"], "store": o["store"], "date": o["date"], "total": o["total"], "state": o["state"], "kind": o["kind"],
             "cls": "wait" if o["is_new"] else "bad" if o["cancelled"] else "ok",
             "items": ", ".join(i["name"] for i in o["items"])[:80], "url": url_for("order_card", sid=o["sid"], oid=o["id"])} for o in rows[:6]]
     _recent_cache[user["id"]] = (time.time(), out)
@@ -1548,7 +1549,7 @@ def dash_data(user):
             e["earn"] += float(i["price"] or 0) * int(i["qty"] or 0)
     ptot = sum(e["earn"] for e in prod.values()) or 1
     top = [{"name": e["name"], "img": e["img"], "earn": round(e["earn"], 2), "pct": round(e["earn"] * 100 / ptot)} for e in sorted(prod.values(), key=lambda e: -e["earn"])[:3]]
-    recent = [{"number": o["number"], "store": o["store"], "date": o["date"], "total": o["total"], "state": o["label"], "kind": o["kind"], "code": o["code"],
+    recent = [{"number": o["number"], "store": o["store"], "date": o["date"], "total": o["total"], "state": o["state"], "kind": o["kind"], "code": o["code"],
                "cls": "wait" if o["is_new"] else "bad" if o["cancelled"] else "ok", "payment": o["payment"], "customer": o["customer"],
                "items": [{"name": i["name"], "img": i["img"]} for i in o["items"]], "url": url_for("order_card", sid=o["sid"], oid=o["id"])} for o in rows[:12]]
     conn = get_db()
@@ -1701,7 +1702,7 @@ def report_data(user, start, end, store_id=None, group="auto"):
         weekday[dt.weekday()]["orders"] += 1
         weekday[dt.weekday()]["revenue"] = round(weekday[dt.weekday()]["revenue"] + float(o["total"] or 0), 2)
         hours[dt.hour]["orders"] += 1
-    table = [{"number": o["number"], "store": o["store"], "date": o["date"], "state": o["label"], "kind": o["kind"], "cls": "wait" if o["is_new"] else "bad" if o["cancelled"] else "ok",
+    table = [{"number": o["number"], "store": o["store"], "date": o["date"], "state": o["state"], "kind": o["kind"], "cls": "wait" if o["is_new"] else "bad" if o["cancelled"] else "ok",
               "payment": o["payment"], "ship": o["ship_method"], "total": o["total"], "qty": sum(int(i["qty"] or 0) for i in o["items"]),
               "items": "; ".join(i["name"] for i in o["items"])[:120], "reason": o["cancel_reason"],
               "url": url_for("order_card", sid=o["sid"], oid=o["id"])} for o in cur]

@@ -2932,7 +2932,12 @@ def tg_num(v):
     return float(str(v).replace(",", "."))
 
 def tg_menu(chat_id, mid=None):
-    tg_show(chat_id, "Əsas menyu:", [[("🏬 Mağazalar", "stores")]], mid)
+    tg_show(chat_id, "Əsas menyu:", [
+        [("🆕 Yeni sifarişlər", "ov:new")],
+        [("📦 Qablaşdırmada", "ov:packing"), ("🚚 Təhvilə hazır", "ov:pickup")],
+        [("🔔 Bildirişlər", "notif")],
+        [("🏬 Mağazalar və məhsullar", "stores")],
+    ], mid)
 
 def tg_stores(conn, uid, chat_id, mid=None):
     rows = conn.execute("SELECT id, name FROM stores_v2 WHERE user_id=? ORDER BY id", (uid,)).fetchall()
@@ -2996,6 +3001,82 @@ def tg_text_input(conn, uid, chat_id, tg_id, text):
     tg_product(conn, uid, chat_id, None, st["pid"])
     return True
 
+def tg_active_stores(conn, uid):
+    today = datetime.now().strftime("%Y-%m-%d")
+    return [st for st in conn.execute("SELECT * FROM stores_v2 WHERE user_id=? ORDER BY id", (uid,)).fetchall() if store_active(st, today)]
+
+def tg_orders_list(conn, uid, chat_id, mid, view):
+    label, states = ORDER_VIEWS[view]
+    stores = tg_active_stores(conn, uid)
+    rows, errors = [], []
+    if stores:
+        with ThreadPoolExecutor(max_workers=min(len(stores), 3)) as pool:
+            for st, (found, _, err) in zip(stores, pool.map(lambda x: fetch_orders(x, states, 1, per_page=15), stores)):
+                rows.extend(found)
+                if err:
+                    errors.append(f"{st['name']}: {err}")
+    rows.sort(key=lambda o: o["created"], reverse=True)
+    kb = [[(f"{o['store'][:12]} #{o['number']} · {o['total'] or '-'} ₼ · {o['label'][:14]}", f"od:{o['sid']}:{o['id']}")] for o in rows[:15]]
+    kb.append([("🔄 Yenilə", f"ov:{view}"), ("🏠 Menyu", "menu")])
+    text = f"{label} sifarişlər: {len(rows)}" if rows else f"{label} sifariş yoxdur"
+    if errors:
+        text += "\n" + "\n".join(errors)
+    tg_show(chat_id, text, kb, mid)
+
+def tg_order_detail(conn, uid, chat_id, mid, sid, oid):
+    st = conn.execute("SELECT * FROM stores_v2 WHERE id=? AND user_id=?", (sid, uid)).fetchone()
+    if not st:
+        return tg_show(chat_id, "Mağaza tapılmadı", [[("🏠 Menyu", "menu")]], mid)
+    o = find_order(st, oid)
+    if not o:
+        return tg_show(chat_id, "Sifariş tapılmadı (status artıq dəyişib ola bilər)", [[("🏠 Menyu", "menu")]], mid)
+    lines = [f"Sifariş #{o['number']} · {o['store']}", f"Status: {o['label']}", f"Tarix: {o['date']}",
+             f"Məbləğ: {o['total'] or '-'} ₼", f"Alıcı: {o['customer'] or '-'}"]
+    if o["deadline"]:
+        lines.append(f"Son tarix: {o['deadline']}")
+    for it in o["items"][:8]:
+        lines.append(f"• {it['name'][:40]} × {it['qty']} ({it['price']} ₼)")
+    kb = []
+    if o["is_new"]:
+        kb.append([("✅ Təsdiq et", f"oc:{sid}:{oid}")])
+    kb.append([("⬅️ Siyahı", "ov:new"), ("🏠 Menyu", "menu")])
+    tg_show(chat_id, "\n".join(lines), kb, mid)
+
+def tg_order_confirm(conn, uid, chat_id, mid, sid, oid):
+    st = conn.execute("SELECT * FROM stores_v2 WHERE id=? AND user_id=?", (sid, uid)).fetchone()
+    if not st:
+        return tg_show(chat_id, "Mağaza tapılmadı", [[("🏠 Menyu", "menu")]], mid)
+    ok, msg = put_order_state(st, oid, "ON_PACKING")
+    if ok:
+        wid = default_warehouse(st, oid)
+        if wid:
+            try:
+                r = order_api(st, "POST", f"orders/{oid}/shipments", json={"warehouse_id": wid})
+                msg = "Təsdiqləndi, qutu yaradıldı" if r.status_code in (200, 201, 204) else f"Təsdiqləndi, qutu yaradılmadı (HTTP {r.status_code})"
+            except Exception:
+                msg = "Təsdiqləndi, qutu yaradılmadı"
+        else:
+            msg = "Təsdiqləndi, anbar tapılmadı: qutunu kabinetdə yaradın"
+    tg_send(chat_id, ("✅ " if ok else "❌ ") + msg)
+    tg_order_detail(conn, uid, chat_id, None, sid, oid)
+
+def tg_notifications(conn, uid, chat_id, mid=None):
+    stores = tg_active_stores(conn, uid)
+    items, errors = [], []
+    if stores:
+        with ThreadPoolExecutor(max_workers=min(len(stores), 3)) as pool:
+            for st, (found, err) in zip(stores, pool.map(fetch_bm_notifications, stores)):
+                items.extend(found)
+                if err:
+                    errors.append(f"{st['name']}: {err}")
+    items.sort(key=lambda n: n["date"] or "", reverse=True)
+    unread = sum(1 for n in items if not n["read"])
+    lines = [f"{'🔴' if not n['read'] else '⚪'} {n['date']} · {n['store']}\n{n['title']}: {n['text']}" for n in items[:12]]
+    text = f"Bildirişlər (oxunmamış: {unread})\n\n" + ("\n\n".join(lines) if lines else "Bildiriş yoxdur")
+    if errors:
+        text += "\n\n" + "\n".join(errors)
+    tg_show(chat_id, text, [[("🔄 Yenilə", "notif")], [("🏠 Menyu", "menu")]], mid)
+
 def tg_callback(cq):
     tg_api("answerCallbackQuery", callback_query_id=cq["id"])
     chat_id = cq["message"]["chat"]["id"]
@@ -3019,6 +3100,14 @@ def tg_callback(cq):
             return tg_products(conn, uid, chat_id, mid, int(parts[1]), int(parts[2]))
         if parts[0] == "pr":
             return tg_product(conn, uid, chat_id, mid, int(parts[1]))
+        if parts[0] == "ov" and parts[1] in ORDER_VIEWS:
+            return tg_orders_list(conn, uid, chat_id, mid, parts[1])
+        if parts[0] == "od":
+            return tg_order_detail(conn, uid, chat_id, mid, int(parts[1]), parts[2])
+        if parts[0] == "oc":
+            return tg_order_confirm(conn, uid, chat_id, mid, int(parts[1]), parts[2])
+        if data == "notif":
+            return tg_notifications(conn, uid, chat_id, mid)
         if parts[0] == "cost":
             TG_STATE[tg_id] = {"act": "cost", "pid": int(parts[1])}
             return tg_show(chat_id, "Maya qiymətini yazın (məs. 12.50):", [[("❌ Ləğv et", f"pr:{parts[1]}")]], mid)

@@ -787,7 +787,7 @@ def shield():
             _hits.pop(k, None)
     if len(arr) > 240:
         return "Çox sorğu. Bir az gözləyin.", 429
-    if request.method == "POST":
+    if request.method == "POST" and not request.path.startswith("/telegram/"):
         tok = request.form.get("_csrf") or request.headers.get("X-CSRF", "")
         if not tok or not hmac.compare_digest(tok, session.get("_csrf", "")):
             flash("Səhifə köhnəlib, yenidən cəhd edin.")
@@ -2870,6 +2870,151 @@ def start_auto_loop():
 @app.before_request
 def ensure_auto_loop():
     start_auto_loop()
+
+# ---------- Telegram bot (webhook, yalnız icazəli ID-lər) ----------
+TG_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+TG_OWNER = os.environ.get("TELEGRAM_OWNER", "admin")  # bot hansı hesabın mağazalarında işləyir
+
+def tg_admin_ids():
+    return {x.strip() for x in os.environ.get("TELEGRAM_ADMIN_IDS", "").split(",") if x.strip()}
+
+def tg_secret():
+    return hashlib.sha256(("tg-" + TG_TOKEN).encode()).hexdigest()[:40]
+
+def tg_api(method, **payload):
+    if not TG_TOKEN:
+        return None
+    try:
+        r = requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/{method}", json=payload, timeout=15)
+        return r.json()
+    except Exception as e:
+        print("Telegram xətası:", e)
+        return None
+
+def tg_send(chat_id, text):
+    for i in range(0, len(text), 3900):  # Telegram mesajı 4096 simvoldan uzun ola bilməz
+        tg_api("sendMessage", chat_id=chat_id, text=text[i:i + 3900], disable_web_page_preview=True)
+
+def tg_owner_id(conn):
+    row = conn.execute("SELECT id FROM users WHERE username=?", (TG_OWNER,)).fetchone()
+    return row['id'] if row else None
+
+def tg_update_price_fields(conn, uid, pid, cost=None, mval=None, mtype=None):
+    p = conn.execute("SELECT * FROM products_v2 WHERE id=? AND user_id=?", (pid, uid)).fetchone()
+    if not p:
+        return None, "Məhsul tapılmadı"
+    cost = p['cost_price'] if cost is None else cost
+    mval = p['margin_val'] if mval is None else mval
+    mtype = p['margin_type'] if mtype is None else mtype
+    crow = conn.execute("SELECT commission_pct FROM categories WHERE sub_category=?", (p['sub_category'],)).fetchone()
+    cpct = crow['commission_pct'] if crow else 15.0
+    min_p = calc_min_price(cost, mval, mtype, cpct, p['length_cm'], p['width_cm'], p['height_cm'], p['weight_kg'],
+                           load_logistics(), p['max_months'], load_payment())
+    conn.execute("UPDATE products_v2 SET cost_price=?, margin_val=?, margin_type=?, min_allowed_price=?, last_status=? WHERE id=?",
+                 (cost, mval, mtype, min_p, "Aktiv (İzlənilir)" if cost > 0 else "Maya daxil edin", pid))
+    conn.commit()
+    return min_p, None
+
+def tg_num(v):
+    return float(str(v).replace(",", "."))
+
+TG_HELP = ("Komandalar:\n"
+           "/stores — mağazaların siyahısı\n"
+           "/products <mağaza_id> — məhsullar\n"
+           "/product <məhsul_id> — məhsulun təfərrüatı\n"
+           "/cost <məhsul_id> <maya> — maya qiymətini yaz\n"
+           "/margin <məhsul_id> <dəyər> <azn|pct> — marjanı yaz\n"
+           "/id — öz Telegram ID-niz")
+
+def tg_handle(msg):
+    chat_id = msg["chat"]["id"]
+    tg_id = str(msg.get("from", {}).get("id", ""))
+    text = (msg.get("text") or "").strip()
+    if not text.startswith("/"):
+        return
+    parts = text.split()
+    cmd = parts[0].split("@")[0].lower()
+    args = parts[1:]
+    if cmd == "/id":
+        return tg_send(chat_id, f"Sizin Telegram ID: {tg_id}")
+    if tg_id not in tg_admin_ids():
+        return tg_send(chat_id, f"İcazə yoxdur. Bu ID-ni TELEGRAM_ADMIN_IDS-ə əlavə edin: {tg_id}")
+    if cmd in ("/start", "/help"):
+        return tg_send(chat_id, TG_HELP)
+
+    conn = get_db()
+    try:
+        uid = tg_owner_id(conn)
+        if uid is None:
+            return tg_send(chat_id, f"'{TG_OWNER}' istifadəçisi tapılmadı")
+
+        if cmd == "/stores":
+            rows = conn.execute("SELECT id, name FROM stores_v2 WHERE user_id=? ORDER BY id", (uid,)).fetchall()
+            if not rows:
+                return tg_send(chat_id, "Mağaza yoxdur")
+            return tg_send(chat_id, "\n".join(f"{r['id']} — {r['name']}" for r in rows))
+
+        if cmd == "/products":
+            if not args or not args[0].isdigit():
+                return tg_send(chat_id, "İstifadə: /products <mağaza_id>")
+            rows = conn.execute("SELECT id, name, cost_price, min_allowed_price FROM products_v2 WHERE user_id=? AND store_id=? ORDER BY id LIMIT 40",
+                                (uid, int(args[0]))).fetchall()
+            if not rows:
+                return tg_send(chat_id, "Bu mağazada məhsul yoxdur")
+            return tg_send(chat_id, "\n".join(f"#{r['id']} {r['name'][:45]} | maya {r['cost_price']} | min {r['min_allowed_price']}" for r in rows))
+
+        if cmd == "/product":
+            if not args or not args[0].isdigit():
+                return tg_send(chat_id, "İstifadə: /product <məhsul_id>")
+            r = conn.execute("SELECT * FROM products_v2 WHERE id=? AND user_id=?", (int(args[0]), uid)).fetchone()
+            if not r:
+                return tg_send(chat_id, "Məhsul tapılmadı")
+            return tg_send(chat_id, (f"{r['name']}\nKod: {r['offer_id']}\nCari qiymət: {r['current_price']}\n"
+                                     f"Rəqib: {r['competitor_price']}\nMaya: {r['cost_price']}\n"
+                                     f"Marja: {r['margin_val']} {'₼' if r['margin_type'] == 'azn' else '%'}\n"
+                                     f"Minimum qiymət: {r['min_allowed_price']}\nStatus: {r['last_status']}\n{r['product_url']}"))
+
+        if cmd == "/cost":
+            if len(args) < 2 or not args[0].isdigit():
+                return tg_send(chat_id, "İstifadə: /cost <məhsul_id> <maya>")
+            min_p, err = tg_update_price_fields(conn, uid, int(args[0]), cost=tg_num(args[1]))
+            if err:
+                return tg_send(chat_id, err)
+            return tg_send(chat_id, f"Maya yeniləndi. Minimum qiymət: {min_p}")
+
+        if cmd == "/margin":
+            if len(args) < 3 or not args[0].isdigit() or args[2] not in ("azn", "pct"):
+                return tg_send(chat_id, "İstifadə: /margin <məhsul_id> <dəyər> <azn|pct>")
+            min_p, err = tg_update_price_fields(conn, uid, int(args[0]), mval=tg_num(args[1]), mtype=args[2])
+            if err:
+                return tg_send(chat_id, err)
+            return tg_send(chat_id, f"Marja yeniləndi. Minimum qiymət: {min_p}")
+
+        return tg_send(chat_id, "Naməlum komanda.\n\n" + TG_HELP)
+    finally:
+        conn.close()
+
+@app.route('/telegram/<secret>', methods=['POST'])
+def telegram_webhook(secret):
+    if not TG_TOKEN or not hmac.compare_digest(secret, tg_secret()):
+        abort(404)
+    update = request.get_json(silent=True) or {}
+    msg = update.get("message")
+    if msg:
+        try:
+            tg_handle(msg)
+        except Exception as e:
+            tg_send(msg["chat"]["id"], f"Xəta: {str(e)[:200]}")
+    return "ok"
+
+@app.route('/telegram/set-webhook')
+@admin_required
+def telegram_set_webhook():
+    if not TG_TOKEN:
+        return jsonify({"ok": False, "error": "TELEGRAM_BOT_TOKEN təyin olunmayıb"}), 400
+    url = request.host_url.rstrip('/').replace('http://', 'https://') + f"/telegram/{tg_secret()}"
+    return jsonify(tg_api("setWebhook", url=url, allowed_updates=["message"]) or {"ok": False})
+
 
 if __name__ == '__main__':
     start_auto_loop()

@@ -3080,6 +3080,7 @@ def telegram_set_webhook():
     if not TG_TOKEN:
         return jsonify({"ok": False, "error": "TELEGRAM_BOT_TOKEN təyin olunmayıb"}), 400
     url = request.host_url.rstrip('/').replace('http://', 'https://') + f"/telegram/{tg_secret()}"
+    tg_api("deleteWebhook", drop_pending_updates=False)  # köhnə quruluşu (yalnız mesajlar) təmizləmək üçün
     return jsonify(tg_api("setWebhook", url=url, allowed_updates=["message", "callback_query"]) or {"ok": False})
 
 

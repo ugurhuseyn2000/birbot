@@ -14,6 +14,7 @@
 {% include "topbar.html" %}
 <div class="hello"><div><h1>Söhbət</h1><p class="muted"><a href="/chats">← Bütün söhbətlər</a> · {{ store }}</p></div></div>
 {% for e in errors %}<div class="note warn">{{ e }}</div>{% endfor %}
+{% for f in get_flashed_messages() %}<div class="note" style="margin-bottom:12px">{{ f }}</div>{% endfor %}
 <div class="card">
  {% for m in msgs %}
   <div style="display:flex;justify-content:{% if m.mine %}flex-end{% else %}flex-start{% endif %};margin:8px 0">
@@ -26,10 +27,9 @@
   {% if not errors %}<p class="muted">Mesaj yoxdur.</p>{% endif %}
  {% endfor %}
 </div>
-{% for f in get_flashed_messages() %}<div class="note">{{ f }}</div>{% endfor %}
-<form method="POST" action="/chat/{{ sid }}/{{ conv }}/send" class="row" style="margin-top:12px">
- <input name="body" maxlength="1000" required placeholder="Mesaj yazın" autocomplete="off">
- <button type="submit" style="flex:0 0 auto;width:auto;padding:10px 18px">Göndər</button>
+<form method="POST" action="/chat/{{ sid }}/{{ conv }}/send" style="margin-top:12px;display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:999px;padding:4px 4px 4px 16px">
+ <input name="body" maxlength="1000" required placeholder="Mesaj yazın" autocomplete="off" style="flex:1;min-width:0;width:auto;border:0;background:transparent;box-shadow:none;padding:10px 0">
+ <button type="submit" aria-label="Göndər" title="Göndər" style="flex:0 0 auto;width:40px;height:40px;min-height:0;padding:0;border-radius:50%;display:grid;place-items:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3 20.5 21 12 3 3.5v6.9l12 1.6-12 1.6z"/></svg></button>
 </form>
 </div>
 </body>

@@ -136,10 +136,11 @@
   <button>Qoş və məhsulları çək</button>
  </form>
  <div class="scroll" data-live="stores"><table>
-  <thead><tr><th>Mağaza</th><th>Login</th><th>Vəziyyət</th><th>Standart anbar</th><th></th></tr></thead>
+  <thead><tr><th>Mağaza</th><th>Login</th><th>Vəziyyət</th><th>Bu gün sifariş limiti</th><th>Standart anbar</th><th></th></tr></thead>
   <tbody>
   {% for s in stores %}<tr><td><b>{{ s['name'] }}</b></td><td>{{ s['bm_login'] }}</td>
    <td>{% if not s['approved'] %}<span class="badge wait">Təsdiq gözləyir</span>{% elif s['expires_at'] and s['expires_at'] < today %}<span class="badge bad">Abunəlik bitib</span>{% else %}<span class="badge ok">Aktiv{% if s['expires_at'] %} · {{ s['expires_at'] }}{% endif %}</span>{% endif %}</td>
+   <td data-limit="{{ s['id'] }}"><span class="muted">{% if s['approved'] %}Yüklənir…{% else %}—{% endif %}</span></td>
    <td>{% if s['approved'] %}<form method="POST" action="/store/{{ s['id'] }}/warehouse" class="actions" style="flex-wrap:nowrap"><select name="warehouse_id" class="whsel" data-store="{{ s['id'] }}" style="max-width:260px"><option value="">Yüklənir…</option></select><button class="ghost small">Saxla</button></form>{% endif %}</td>
    <td><div class="actions" style="justify-content:flex-end">
     <form method="POST" action="/sync-store/{{ s['id'] }}"><button class="ghost small">Məhsulları yenilə</button></form>
@@ -275,6 +276,19 @@ async function loadWarehouses(){
   }
 }
 loadWarehouses();
+async function loadLimits(){
+  for(const td of document.querySelectorAll('[data-limit]')){
+    if(td.dataset.limit===undefined)continue;
+    try{
+      const d=await (await fetch('/store/'+td.dataset.limit+'/daily-limit',{cache:'no-store'})).json();
+      td.textContent='';
+      if(d.error){td.append(h('span',{class:'muted',text:d.error}));continue}
+      const over=d.count>=d.limit;
+      td.append(h('b',{text:d.count+' / '+d.limit}),h('div',{class:over?'muted':'muted',style:over?'color:var(--red)':'',text:over?'Limit bitib':'Limit açıqdır'}));
+    }catch(e){td.textContent='—'}
+  }
+}
+loadLimits();
 ['o-q','o-store','o-st'].forEach(i=>$(i).addEventListener('input',drawOrders));
 loadDash();document.addEventListener('orders-changed',()=>loadDash(true));
 

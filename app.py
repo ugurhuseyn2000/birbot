@@ -1168,6 +1168,27 @@ def get_warehouses(st):
 def store_default_warehouse(sid):
     return get_setting(f"wh_{sid}", "")
 
+@app.route('/store/<int:sid>/daily-limit')
+@login_required
+def store_daily_limit(sid):
+    """Mağazanın bu günkü uğurlu sifariş sayı və gündəlik limiti (Birmarket daily-limits)."""
+    st = get_store_or_404(sid)
+    url = f"https://umico.az/mp-order/api/v1/partners/{quote(st['merchant_uuid'], safe='')}/daily-limits"
+    token = st['bearer_token'].replace("Bearer ", "", 1)
+    headers = {"Authorization": token, "Accept": "application/json", "Accept-Language": "az",
+               "Origin": "https://business.umico.az", "Referer": "https://business.umico.az/",
+               "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"}
+    try:
+        r = requests.get(url, timeout=15, headers=headers)
+        if r.status_code in (401, 403):
+            r = requests.get(url, timeout=15, headers={**headers, "Authorization": "Bearer " + token})
+        if r.status_code != 200:
+            return jsonify(error=f"HTTP {r.status_code}")
+        data = (r.json() or {}).get("data") or {}
+        return jsonify(count=data.get("success_orders_count", 0), limit=data.get("success_orders_daily_limit", 0), period=data.get("period", ""))
+    except Exception as e:
+        return jsonify(error=str(e)[:80])
+
 @app.route('/store/<int:sid>/warehouses')
 @login_required
 def store_warehouses(sid):

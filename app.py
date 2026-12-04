@@ -1841,7 +1841,8 @@ def orders_page():
     stores = [st for st in stores if store_active(st, today)]
     if user['role'] == 'client' and user['expires_at'] and user['expires_at'] < today:
         stores = []
-    view = request.args.get("view") if request.args.get("view") in ("new", "packing", "pickup") else "all" if request.args.get("view") == "all" else "new"
+    req_view = request.args.get("view", "new")
+    view = req_view if req_view in ORDER_VIEWS or req_view == "all" else "new"
     page = max(request.args.get("page", 1, type=int), 1)
     chosen = request.args.get("store", type=int)
     selected = [st for st in stores if not chosen or st['id'] == chosen]

@@ -1248,17 +1248,19 @@ def snapshot_limits(st):
             out["limit_error"] = f"Limit alınmadı (HTTP {r.status_code})"
     except Exception as e:
         out["limit_error"] = f"Limit alınmadı ({type(e).__name__})"
+    token = st['bearer_token'].replace("Bearer ", "", 1)
     try:
-        token = st['bearer_token'].replace("Bearer ", "", 1)
-        r = umico_get(requests.Session(), token, "/partners/info", {})
-        if r.status_code == 200:
-            at = ((r.json() or {}).get("data") or {}).get("attributes") or {}
-            out.update(rating=at.get("rating_dwh"), sla_zone=at.get("sla_zone"), limit_zone=at.get("limit_zone"),
-                       active=at.get("active"), reason=at.get("deactivate_reason"))
-        else:
-            out["rating_error"] = f"Reytinq alınmadı (HTTP {r.status_code})"
+        try:
+            data = umico_get(requests.Session(), token, "/partners/info", {})
+        except RuntimeError:
+            data = umico_get(requests.Session(), "Bearer " + token, "/partners/info", {})
+        at = (data.get("data") or {}).get("attributes") or {}
+        out.update(rating=at.get("rating_dwh"), sla_zone=at.get("sla_zone"), limit_zone=at.get("limit_zone"),
+                   active=at.get("active"), reason=at.get("deactivate_reason"))
     except Exception as e:
-        out["rating_error"] = f"Reytinq alınmadı ({type(e).__name__})"
+        out["rating_error"] = f"Reytinq alınmadı ({str(e)[:90]})"
+    lim = out.get("limit") or 0
+    out["paused"] = bool(lim) and (out.get("count") or 0) >= lim
     return out
 
 def refresh_limits(only_missing=False):
@@ -2408,7 +2410,7 @@ def run_cycle(only_user=None):
                     continue
                 stores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (u['id'],)).fetchall()
                 for st in stores:
-                    if st['bearer_token'] and store_active(st, today) and due(f"auto-{st['id']}", 120):
+                    if st['bearer_token'] and store_active(st, today) and not store_limits(st['id']).get('paused') and due(f"auto-{st['id']}", 120):
                         try:
                             auto_accept_store(st)
                         except Exception as e:

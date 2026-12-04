@@ -3,6 +3,7 @@ requests
 openpyxl
 beautifulsoup4
 psycopg2-binary
+playwright
 cryptography
 reportlab
 pypdf

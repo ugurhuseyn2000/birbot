@@ -2011,7 +2011,7 @@ def notifications_page():
     return render_template("notifications.html", site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"),
         items=items, errors=errors, active="notifications")
 
-CHATS_API = "https://bbu.umico.az/api/v1/conversations?page=1&per_page=50"
+CHATS_API = "https://mp-chat.birmarket.az/api/v1/supplier/conversations?page=1&per_page=50"
 
 def _first(d, *keys):
     for k in keys:

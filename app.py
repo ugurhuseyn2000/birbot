@@ -1818,7 +1818,7 @@ def analytics_page():
     conn.close()
     return render_template("analytics.html", products=prods, active="analytics", site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"))
 
-BM_NOTIF_API = "https://bbu.umico.az/api/v1/merchant-notifications?page=1&per_page=20&read=false"
+BM_NOTIF_API = "https://bbu.umico.az/api/v1/merchant-notifications?page=1&per_page=50"
 
 def fetch_bm_notifications(st):
     """Birmarket satıcı bildirişləri: (siyahı, xəta)."""

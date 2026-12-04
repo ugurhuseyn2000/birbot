@@ -1226,49 +1226,62 @@ def auto_accept_store(st):
             done += 1
     return done
 
-@app.route('/store/<int:sid>/partner-info')
-@login_required
-def store_partner_info(sid):
-    """Birmarket partnyor məlumatı: reytinq (rating_dwh), SLA/limit zonası, aktivlik."""
-    st = get_store_or_404(sid)
+def bm_get(st, url):
     token = st['bearer_token'].replace("Bearer ", "", 1)
     headers = {"Authorization": token, "Accept": "application/json", "Accept-Language": "az",
                "Origin": "https://business.umico.az", "Referer": "https://business.umico.az/",
                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"}
-    try:
-        url = "https://bbu.umico.az/api/v1/partners/info"
-        r = requests.get(url, timeout=15, headers=headers)
-        if r.status_code in (401, 403):
-            r = requests.get(url, timeout=15, headers={**headers, "Authorization": "Bearer " + token})
-        if r.status_code != 200:
-            return jsonify(error=f"HTTP {r.status_code}")
-        a = ((r.json() or {}).get("data") or {}).get("attributes") or {}
-        return jsonify(rating=a.get("rating_dwh"), sla_zone=a.get("sla_zone"), limit_zone=a.get("limit_zone"),
-                       active=a.get("active"), reason=a.get("deactivate_reason"),
-                       rating_from=a.get("rating_date_from"), rating_to=a.get("rating_date_to"))
-    except Exception as e:
-        return jsonify(error=str(e)[:80])
+    r = requests.get(url, timeout=15, headers=headers)
+    if r.status_code in (401, 403):
+        r = requests.get(url, timeout=15, headers={**headers, "Authorization": "Bearer " + token})
+    return r
 
-@app.route('/store/<int:sid>/daily-limit')
-@login_required
-def store_daily_limit(sid):
-    """Mağazanın bu günkü uğurlu sifariş sayı və gündəlik limiti (Birmarket daily-limits)."""
-    st = get_store_or_404(sid)
-    url = f"https://umico.az/mp-order/api/v1/partners/{quote(st['merchant_uuid'], safe='')}/daily-limits"
-    token = st['bearer_token'].replace("Bearer ", "", 1)
-    headers = {"Authorization": token, "Accept": "application/json", "Accept-Language": "az",
-               "Origin": "https://business.umico.az", "Referer": "https://business.umico.az/",
-               "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"}
+def snapshot_limits(st):
+    """Gündəlik limit + Birmarket reytinqi (bir dəfə çəkilir, bazada saxlanır)."""
+    out = {"at": (datetime.utcnow() + timedelta(hours=4)).strftime("%d.%m %H:%M")}
     try:
-        r = requests.get(url, timeout=15, headers=headers)
-        if r.status_code in (401, 403):
-            r = requests.get(url, timeout=15, headers={**headers, "Authorization": "Bearer " + token})
-        if r.status_code != 200:
-            return jsonify(error=f"HTTP {r.status_code}")
-        data = (r.json() or {}).get("data") or {}
-        return jsonify(count=data.get("success_orders_count", 0), limit=data.get("success_orders_daily_limit", 0), period=data.get("period", ""))
+        r = bm_get(st, f"https://umico.az/mp-order/api/v1/partners/{quote(st['merchant_uuid'], safe='')}/daily-limits")
+        if r.status_code == 200:
+            d = (r.json() or {}).get("data") or {}
+            out.update(count=d.get("success_orders_count", 0), limit=d.get("success_orders_daily_limit", 0))
+        else:
+            out["limit_error"] = f"Limit alınmadı (HTTP {r.status_code})"
     except Exception as e:
-        return jsonify(error=str(e)[:80])
+        out["limit_error"] = f"Limit alınmadı ({type(e).__name__})"
+    try:
+        r = bm_get(st, "https://bbu.umico.az/api/v1/partners/info")
+        if r.status_code == 200:
+            at = ((r.json() or {}).get("data") or {}).get("attributes") or {}
+            out.update(rating=at.get("rating_dwh"), sla_zone=at.get("sla_zone"), limit_zone=at.get("limit_zone"),
+                       active=at.get("active"), reason=at.get("deactivate_reason"))
+        else:
+            out["rating_error"] = f"Reytinq alınmadı (HTTP {r.status_code})"
+    except Exception as e:
+        out["rating_error"] = f"Reytinq alınmadı ({type(e).__name__})"
+    return out
+
+def refresh_limits(only_missing=False):
+    conn = get_db()
+    today = datetime.now().strftime("%Y-%m-%d")
+    stores = conn.execute("SELECT * FROM stores_v2").fetchall()
+    for st in stores:
+        if not st['bearer_token'] or not store_active(st, today):
+            continue
+        key = f"limit_{st['id']}"
+        if only_missing and get_setting(key, ""):
+            continue
+        set_setting(conn, key, json.dumps(snapshot_limits(st)))
+        conn.commit()
+    conn.close()
+
+def store_limits(sid):
+    raw = get_setting(f"limit_{sid}", "")
+    try:
+        return json.loads(raw) if raw else {}
+    except ValueError:
+        return {}
+
+app.jinja_env.globals['store_limit'] = store_limits
 
 @app.route('/store/<int:sid>/warehouses')
 @login_required
@@ -2374,6 +2387,9 @@ def run_cycle(only_user=None):
         bak_hour = (datetime.utcnow() + timedelta(hours=4)).hour
         if bak_hour == 9:
             tasks.append(("gündəlik icmal", 20 * 3600, send_daily_digest))
+        if bak_hour == 5:
+            tasks.append(("limit yeniləmə", 20 * 3600, refresh_limits))
+        tasks.append(("limit ilk", 300, lambda: refresh_limits(only_missing=True)))
         for title, every, task in tasks:
             if due(title, every):
                 set_loop_status(f"{title} yoxlanır")

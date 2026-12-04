@@ -140,7 +140,7 @@
   <tbody>
   {% for s in stores %}<tr><td><b>{{ s['name'] }}</b></td><td>{{ s['bm_login'] }}</td>
    <td>{% if not s['approved'] %}<span class="badge wait">Təsdiq gözləyir</span>{% elif s['expires_at'] and s['expires_at'] < today %}<span class="badge bad">Abunəlik bitib</span>{% else %}<span class="badge ok">Aktiv{% if s['expires_at'] %} · {{ s['expires_at'] }}{% endif %}</span>{% endif %}</td>
-   <td data-limit="{{ s['id'] }}"><span class="muted">{% if s['approved'] %}Yüklənir…{% else %}—{% endif %}</span></td>
+   <td>{% set L = store_limit(s['id']) %}{% if L and L.get('limit') is not none %}<b>{{ L['count'] }} / {{ L['limit'] }}</b><div class="muted" style="{% if L['count'] >= L['limit'] %}color:var(--red){% endif %}">{% if L['count'] >= L['limit'] %}Limit bitib{% else %}Limit açıqdır{% endif %}</div>{% if L.get('rating') %}<div class="muted" style="margin-top:6px;{% if L.get('sla_zone')=='red' or L.get('limit_zone')=='red' %}color:var(--red){% endif %}">Reytinq {{ L['rating'] }}%{% if L.get('limit_zone') %} · {{ L['limit_zone'] }}{% endif %}</div>{% endif %}{% if L.get('active') is sameas false %}<div class="muted" style="font-size:11px">Birmarket: deaktiv{% if L.get('reason') %} ({{ L['reason'] }}){% endif %}</div>{% endif %}{% if L.get('rating_error') %}<div class="muted" style="font-size:11px">{{ L['rating_error'] }}</div>{% endif %}<div class="muted" style="font-size:11px">Son: {{ L.get('at','') }}</div>{% elif L and L.get('limit_error') %}<span class="muted">{{ L['limit_error'] }}</span>{% else %}<span class="muted">Növbəti yeniləmə 05:00</span>{% endif %}</td>
    <td>{% if s['approved'] %}<form method="POST" action="/store/{{ s['id'] }}/warehouse" class="actions" style="flex-wrap:nowrap"><select name="warehouse_id" class="whsel" data-store="{{ s['id'] }}" style="max-width:260px"><option value="">Yüklənir…</option></select><button class="ghost small">Saxla</button></form>{% endif %}</td>
    <td><div class="actions" style="justify-content:flex-end">
     <form method="POST" action="/sync-store/{{ s['id'] }}"><button class="ghost small">Məhsulları yenilə</button></form>
@@ -276,37 +276,6 @@ async function loadWarehouses(){
   }
 }
 loadWarehouses();
-async function loadLimits(){
-  for(const td of document.querySelectorAll('[data-limit]')){
-    if(td.dataset.limit===undefined)continue;
-    try{
-      const d=await (await fetch('/store/'+td.dataset.limit+'/daily-limit',{cache:'no-store'})).json();
-      td.textContent='';
-      if(d.error){td.append(h('span',{class:'muted',text:d.error}));continue}
-      const over=d.count>=d.limit;
-      td.append(h('b',{text:d.count+' / '+d.limit}),h('div',{class:'muted',style:over?'color:var(--red)':'',text:over?'Limit bitib':'Limit açıqdır'}));
-      try{
-        const p=await (await fetch('/store/'+td.dataset.limit+'/partner-info',{cache:'no-store'})).json();
-        if(!p.error){
-          const red=p.sla_zone==='red'||p.limit_zone==='red';
-          td.append(h('div',{class:'muted',style:'margin-top:6px;'+(red?'color:var(--red)':''),text:'Reytinq '+p.rating+'%'+(p.limit_zone?' · '+p.limit_zone:'')}));
-          if(p.active===false)td.append(h('div',{class:'muted',style:'font-size:11px',text:'Birmarket: deaktiv'+(p.reason?' ('+p.reason+')':'')}));
-        }else{
-          td.append(h('div',{class:'muted',style:'font-size:11px',text:'Reytinq: '+p.error}));
-        }
-      }catch(e){td.append(h('div',{class:'muted',style:'font-size:11px',text:'Reytinq yüklənmədi'}))}
-    }catch(e){td.textContent='—'}
-  }
-}
-// hər gün Bakı vaxtı ilə 05:00-da limitləri yenilə (səhifə açıq olduqda)
-function scheduleLimitRefresh(){
-  const DAY=86400000, BAKU=4*3600000, AT=5*3600000;
-  const since=(Date.now()+BAKU)%DAY;
-  let delay=AT-since; if(delay<=0)delay+=DAY;
-  setTimeout(()=>{loadLimits();scheduleLimitRefresh()},delay);
-}
-scheduleLimitRefresh();
-loadLimits();
 ['o-q','o-store','o-st'].forEach(i=>$(i).addEventListener('input',drawOrders));
 loadDash();document.addEventListener('orders-changed',()=>loadDash(true));
 

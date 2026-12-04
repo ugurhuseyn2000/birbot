@@ -63,7 +63,7 @@
   <div class="card c8">
    <div class="head3"><div><h2>Son sifarişlər</h2><div class="muted">Bütün sifarişləri bir yerdə izləyin</div></div>
     <div class="tools"><input type="search" id="o-q" placeholder="Axtar"><select id="o-store"><option value="">Bütün mağazalar</option></select>
-     <select id="o-st"><option value="">Bütün status</option><option value="wait">Yeni</option><option value="ok">Davam edən</option><option value="bad">Ləğv</option></select></div></div>
+     <select id="o-st"><option value="">Bütün status</option><option value="wait">Yeni</option><option value="ok">Davam edən</option><option value="delivered">Çatdırılıb</option><option value="cust">Müştəri ləğvi</option><option value="mine">Satıcı ləğvi</option><option value="refused">İmtina</option><option value="bad">Bütün ləğvlər</option></select></div></div>
    <div class="scroll"><table>
     <thead><tr><th>Sifariş</th><th>Məhsul</th><th>Müştəri</th><th>Tarix</th><th>Ödəniş</th><th>Məbləğ</th><th>Status</th><th></th></tr></thead>
     <tbody id="recent"><tr><td colspan="8" class="empty">Yüklənir…</td></tr></tbody>
@@ -224,7 +224,7 @@ function drawOrders(){
   if(!DASH)return;
   const q=$('o-q').value.trim().toLowerCase(),s=$('o-store').value,c=$('o-st').value,body=$('recent');
   body.textContent='';
-  const rows=DASH.recent.slice(0,q||s||c?12:8).filter(o=>(!s||o.store===s)&&(!c||o.cls===c)&&(!q||(String(o.number)+o.items.map(i=>i.name).join(' ')+o.customer).toLowerCase().includes(q)));
+  const rows=DASH.recent.slice(0,q||s||c?12:8).filter(o=>(!s||o.store===s)&&(!c||(c==='ok'?o.kind==='ok':c==='bad'?o.cls==='bad':c==='wait'?o.cls==='wait':o.kind===c))&&(!q||(String(o.number)+o.items.map(i=>i.name).join(' ')+o.customer).toLowerCase().includes(q)));
   if(!rows.length){body.append(h('tr',{},h('td',{colspan:8,class:'empty',text:'Sifariş yoxdur.'})));return}
   rows.forEach(o=>{
     const first=o.items[0]||{name:'',img:''};

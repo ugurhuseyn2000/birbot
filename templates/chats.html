@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Alıcılarla çatlar · {{ site_name }}</title>
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+{% include "style.html" %}
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2394d672'/%3E%3Cpath d='M32 12 52 32 32 52 12 32Z' fill='%2310200a'/%3E%3C/svg%3E">
+</head>
+<body>
+<div class="wrap">
+{% include "topbar.html" %}
+<div class="hello"><div><h1>Alıcılarla çatlar</h1><p class="muted">Birmarket-də alıcıların yazışmaları (yeni olanlar yuxarıda)</p></div></div>
+{% for e in errors %}<div class="note warn">{{ e }}</div>{% endfor %}
+<div class="card">
+ {% for c in items %}
+  <div style="padding:12px 0;border-bottom:1px solid var(--line)">
+   <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+    <b>{{ c.buyer }}</b><span class="muted" style="font-size:12px">{{ c.date }}</span>
+   </div>
+   {% if c.text %}<div style="margin-top:6px;white-space:pre-line">{{ c.text }}</div>{% endif %}
+   <div class="muted" style="font-size:12px;margin-top:6px">{{ c.store }}{% if c.unread %} · <span style="color:var(--accent)">oxunmayıb</span>{% endif %}</div>
+  </div>
+ {% else %}
+  {% if not errors %}<p class="muted">Söhbət yoxdur.</p>{% endif %}
+ {% endfor %}
+</div>
+</div>
+</body>
+</html>

@@ -2011,6 +2011,81 @@ def notifications_page():
     return render_template("notifications.html", site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"),
         items=items, errors=errors, active="notifications")
 
+CHATS_API = "https://bbu.umico.az/api/v1/conversations?page=1&per_page=50"
+
+def _first(d, *keys):
+    for k in keys:
+        v = d.get(k) if isinstance(d, dict) else None
+        if isinstance(v, dict):
+            v = v.get("name") or v.get("full_name") or v.get("title") or v.get("text") or v.get("body")
+        if v not in (None, ""):
+            return v
+    return ""
+
+def fetch_bm_chats(st):
+    """Alıcılarla söhbətlər: (siyahı, xəta)."""
+    token = st['bearer_token'].replace("Bearer ", "", 1)
+    headers = {"Authorization": token, "Accept": "application/json", "Accept-Language": "az",
+               "Origin": "https://business.umico.az", "Referer": "https://business.umico.az/",
+               "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"}
+    try:
+        r = requests.get(CHATS_API, timeout=15, headers=headers)
+        if r.status_code in (401, 403):
+            r = requests.get(CHATS_API, timeout=15, headers={**headers, "Authorization": "Bearer " + token})
+        if r.status_code != 200:
+            return [], f"HTTP {r.status_code}"
+        data = r.json()
+    except Exception as e:
+        return [], str(e)[:120]
+    def find_list(d, depth=0):
+        if isinstance(d, list) and d and all(isinstance(x, dict) for x in d):
+            return d
+        if depth < 3 and isinstance(d, dict):
+            for v in d.values():
+                found = find_list(v, depth + 1)
+                if found:
+                    return found
+        return None
+    items = find_list(data) or []
+    if not items:
+        raw = data.get("data") if isinstance(data, dict) else data
+        if raw in ([], {}, None, ""):
+            return [], ""
+        keys = list(data.keys())[:8] if isinstance(data, dict) else type(data).__name__
+        return [], f"Söhbət formatı tanınmadı. Cavabın sahələri: {keys}"
+    out = []
+    for c in items:
+        attr = c.get("attributes") if isinstance(c.get("attributes"), dict) else c
+        last = attr.get("last_message") if isinstance(attr.get("last_message"), dict) else {}
+        out.append({
+            "store": st['name'],
+            "buyer": _first(attr, "buyer_name", "customer_name", "buyer", "customer", "user", "name") or "Alıcı",
+            "text": _first(last, "text", "body", "message", "content") or _first(attr, "last_message_text", "last_message") or "",
+            "date": baku_time(_first(last, "created_at", "sent_at") or attr.get("updated_at") or attr.get("last_message_at") or attr.get("created_at")),
+            "unread": bool(attr.get("unread") or attr.get("is_unread") or (attr.get("unread_count") or 0)),
+        })
+    return out, ""
+
+@app.route('/chats')
+@login_required
+def chats_page():
+    user = current_user()
+    conn = get_db()
+    stores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (user['id'],)).fetchall()
+    conn.close()
+    today = datetime.now().strftime("%Y-%m-%d")
+    stores = [st for st in stores if store_active(st, today)]
+    items, errors = [], []
+    if stores:
+        with ThreadPoolExecutor(max_workers=min(len(stores), 6)) as pool:
+            for st, (found, error) in zip(stores, pool.map(fetch_bm_chats, stores)):
+                items.extend(found)
+                if error:
+                    errors.append(f"{st['name']}: {error}")
+    items.sort(key=lambda c: (c["unread"], c["date"] or ""), reverse=True)
+    return render_template("chats.html", site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"),
+        items=items, errors=errors, active="chats")
+
 @app.route('/api/price-history/<int:pid>')
 @login_required
 def api_price_history(pid):

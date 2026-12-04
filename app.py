@@ -1976,7 +1976,7 @@ def market_page():
             a["stores"].add(o.get("store") or "")
             tot["qty"] += q
             tot["rev"] += pr * q
-    items = sorted(agg.values(), key=lambda a: (a["qty"], a["rev"]), reverse=True)[:50]
+    items = sorted(agg.values(), key=lambda a: (a["qty"], a["rev"]), reverse=True)[:20]
     for a in items:
         a["avg"] = round(a["rev"] / a["qty"], 2) if a["qty"] else 0
         a["rev"] = round(a["rev"], 2)

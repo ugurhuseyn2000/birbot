@@ -2464,16 +2464,19 @@ def copy_source_products(src, dst, conn, limit=10):
         pid = product_id_from_url(r['product_url'])
         if pid:
             have.add(pid)
-    # eyni məhsulun maya və marjası mənbədən boş mağazaya keçir (qiymət botu hər iki mağazada işləsin)
+    # mənbədə yazılan maya və marja eyni koddakı məhsula (dst) keçir
     src_by_pid = {}
     for r in conn.execute("SELECT * FROM products_v2 WHERE store_id=? AND active=1", (src['id'],)).fetchall():
         pid = product_id_from_url(r['product_url'])
         if pid:
             src_by_pid[pid] = r
     cpcts = {c['sub_category']: c['commission_pct'] for c in conn.execute("SELECT * FROM categories").fetchall()}
-    for r in conn.execute("SELECT * FROM products_v2 WHERE store_id=? AND (cost_price IS NULL OR cost_price <= 0)", (dst['id'],)).fetchall():
+    for r in conn.execute("SELECT * FROM products_v2 WHERE store_id=?", (dst['id'],)).fetchall():
         s_row = src_by_pid.get(product_id_from_url(r['product_url']))
         if not s_row or not (s_row['cost_price'] or 0) > 0:
+            continue  # mənbədə maya boşdursa, mövcud məhsula toxunulmur
+        same = abs((r['cost_price'] or 0) - s_row['cost_price']) < 0.005 and (r['margin_val'] or 0) == (s_row['margin_val'] or 0) and (r['margin_type'] or '') == (s_row['margin_type'] or '')
+        if same:
             continue
         min_p = calc_min_price(s_row['cost_price'], s_row['margin_val'], s_row['margin_type'], cpcts.get(r['sub_category'], 15.0),
             r['length_cm'], r['width_cm'], r['height_cm'], r['weight_kg'], months=r['max_months'])

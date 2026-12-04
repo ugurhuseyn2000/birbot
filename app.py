@@ -2112,7 +2112,37 @@ def chat_page(sid, conv):
         m["mine"] = m.get("sender_type") == "SUPPLIER"
         m["time"] = baku_time(m.get("created_at"))
     return render_template("chat_view.html", site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"),
-        msgs=msgs, errors=[err] if err else [], store=st['name'], conv=conv, active="chats")
+        msgs=msgs, errors=[err] if err else [], store=st['name'], conv=conv, sid=sid, active="chats")
+
+def send_chat_message(st, conv_id, text):
+    import uuid
+    token = st['bearer_token'].replace("Bearer ", "", 1)
+    r = requests.post(f"{MP_CHAT}/{conv_id}/messages", json={"body": text, "client_msg_id": str(uuid.uuid4())},
+                      timeout=15, headers=chat_headers(token))
+    if r.status_code not in (200, 201):
+        raise RuntimeError(f"HTTP {r.status_code}")
+
+@app.route('/chat/<int:sid>/<conv>/send', methods=['POST'])
+@login_required
+def chat_send(sid, conv):
+    if not re.fullmatch(r'[0-9a-fA-F-]{36}', conv or ""):
+        abort(404)
+    user = current_user()
+    conn = get_db()
+    st = conn.execute("SELECT * FROM stores_v2 WHERE id=? AND user_id=?", (sid, user['id'])).fetchone()
+    conn.close()
+    if not st or not st['bearer_token']:
+        abort(404)
+    text = (request.form.get('body') or '').strip()[:1000]
+    if not text:
+        flash("Mesaj boşdur.")
+    else:
+        try:
+            send_chat_message(st, conv, text)
+            flash("Mesaj göndərildi.")
+        except Exception as e:
+            flash(f"Göndərilmədi: {str(e)[:100]}")
+    return redirect(url_for('chat_page', sid=sid, conv=conv))
 
 @app.route('/chats')
 @login_required

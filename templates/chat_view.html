@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Söhbət · {{ site_name }}</title>
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+{% include "style.html" %}
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2394d672'/%3E%3Cpath d='M32 12 52 32 32 52 12 32Z' fill='%2310200a'/%3E%3C/svg%3E">
+</head>
+<body>
+<div class="wrap">
+{% include "topbar.html" %}
+<div class="hello"><div><h1>Söhbət</h1><p class="muted"><a href="/chats">← Bütün söhbətlər</a> · {{ store }}</p></div></div>
+{% for e in errors %}<div class="note warn">{{ e }}</div>{% endfor %}
+<div class="card">
+ {% for m in msgs %}
+  <div style="display:flex;justify-content:{% if m.mine %}flex-end{% else %}flex-start{% endif %};margin:8px 0">
+   <div style="max-width:75%;padding:10px 14px;border-radius:14px;background:{% if m.mine %}var(--accent-soft, #2a3b2a){% else %}var(--line){% endif %}">
+    <div style="white-space:pre-line">{{ m.body or ('[' ~ (m.kind or 'mesaj') ~ ']') }}</div>
+    <div class="muted" style="font-size:11px;margin-top:4px;text-align:right">{{ m.time }}</div>
+   </div>
+  </div>
+ {% else %}
+  {% if not errors %}<p class="muted">Mesaj yoxdur.</p>{% endif %}
+ {% endfor %}
+</div>
+<p class="muted" style="font-size:12px;margin-top:10px">Cavab yazmaq hələ bu paneldə aktiv deyil. Cavab üçün Birmarket-in söhbət səhifəsinə keçin.</p>
+</div>
+</body>
+</html>

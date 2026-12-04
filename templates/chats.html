@@ -16,13 +16,13 @@
 {% for e in errors %}<div class="note warn">{{ e }}</div>{% endfor %}
 <div class="card">
  {% for c in items %}
-  <div style="padding:12px 0;border-bottom:1px solid var(--line)">
+  <a href="/chat/{{ c.sid }}/{{ c.conv }}" style="display:block;color:inherit;text-decoration:none;padding:12px 0;border-bottom:1px solid var(--line)">
    <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
     <b>{{ c.buyer }}</b><span class="muted" style="font-size:12px">{{ c.date }}</span>
    </div>
    {% if c.text %}<div style="margin-top:6px;white-space:pre-line">{{ c.text }}</div>{% endif %}
    <div class="muted" style="font-size:12px;margin-top:6px">{{ c.store }}{% if c.unread %} · <span style="color:var(--accent)">oxunmayıb</span>{% endif %}</div>
-  </div>
+  </a>
  {% else %}
   {% if not errors %}<p class="muted">Söhbət yoxdur.</p>{% endif %}
  {% endfor %}

@@ -2058,6 +2058,8 @@ def fetch_bm_chats(st):
         attr = c.get("attributes") if isinstance(c.get("attributes"), dict) else c
         last = attr.get("last_message") if isinstance(attr.get("last_message"), dict) else {}
         out.append({
+            "sid": st['id'],
+            "conv": str(c.get("id") or attr.get("id") or attr.get("conversation_id") or ""),
             "store": st['name'],
             "buyer": _first(attr, "buyer_name", "customer_name", "buyer", "customer", "user", "name") or "Alıcı",
             "text": _first(last, "text", "body", "message", "content") or _first(attr, "last_message_text", "last_message") or "",
@@ -2065,6 +2067,52 @@ def fetch_bm_chats(st):
             "unread": bool(attr.get("unread") or attr.get("is_unread") or (attr.get("unread_count") or 0)),
         })
     return out, ""
+
+MP_CHAT = "https://mp-chat.birmarket.az/api/v1/supplier/conversations"
+
+def chat_headers(token):
+    return {"Authorization": "Bearer " + token, "Accept": "application/json", "Accept-Language": "az",
+            "Origin": "https://business.umico.az", "Referer": "https://business.umico.az/",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"}
+
+def fetch_chat_messages(st, conv_id):
+    token = st['bearer_token'].replace("Bearer ", "", 1)
+    try:
+        r = requests.get(f"{MP_CHAT}/{conv_id}/messages?limit=50", timeout=15, headers=chat_headers(token))
+        if r.status_code != 200:
+            return [], f"Mesajlar alınmadı (HTTP {r.status_code})"
+        msgs = ((r.json() or {}).get("data") or {}).get("messages") or []
+    except Exception as e:
+        return [], f"Mesajlar alınmadı ({str(e)[:80]})"
+    msgs.sort(key=lambda m: m.get("seq") or 0)
+    return msgs, ""
+
+def mark_chat_read(st, conv_id, seq):
+    token = st['bearer_token'].replace("Bearer ", "", 1)
+    requests.put(f"{MP_CHAT}/{conv_id}/read", json={"seq": seq}, timeout=10, headers=chat_headers(token))
+
+@app.route('/chat/<int:sid>/<conv>')
+@login_required
+def chat_page(sid, conv):
+    if not re.fullmatch(r'[0-9a-fA-F-]{36}', conv or ""):
+        abort(404)
+    user = current_user()
+    conn = get_db()
+    st = conn.execute("SELECT * FROM stores_v2 WHERE id=? AND user_id=?", (sid, user['id'])).fetchone()
+    conn.close()
+    if not st or not st['bearer_token']:
+        abort(404)
+    msgs, err = fetch_chat_messages(st, conv)
+    if msgs and any(m.get("sender_type") == "CUSTOMER" for m in msgs):
+        try:
+            mark_chat_read(st, conv, max(m.get("seq") or 0 for m in msgs))
+        except Exception:
+            pass
+    for m in msgs:
+        m["mine"] = m.get("sender_type") == "SUPPLIER"
+        m["time"] = baku_time(m.get("created_at"))
+    return render_template("chat_view.html", site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"),
+        msgs=msgs, errors=[err] if err else [], store=st['name'], conv=conv, active="chats")
 
 @app.route('/chats')
 @login_required

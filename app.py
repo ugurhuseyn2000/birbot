@@ -1835,7 +1835,20 @@ def fetch_bm_notifications(st):
         data = r.json()
     except Exception as e:
         return [], str(e)[:120]
-    items = data if isinstance(data, list) else (data.get("data") or data.get("items") or data.get("notifications") or []) if isinstance(data, dict) else []
+    def find_list(d, depth=0):
+        """Cavabın içində ilk dict-lərdən ibarət siyahını tapır (struktur fərqli ola bilər)."""
+        if isinstance(d, list) and d and all(isinstance(x, dict) for x in d):
+            return d
+        if depth < 3 and isinstance(d, dict):
+            for v in d.values():
+                found = find_list(v, depth + 1)
+                if found:
+                    return found
+        return None
+    items = find_list(data) or []
+    if not items:
+        keys = list(data.keys())[:8] if isinstance(data, dict) else type(data).__name__
+        return [], f"Bildiriş tapılmadı. Cavabın sahələri: {keys}"
     out = []
     for n in items:
         if not isinstance(n, dict):

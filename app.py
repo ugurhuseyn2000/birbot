@@ -2388,6 +2388,22 @@ def refresh_stock(st, token, conn):
         conn.execute("UPDATE products_v2 SET qty=? WHERE store_id=? AND offer_id=?", (q, st['id'], oid))
     return len(qtys)
 
+def add_new_products(st, conn):
+    """Birmarketdə yeni çıxan təklifləri tapır və bazaya əlavə edir (mövcudlara toxunmur)."""
+    token = st['bearer_token'].replace("Bearer ", "", 1)
+    s = requests.Session()
+    existing = {str(r['offer_id']) for r in conn.execute("SELECT offer_id FROM products_v2 WHERE store_id=?", (st['id'],)).fetchall()}
+    items, page, total = [], 1, 1
+    while page <= total and page <= 100:
+        od = get_products_page(s, token, st['merchant_uuid'], page)
+        items.extend(parse_products(od, st['merchant_uuid']))
+        total = int((od.get("meta") or {}).get("total_pages") or 1)
+        page += 1
+    new = [it for it in items if str(it["offer_id"]) not in existing]
+    if new:
+        save_synced_items(conn, st['user_id'], st['id'], new)
+    return len(new)
+
 def run_cycle(only_user=None):
     if not cycle_lock.acquire(blocking=False):
         return 0
@@ -2418,6 +2434,13 @@ def run_cycle(only_user=None):
                     continue
                 stores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (u['id'],)).fetchall()
                 for st in stores:
+                    if st['bearer_token'] and store_active(st, today) and due(f"newprod-{st['id']}", 120):
+                        try:
+                            add_new_products(st, conn)
+                            conn.commit()
+                        except Exception as e:
+                            conn.rollback()
+                            errors.append(f"yeni məhsul {st['id']}: {type(e).__name__}")
                     if st['bearer_token'] and store_active(st, today) and not store_limits(st['id']).get('paused') and due(f"auto-{st['id']}", 120):
                         try:
                             auto_accept_store(st)

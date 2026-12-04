@@ -2464,6 +2464,21 @@ def copy_source_products(src, dst, conn, limit=10):
         pid = product_id_from_url(r['product_url'])
         if pid:
             have.add(pid)
+    # eyni məhsulun maya və marjası mənbədən boş mağazaya keçir (qiymət botu hər iki mağazada işləsin)
+    src_by_pid = {}
+    for r in conn.execute("SELECT * FROM products_v2 WHERE store_id=? AND active=1", (src['id'],)).fetchall():
+        pid = product_id_from_url(r['product_url'])
+        if pid:
+            src_by_pid[pid] = r
+    cpcts = {c['sub_category']: c['commission_pct'] for c in conn.execute("SELECT * FROM categories").fetchall()}
+    for r in conn.execute("SELECT * FROM products_v2 WHERE store_id=? AND (cost_price IS NULL OR cost_price <= 0)", (dst['id'],)).fetchall():
+        s_row = src_by_pid.get(product_id_from_url(r['product_url']))
+        if not s_row or not (s_row['cost_price'] or 0) > 0:
+            continue
+        min_p = calc_min_price(s_row['cost_price'], s_row['margin_val'], s_row['margin_type'], cpcts.get(r['sub_category'], 15.0),
+            r['length_cm'], r['width_cm'], r['height_cm'], r['weight_kg'], months=r['max_months'])
+        conn.execute("UPDATE products_v2 SET cost_price=?, margin_val=?, margin_type=?, min_allowed_price=?, last_status=? WHERE id=?",
+            (s_row['cost_price'], s_row['margin_val'], s_row['margin_type'], min_p, "Aktiv (İzlənilir)", r['id']))
     prefix = None
     made = 0
     for r in conn.execute("SELECT product_url FROM products_v2 WHERE store_id=? AND active=1", (src['id'],)).fetchall():

@@ -1944,6 +1944,50 @@ def analytics_page():
     conn.close()
     return render_template("analytics.html", products=prods, active="analytics", site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"))
 
+@app.route('/market')
+@login_required
+def market_page():
+    user = current_user()
+    period = request.args.get('period', 'month')
+    if period not in ('day', 'week', 'month'):
+        period = 'month'
+    days = {'day': 1, 'week': 7, 'month': 30}[period]
+    store_id = request.args.get('store', type=int)
+    today = (datetime.utcnow() + timedelta(hours=4)).date()
+    start = today - timedelta(days=days - 1)
+    rows = orders_since(user, 31, store_id)
+    agg, tot = {}, {"qty": 0, "rev": 0.0, "orders": 0}
+    for o in rows:
+        if o.get("cancelled"):
+            continue
+        d = _baku(o)
+        if d is None or not (start <= d.date() <= today):
+            continue
+        tot["orders"] += 1
+        for i in o["items"]:
+            q = int(i["qty"] or 0)
+            pr = float(i["price"] or 0)
+            key = i["offer_id"] or i["name"]
+            a = agg.setdefault(key, {"name": i["name"], "img": i["img"], "qty": 0, "rev": 0.0, "pmin": None, "pmax": None, "stores": set()})
+            a["qty"] += q
+            a["rev"] += pr * q
+            a["pmin"] = pr if a["pmin"] is None else min(a["pmin"], pr)
+            a["pmax"] = pr if a["pmax"] is None else max(a["pmax"], pr)
+            a["stores"].add(o.get("store") or "")
+            tot["qty"] += q
+            tot["rev"] += pr * q
+    items = sorted(agg.values(), key=lambda a: (a["qty"], a["rev"]), reverse=True)[:50]
+    for a in items:
+        a["avg"] = round(a["rev"] / a["qty"], 2) if a["qty"] else 0
+        a["rev"] = round(a["rev"], 2)
+        a["stores"] = ", ".join(sorted(x for x in a["stores"] if x))
+    tot["rev"] = round(tot["rev"], 2)
+    conn = get_db()
+    stores = conn.execute("SELECT id, name FROM stores_v2 WHERE user_id=?", (user['id'],)).fetchall()
+    conn.close()
+    return render_template("market.html", site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"),
+        items=items, tot=tot, period=period, store_id=store_id, stores=stores, start=start, today=today, active="market")
+
 BM_NOTIF_API = "https://bbu.umico.az/api/v1/merchant-notifications?page=1&per_page=50"
 
 def fetch_bm_notifications(st):

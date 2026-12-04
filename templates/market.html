@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Bazar araşdırması · {{ site_name }}</title>
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+{% include "style.html" %}
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2394d672'/%3E%3Cpath d='M32 12 52 32 32 52 12 32Z' fill='%2310200a'/%3E%3C/svg%3E">
+</head>
+<body>
+<div class="wrap">
+{% include "topbar.html" %}
+<div class="hello"><div><h1>Bazar araşdırması</h1><p class="muted">Mağazalarınızın satışları: {{ start.strftime('%d.%m') }} – {{ today.strftime('%d.%m') }}</p></div></div>
+<div class="card">
+ <nav class="seg" style="border:0;overflow:visible;margin-bottom:0">{% for key, label in [('day','Gündəlik'),('week','Həftəlik'),('month','Aylıq')] %}<a class="{% if period==key %}on{% endif %}" href="{{ url_for('market_page', period=key, store=store_id) }}">{{ label }}</a>{% endfor %}</nav>
+ <form method="GET" action="/market" class="row" style="margin-top:12px">
+  <input type="hidden" name="period" value="{{ period }}">
+  <select name="store" onchange="this.form.submit()" style="flex:1 1 0;min-width:0;width:auto">
+   <option value="">Bütün mağazalar</option>
+   {% for s in stores %}<option value="{{ s['id'] }}" {% if store_id==s['id'] %}selected{% endif %}>{{ s['name'] }}</option>{% endfor %}
+  </select>
+ </form>
+ <div class="actions" style="margin-top:12px"><span class="muted">Sifariş: <b>{{ tot.orders }}</b></span><span class="muted">Satılan say: <b>{{ tot.qty }}</b></span><span class="muted">Gəlir: <b>{{ tot.rev }} ₼</b></span></div>
+ {% if items %}
+ <div class="scroll" style="margin-top:12px"><table class="products">
+  <thead><tr><th>Məhsul</th><th>Say</th><th>Gəlir</th><th>Orta qiymət</th><th>Qiymət aralığı</th><th>Mağaza</th></tr></thead>
+  <tbody>{% for a in items %}<tr>
+   <td class="name">{{ a.name }}</td>
+   <td data-label="Say"><b>{{ a.qty }}</b></td>
+   <td data-label="Gəlir" class="price">{{ a.rev }} ₼</td>
+   <td data-label="Orta qiymət">{{ a.avg }} ₼</td>
+   <td data-label="Qiymət aralığı">{{ a.pmin }} – {{ a.pmax }} ₼</td>
+   <td data-label="Mağaza">{{ a.stores }}</td>
+  </tr>{% endfor %}</tbody>
+ </table></div>
+ {% else %}<div class="empty" style="margin-top:12px">Bu dövrdə satış yoxdur.</div>{% endif %}
+</div>
+</div>
+</body>
+</html>

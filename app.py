@@ -2404,6 +2404,91 @@ def add_new_products(st, conn):
         save_synced_items(conn, st['user_id'], st['id'], new)
     return len(new)
 
+PRODUCT_SEARCH_FIELDS = "id,categories,manufacturer,product_offers,gtin,mpn,image_urls,photos,new_images,name_az,name_ru,raw_title,status,moderation_status,merchant_uuid,old_price,retail_price,qty,state,card_type,l_length,l_width,l_height,l_brutto_weight"
+
+def product_id_from_url(url):
+    m = re.search(r'/product/(\d+)', url or "")
+    return m.group(1) if m else None
+
+def find_product_row(token, pid):
+    """Məhsulu ID ilə axtarır (Birmarket axtarışı ilə eyni sorğu)."""
+    od = umico_get(requests.Session(), token, "/products", {
+        "page": 1, "per_page": 10, "q[status_in]": "active,ready_to_publish,out_of_stock",
+        "include_fields": PRODUCT_SEARCH_FIELDS, "q[full_text]": str(pid)})
+    for row in od.get("data") or []:
+        attr = row.get("attributes") or {}
+        if str(attr.get("id") or row.get("id")) == str(pid):
+            return attr
+    return None
+
+def store_sku_prefix(st):
+    """Mağazanın artikul prefiksi (məs. 13046) — öz təkliflərinin sku-sundan."""
+    od = get_products_page(requests.Session(), st['bearer_token'].replace("Bearer ", "", 1), st['merchant_uuid'], 1)
+    for row in od.get("data") or []:
+        for o in (row.get("attributes") or {}).get("product_offers") or []:
+            if o.get("merchant_uuid") == st['merchant_uuid'] and o.get("sku"):
+                return str(o["sku"]).split("_", 1)[0]
+    return None
+
+def create_offer(dst, pid, src_offer, attr, prefix):
+    """Birmarket-də dst mağazası üçün yeni təklif yaradır (qiymət və say mənbə təklifindən)."""
+    token = dst['bearer_token'].replace("Bearer ", "", 1)
+    retail = src_offer.get("retail_price")
+    old = src_offer.get("old_price") if src_offer.get("old_price") is not None else retail
+    body = {"method": "post", "path": "/product_offers", "prefix": "bbu/v1", "query": {}, "body": {"product_offer": {
+        "old_price": num(old), "retail_price": num(retail), "qty": num(src_offer.get("qty") or 0),
+        "sku": f"{prefix}_{random.randint(10000000, 99999999)}", "merchant_uuid": dst['merchant_uuid'],
+        "supplier_id": dst['merchant_uuid'], "availability": "+", "product_id": str(pid),
+        "gtin": attr.get("gtin") or "", "mpn": attr.get("mpn") or "", "processing_method": "batch", "deleted": False}}}
+    raw = json.dumps(body, separators=(',', ':'))
+    pad = lambda: ''.join(random.choices(string.ascii_letters + string.digits, k=3))
+    r = requests.post("https://business.umico.az/api/op", data=(pad() + base64.b64encode(raw.encode()).decode() + pad()).encode(), timeout=20, headers={
+        "Authorization": token,
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Content-Type": "text/plain;charset=UTF-8",
+        "Accept-Language": "az",
+        "Origin": "https://business.umico.az",
+        "Referer": "https://business.umico.az/account/products/my/new"})
+    if r.status_code not in (200, 201):
+        raise RuntimeError(f"məhsul yaradılmadı HTTP {r.status_code}")
+    return str(((r.json() or {}).get("data") or {}).get("id") or "")
+
+def copy_source_products(src, dst, conn, limit=10):
+    """Mənbə mağazadakı (Patrul) məhsulların dst mağazada olmayanlarını yaradır. Dövrdə ən çox `limit` ədəd."""
+    if src['id'] == dst['id'] or not src['bearer_token'] or not dst['bearer_token']:
+        return 0
+    src_token = src['bearer_token'].replace("Bearer ", "", 1)
+    dst_token = dst['bearer_token'].replace("Bearer ", "", 1)
+    have = set()
+    for r in conn.execute("SELECT product_url FROM products_v2 WHERE store_id=?", (dst['id'],)).fetchall():
+        pid = product_id_from_url(r['product_url'])
+        if pid:
+            have.add(pid)
+    prefix = None
+    made = 0
+    for r in conn.execute("SELECT product_url FROM products_v2 WHERE store_id=? AND active=1", (src['id'],)).fetchall():
+        pid = product_id_from_url(r['product_url'])
+        if not pid or pid in have:
+            continue
+        attr = find_product_row(src_token, pid)
+        if not attr:
+            continue
+        src_offer = next((o for o in attr.get("product_offers") or [] if o.get("merchant_uuid") == src['merchant_uuid'] and not o.get("deleted")), None)
+        if not src_offer:
+            continue
+        dattr = find_product_row(dst_token, pid)
+        if dattr and any(o.get("merchant_uuid") == dst['merchant_uuid'] and not o.get("deleted") for o in dattr.get("product_offers") or []):
+            continue  # təklif artıq var, növbəti sinxronda bazaya düşəcək
+        if prefix is None:
+            prefix = store_sku_prefix(dst)
+            if not prefix:
+                raise RuntimeError("mağazanın artikul prefiksi tapılmadı")
+        create_offer(dst, pid, src_offer, attr, prefix)
+        made += 1
+        if made >= limit:
+            break
+    return made
+
 def run_cycle(only_user=None):
     if not cycle_lock.acquire(blocking=False):
         return 0
@@ -2441,6 +2526,15 @@ def run_cycle(only_user=None):
                         except Exception as e:
                             conn.rollback()
                             errors.append(f"yeni məhsul {st['id']}: {type(e).__name__}")
+                    if st['bearer_token'] and store_active(st, today) and due(f"copy-{st['id']}", 120):
+                        src = next((x for x in stores if 'patrul' in (x['name'] or '').lower()), None)
+                        if src is not None and src['id'] != st['id']:
+                            try:
+                                copy_source_products(src, st, conn)
+                                conn.commit()
+                            except Exception as e:
+                                conn.rollback()
+                                errors.append(f"məhsul kopyalama {st['id']}: {str(e)[:80]}")
                     if st['bearer_token'] and store_active(st, today) and not store_limits(st['id']).get('paused') and due(f"auto-{st['id']}", 120):
                         try:
                             auto_accept_store(st)

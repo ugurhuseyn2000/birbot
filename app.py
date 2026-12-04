@@ -631,6 +631,7 @@ def check_subs():
 SUPPORT_PHONE = os.environ.get("SUPPORT_PHONE", "+994512407070")
 PAYMENT_LINK = os.environ.get("PAYMENT_LINK", "https://cb.birbank.business/pay/465430e5979c4cb9adfbc8e56230f971")
 REGISTERED_MSG = "Sorğunuz qeydə alındı. Abunəliyi ödədikdən sonra admin ödənişi təsdiqləyəcək; təsdiqdən sonra həmin Birmarket giriş məlumatları ilə yenidən daxil olun."
+BIRMARKET_NOTIF_URL = os.environ.get("BIRMARKET_NOTIF_URL", "")  # Birmarket satıcı kabinetində bildirişlər səhifəsinin linki
 BLOCKED_MSG = f"Hesabınız Baş ofis tərəfindən bloklandı. {SUPPORT_PHONE} WhatsApp nömrəsinə mağaza logininizi yazmağınız xahiş olunur."
 EXPIRED_MSG = "Abunəliyinizin müddəti bitib. Abunəliyi yeniləmək üçün ödəniş edin, ödənişdən sonra admin təsdiqləyəcək və həmin giriş məlumatları ilə yenidən daxil ola biləcəksiniz."
 
@@ -737,7 +738,7 @@ def login():
 @app.context_processor
 def domain_flags():
     return {"is_users_domain": "birbotadmin" not in request.host.lower(), "support_phone": SUPPORT_PHONE,
-            "support_link": "https://wa.me/" + re.sub(r"\D", "", SUPPORT_PHONE), "pay_link": PAYMENT_LINK}
+            "support_link": "https://wa.me/" + re.sub(r"\D", "", SUPPORT_PHONE), "pay_link": PAYMENT_LINK, "bm_notif": BIRMARKET_NOTIF_URL}
 
 def csrf_token():
     if "_csrf" not in session:

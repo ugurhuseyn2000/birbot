@@ -1238,7 +1238,7 @@ def bm_get(st, url):
 
 def snapshot_limits(st):
     """Gündəlik limit + Birmarket reytinqi (bir dəfə çəkilir, bazada saxlanır)."""
-    out = {"at": (datetime.utcnow() + timedelta(hours=4)).strftime("%d.%m %H:%M")}
+    out = {"at": (datetime.utcnow() + timedelta(hours=4)).strftime("%d.%m %H:%M"), "ts": time.time()}
     try:
         r = bm_get(st, f"https://umico.az/mp-order/api/v1/partners/{quote(st['merchant_uuid'], safe='')}/daily-limits")
         if r.status_code == 200:
@@ -1271,8 +1271,16 @@ def refresh_limits(only_missing=False):
         if not st['bearer_token'] or not store_active(st, today):
             continue
         key = f"limit_{st['id']}"
-        if only_missing and get_setting(key, ""):
-            continue
+        if only_missing:
+            # yalnız boş və ya xətalı (saatda bir dəfə) məlumatlar yenidən çəkilir
+            try:
+                old = json.loads(get_setting(key, "") or "{}")
+            except ValueError:
+                old = {}
+            has_error = "limit_error" in old or "rating_error" in old
+            fresh = time.time() - old.get("ts", 0) < 3600
+            if old and (not has_error or fresh):
+                continue
         set_setting(conn, key, json.dumps(snapshot_limits(st)))
         conn.commit()
     conn.close()

@@ -1978,15 +1978,21 @@ def fetch_bm_notifications(st):
             return [], ""  # oxunmamış bildiriş yoxdur
         keys = list(data.keys())[:8] if isinstance(data, dict) else type(data).__name__
         return [], f"Bildiriş formatı tanınmadı. Cavabın sahələri: {keys}"
+    EVENTS = {"product_offer_disabled": "Məhsul deaktiv olundu", "product_offer_enabled": "Məhsul aktiv oldu"}
+    REASONS = {"qty_zero": "stok sıfırdır"}
     out = []
     for n in items:
         if not isinstance(n, dict):
             continue
+        ev = n.get("event_type") or ""
+        reason = REASONS.get(n.get("reason") or "", n.get("reason") or "")
+        pname = n.get("product_name") or ""
+        text = " · ".join(x for x in [pname, reason] if x)
         out.append({
             "store": st['name'],
-            "title": n.get("title") or n.get("subject") or n.get("type") or "Bildiriş",
-            "text": n.get("text") or n.get("body") or n.get("message") or n.get("description") or "",
-            "date": baku_time(n.get("created_at") or n.get("date")),
+            "title": n.get("title") or n.get("subject") or EVENTS.get(ev) or ev or "Bildiriş",
+            "text": n.get("text") or n.get("body") or n.get("message") or text,
+            "date": baku_time(n.get("notification_created_at") or n.get("created_at") or n.get("date")),
             "read": bool(n.get("read") or n.get("is_read")),
         })
     return out, ""

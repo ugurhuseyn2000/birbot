@@ -1249,7 +1249,8 @@ def snapshot_limits(st):
     except Exception as e:
         out["limit_error"] = f"Limit alınmadı ({type(e).__name__})"
     try:
-        r = bm_get(st, "https://bbu.umico.az/api/v1/partners/info")
+        token = st['bearer_token'].replace("Bearer ", "", 1)
+        r = umico_get(requests.Session(), token, "/partners/info", {})
         if r.status_code == 200:
             at = ((r.json() or {}).get("data") or {}).get("attributes") or {}
             out.update(rating=at.get("rating_dwh"), sla_zone=at.get("sla_zone"), limit_zone=at.get("limit_zone"),

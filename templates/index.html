@@ -284,10 +284,18 @@ async function loadLimits(){
       td.textContent='';
       if(d.error){td.append(h('span',{class:'muted',text:d.error}));continue}
       const over=d.count>=d.limit;
-      td.append(h('b',{text:d.count+' / '+d.limit}),h('div',{class:over?'muted':'muted',style:over?'color:var(--red)':'',text:over?'Limit bitib':'Limit açıqdır'}));
+      td.append(h('b',{text:d.count+' / '+d.limit}),h('div',{class:'muted',style:over?'color:var(--red)':'',text:over?'Limit bitib':'Limit açıqdır'}),h('div',{class:'muted',style:'font-size:11px',text:'Hər gün 05:00-da yenilənir'}));
     }catch(e){td.textContent='—'}
   }
 }
+// hər gün Bakı vaxtı ilə 05:00-da limitləri yenilə (səhifə açıq olduqda)
+function scheduleLimitRefresh(){
+  const DAY=86400000, BAKU=4*3600000, AT=5*3600000;
+  const since=(Date.now()+BAKU)%DAY;
+  let delay=AT-since; if(delay<=0)delay+=DAY;
+  setTimeout(()=>{loadLimits();scheduleLimitRefresh()},delay);
+}
+scheduleLimitRefresh();
 loadLimits();
 ['o-q','o-store','o-st'].forEach(i=>$(i).addEventListener('input',drawOrders));
 loadDash();document.addEventListener('orders-changed',()=>loadDash(true));

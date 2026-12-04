@@ -1398,6 +1398,30 @@ def orders_labels(sid):
         abort(404)
     return pdf_response(make_labels_pdf(rows), "etiketler.pdf")
 
+@app.route('/orders/<int:sid>/labels-all.pdf')
+@login_required
+def orders_labels_all(sid):
+    """Mağazanın bütün təhvil-veriləcək sifarişlərinin Birmarket etiketləri bir PDF-də (toplu çap üçün)."""
+    from io import BytesIO
+    from pypdf import PdfReader, PdfWriter
+    from concurrent.futures import ThreadPoolExecutor
+    st = get_store_or_404(sid)
+    rows = pickup_orders(st)
+    if not rows:
+        abort(404)
+    def get_label(o):
+        data, _ = birmarket_label(st, o)
+        return data or make_labels_pdf([o]).getvalue()
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        parts = list(pool.map(get_label, rows))
+    writer = PdfWriter()
+    for part in parts:
+        for page in PdfReader(BytesIO(part)).pages:
+            writer.add_page(page)
+    out = BytesIO()
+    writer.write(out)
+    return pdf_response(out, "etiketler-hamisi.pdf")
+
 @app.route('/orders/<int:sid>/act.pdf')
 @login_required
 def orders_act(sid):

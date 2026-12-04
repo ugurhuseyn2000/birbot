@@ -284,7 +284,7 @@ async function loadLimits(){
       td.textContent='';
       if(d.error){td.append(h('span',{class:'muted',text:d.error}));continue}
       const over=d.count>=d.limit;
-      td.append(h('b',{text:d.count+' / '+d.limit}),h('div',{class:'muted',style:over?'color:var(--red)':'',text:over?'Limit bitib':'Limit açıqdır'}),h('div',{class:'muted',style:'font-size:11px',text:'Hər gün 05:00-da yenilənir'}));
+      td.append(h('b',{text:d.count+' / '+d.limit}),h('div',{class:'muted',style:over?'color:var(--red)':'',text:over?'Limit bitib':'Limit açıqdır'}));
       try{
         const p=await (await fetch('/store/'+td.dataset.limit+'/partner-info',{cache:'no-store'})).json();
         if(!p.error){

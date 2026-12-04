@@ -1168,6 +1168,29 @@ def get_warehouses(st):
 def store_default_warehouse(sid):
     return get_setting(f"wh_{sid}", "")
 
+@app.route('/store/<int:sid>/partner-info')
+@login_required
+def store_partner_info(sid):
+    """Birmarket partnyor məlumatı: reytinq (rating_dwh), SLA/limit zonası, aktivlik."""
+    st = get_store_or_404(sid)
+    token = st['bearer_token'].replace("Bearer ", "", 1)
+    headers = {"Authorization": token, "Accept": "application/json", "Accept-Language": "az",
+               "Origin": "https://business.umico.az", "Referer": "https://business.umico.az/",
+               "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"}
+    try:
+        url = "https://bbu.umico.az/api/v1/partners/info"
+        r = requests.get(url, timeout=15, headers=headers)
+        if r.status_code in (401, 403):
+            r = requests.get(url, timeout=15, headers={**headers, "Authorization": "Bearer " + token})
+        if r.status_code != 200:
+            return jsonify(error=f"HTTP {r.status_code}")
+        a = ((r.json() or {}).get("data") or {}).get("attributes") or {}
+        return jsonify(rating=a.get("rating_dwh"), sla_zone=a.get("sla_zone"), limit_zone=a.get("limit_zone"),
+                       active=a.get("active"), reason=a.get("deactivate_reason"),
+                       rating_from=a.get("rating_date_from"), rating_to=a.get("rating_date_to"))
+    except Exception as e:
+        return jsonify(error=str(e)[:80])
+
 @app.route('/store/<int:sid>/daily-limit')
 @login_required
 def store_daily_limit(sid):

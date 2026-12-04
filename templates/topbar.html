@@ -2,7 +2,7 @@
  <button type="button" class="ghost icon menu-btn" id="menubtn" aria-label="Menyu">☰</button>
  <span class="logo" style="width:30px;height:30px;font-size:14px">◆</span>
  <span class="mt-title">{{ site_name }}</span>
- <a class="mt-bell" href="{{ bm_notif or url_for('orders_page', view='new') }}" {% if bm_notif %}target="_blank" rel="noopener"{% endif %} aria-label="Bildirişlər">🔔<i class="dot2" data-newcount-dot hidden></i></a>
+ <a class="mt-bell" href="{{ url_for('notifications_page') }}" aria-label="Bildirişlər">🔔<i class="dot2" data-newcount-dot hidden></i></a>
 </header>
 <div class="scrim" id="scrim"></div>
 <aside class="side" aria-label="Əsas menyu">
@@ -18,7 +18,7 @@
  </nav>
  <div class="foot">
   <div class="fbar">
-   <a class="bell" href="{{ bm_notif or url_for('orders_page', view='new') }}" {% if bm_notif %}target="_blank" rel="noopener"{% endif %} aria-label="Bildirişlər"><i>🔔</i><span>Bildirişlər</span><i class="dot2" data-newcount-dot hidden></i></a>
+   <a class="bell" href="{{ url_for('notifications_page') }}" aria-label="Bildirişlər"><i>🔔</i><span>Bildirişlər</span><i class="dot2" data-newcount-dot hidden></i></a>
    <button type="button" class="ghost icon" id="theme" aria-label="İşıqlı və tünd rejim" title="İşıqlı / tünd rejim">🌓</button>
   </div>
   {% if nav_user %}<div class="fuser">

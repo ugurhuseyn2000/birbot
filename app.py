@@ -1818,6 +1818,57 @@ def analytics_page():
     conn.close()
     return render_template("analytics.html", products=prods, active="analytics", site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"))
 
+BM_NOTIF_API = "https://bbu.umico.az/api/v1/merchant-notifications?page=1&per_page=20&read=false"
+
+def fetch_bm_notifications(st):
+    """Birmarket satıcı bildirişləri: (siyahı, xəta)."""
+    token = st['bearer_token'].replace("Bearer ", "", 1)
+    headers = {"Authorization": token, "Accept": "application/json", "Accept-Language": "az",
+               "Origin": "https://business.umico.az", "Referer": "https://business.umico.az/",
+               "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"}
+    try:
+        r = requests.get(BM_NOTIF_API, timeout=15, headers=headers)
+        if r.status_code == 401 or r.status_code == 403:
+            r = requests.get(BM_NOTIF_API, timeout=15, headers={**headers, "Authorization": "Bearer " + token})
+        if r.status_code != 200:
+            return [], f"HTTP {r.status_code}"
+        data = r.json()
+    except Exception as e:
+        return [], str(e)[:120]
+    items = data if isinstance(data, list) else (data.get("data") or data.get("items") or data.get("notifications") or []) if isinstance(data, dict) else []
+    out = []
+    for n in items:
+        if not isinstance(n, dict):
+            continue
+        out.append({
+            "store": st['name'],
+            "title": n.get("title") or n.get("subject") or n.get("type") or "Bildiriş",
+            "text": n.get("text") or n.get("body") or n.get("message") or n.get("description") or "",
+            "date": baku_time(n.get("created_at") or n.get("date")),
+            "read": bool(n.get("read") or n.get("is_read")),
+        })
+    return out, ""
+
+@app.route('/notifications')
+@login_required
+def notifications_page():
+    user = current_user()
+    conn = get_db()
+    stores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (user['id'],)).fetchall()
+    conn.close()
+    today = datetime.now().strftime("%Y-%m-%d")
+    stores = [st for st in stores if store_active(st, today)]
+    items, errors = [], []
+    if stores:
+        with ThreadPoolExecutor(max_workers=min(len(stores), 6)) as pool:
+            for st, (found, error) in zip(stores, pool.map(fetch_bm_notifications, stores)):
+                items.extend(found)
+                if error:
+                    errors.append(f"{st['name']}: {error}")
+    items.sort(key=lambda n: n["date"] or "", reverse=True)
+    return render_template("notifications.html", site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"),
+        items=items, errors=errors, active="notifications")
+
 @app.route('/api/price-history/<int:pid>')
 @login_required
 def api_price_history(pid):

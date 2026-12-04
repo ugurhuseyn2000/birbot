@@ -1,4 +1,4 @@
-import os, re, hashlib, hmac, json, base64, random, string, smtplib, requests, openpyxl, csv, io, threading, time
+import os, re, hashlib, hmac, json, base64, random, string, smtplib, requests, openpyxl, csv, io, threading, time, gc
 from email.mime.text import MIMEText
 from urllib.parse import quote, urlparse
 from datetime import datetime, timedelta
@@ -85,6 +85,14 @@ def init_db():
     conn.execute("CREATE TABLE IF NOT EXISTS price_history (id SERIAL PRIMARY KEY, product_id INTEGER NOT NULL, price REAL, competitor REAL, at TIMESTAMP DEFAULT NOW())")
     if not _has_index(conn, "ph_prod"):
         conn.execute("CREATE INDEX IF NOT EXISTS ph_prod ON price_history(product_id, at)")
+    for idx, ddl in [
+        ("ph_at", "CREATE INDEX IF NOT EXISTS ph_at ON price_history(at)"),
+        ("prod_store", "CREATE INDEX IF NOT EXISTS prod_store ON products_v2(store_id, active)"),
+        ("prod_user", "CREATE INDEX IF NOT EXISTS prod_user ON products_v2(user_id, active)"),
+        ("st_user", "CREATE INDEX IF NOT EXISTS st_user ON stores_v2(user_id)"),
+    ]:
+        if not _has_index(conn, idx):
+            conn.execute(ddl)
     if not _has_column(conn, "stores_v2", "approved"):
         conn.execute("ALTER TABLE stores_v2 ADD COLUMN IF NOT EXISTS approved INTEGER DEFAULT 1")
     if not _has_column(conn, "stores_v2", "expires_at"):
@@ -1538,7 +1546,7 @@ def orders_labels_all(sid):
     def get_label(o):
         data, _ = birmarket_label(st, o)
         return data or make_labels_pdf([o]).getvalue()
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    with ThreadPoolExecutor(max_workers=3) as pool:
         parts = list(pool.map(get_label, rows))
     writer = PdfWriter()
     for part in parts:
@@ -1585,7 +1593,7 @@ def orders_count():
     stores = active_stores_for(current_user())
     if not stores:
         return jsonify({"new": 0})
-    with ThreadPoolExecutor(max_workers=min(len(stores), 6)) as pool:
+    with ThreadPoolExecutor(max_workers=min(len(stores), 3)) as pool:
         counts = list(pool.map(count_new, stores))
     return jsonify({"new": sum(counts), "stores": {str(st['id']): n for st, n in zip(stores, counts)}})
 
@@ -1599,7 +1607,7 @@ def orders_recent():
     stores = active_stores_for(user)
     rows = []
     if stores:
-        with ThreadPoolExecutor(max_workers=min(len(stores), 6)) as pool:
+        with ThreadPoolExecutor(max_workers=min(len(stores), 3)) as pool:
             for r, _, _ in pool.map(lambda st: fetch_orders(st, ALL_ORDER_STATES, 1, per_page=6), stores):
                 rows += r
     rows.sort(key=lambda o: o["created"], reverse=True)
@@ -1649,7 +1657,7 @@ def user_orders(user, ttl=12):
     stores = active_stores_for(user)
     rows = []
     if stores:
-        with ThreadPoolExecutor(max_workers=min(len(stores), 6)) as pool:
+        with ThreadPoolExecutor(max_workers=min(len(stores), 3)) as pool:
             for r in pool.map(all_orders, stores):
                 rows += r
     rows.sort(key=lambda o: o["created"], reverse=True)
@@ -1740,7 +1748,7 @@ def orders_since(user, days_back, store_id=None):
 
     def one(st):
         out, page = [], 1
-        with ThreadPoolExecutor(max_workers=6) as pool:
+        with ThreadPoolExecutor(max_workers=3) as pool:
             while page <= PAY_ORDER_PAGES:
                 batch = list(pool.map(lambda p: fetch_orders(st, ALL_ORDER_STATES, p), range(page, page + 6)))
                 done = False
@@ -1754,7 +1762,7 @@ def orders_since(user, days_back, store_id=None):
         return out
     rows = []
     if stores:
-        with ThreadPoolExecutor(max_workers=min(len(stores), 4)) as pool:
+        with ThreadPoolExecutor(max_workers=min(len(stores), 3)) as pool:
             for r in pool.map(one, stores):
                 rows += r
     seen, uniq = set(), []
@@ -2052,7 +2060,7 @@ def notifications_page():
     stores = [st for st in stores if store_active(st, today)]
     items, errors = [], []
     if stores:
-        with ThreadPoolExecutor(max_workers=min(len(stores), 6)) as pool:
+        with ThreadPoolExecutor(max_workers=min(len(stores), 3)) as pool:
             for st, (found, error) in zip(stores, pool.map(fetch_bm_notifications, stores)):
                 items.extend(found)
                 if error:
@@ -2205,7 +2213,7 @@ def chats_page():
     stores = [st for st in stores if store_active(st, today)]
     items, errors = [], []
     if stores:
-        with ThreadPoolExecutor(max_workers=min(len(stores), 6)) as pool:
+        with ThreadPoolExecutor(max_workers=min(len(stores), 3)) as pool:
             for st, (found, error) in zip(stores, pool.map(fetch_bm_chats, stores)):
                 items.extend(found)
                 if error:
@@ -2245,7 +2253,7 @@ def orders_page():
     states = ORDER_VIEWS[view][1] if view in ORDER_VIEWS else ALL_ORDER_STATES
     rows, errors, pages = [], [], 1
     if selected:
-        with ThreadPoolExecutor(max_workers=min(len(selected), 6)) as pool:
+        with ThreadPoolExecutor(max_workers=min(len(selected), 3)) as pool:
             for st, (found, total, error) in zip(selected, pool.map(lambda x: fetch_orders(x, states, page), selected)):
                 rows.extend(found)
                 pages = max(pages, total)
@@ -2501,6 +2509,7 @@ def upload_tariffs():
     return redirect(url_for('index'))
 
 cycle_lock = threading.Lock()
+bm_slots = threading.BoundedSemaphore(3)  # eyni anda ən çox 3 xarici sorğu (512 MB RAM üçün)
 last_run = {}  # tapşırığın son işləmə vaxtı
 
 def due(key, seconds):
@@ -2710,6 +2719,15 @@ def copy_source_products(src, dst, conn, limit=10):
             break
     return made
 
+def prune_history():
+    """90 gündən köhnə qiymət tarixçəsini silir (cədvəl sonsuz böyüməsin)."""
+    conn = get_db()
+    try:
+        conn.execute("DELETE FROM price_history WHERE at < NOW() - INTERVAL '90 days'")
+        conn.commit()
+    finally:
+        conn.close()
+
 def run_cycle(only_user=None):
     if not cycle_lock.acquire(blocking=False):
         return 0
@@ -2723,6 +2741,7 @@ def run_cycle(only_user=None):
         if bak_hour == 5:
             tasks.append(("limit yeniləmə", 20 * 3600, refresh_limits))
         tasks.append(("limit ilk", 300, lambda: refresh_limits(only_missing=True)))
+        tasks.append(("tarix təmizlənməsi", 24 * 3600, prune_history))
         for title, every, task in tasks:
             if due(title, every):
                 set_loop_status(f"{title} yoxlanır")
@@ -2775,13 +2794,17 @@ def run_cycle(only_user=None):
                 # səhifələr paralel oxunur (DB yazışı yalnız ardıcıl olaraq edilir)
                 def fetch(p):
                     try:
-                        return p['id'], parse_competitors(p['product_url'], own, smap[p['store_id']]['merchant_uuid'], p['offer_id'])
+                        with bm_slots:
+                            return p['id'], parse_competitors(p['product_url'], own, smap[p['store_id']]['merchant_uuid'], p['offer_id'])
                     except Exception as e:
                         return p['id'], {"own_price": 0.0, "competitors": [], "error": f"Səhifə xətası: {type(e).__name__}"}
                 pages = {}
-                with ThreadPoolExecutor(max_workers=8) as pool:
-                    for pid, info in pool.map(fetch, todo):
-                        pages[pid] = info
+                # məhsullar 40-lıq batch-lərlə oxunur, hər batch-dən sonra yaddaş təmizlənir
+                for i in range(0, len(todo), 40):
+                    with ThreadPoolExecutor(max_workers=3) as pool:
+                        for pid, info in pool.map(fetch, todo[i:i + 40]):
+                            pages[pid] = info
+                    gc.collect()
                 for p in todo:
                     checked += 1
                     set_loop_status(f"məhsul yoxlanır: {p['name'][:40]}")
@@ -2791,6 +2814,8 @@ def run_cycle(only_user=None):
                     except Exception as e:
                         conn.rollback()
                         errors.append(f"məhsul {p['id']}: {e}")
+                pages.clear()
+                gc.collect()
         finally:
             conn.close()
         set_loop_status(f"dövr bitdi: {checked} məhsul yoxlandı, {upd} qiymət dəyişdi" + (f". Xəta: {'; '.join(errors)[:300]}" if errors else ""))
@@ -2814,6 +2839,12 @@ def auto_loop():
             set_loop_status(f"dövr xətası: {e}"[:300])
         time.sleep(interval)
 
+def _bg_cycle(only_user):
+    try:
+        run_cycle(only_user)
+    except Exception as e:
+        set_loop_status(f"əl ilə yoxlama xətası: {e}"[:300])
+
 @app.route('/run-bot')
 def run_bot():
     key = os.environ.get("CRON_KEY")
@@ -2821,10 +2852,12 @@ def run_bot():
     me = current_user()
     if not is_cron and not me:
         return redirect(url_for('index'))
-    upd = run_cycle(None if is_cron or me['role'] == 'admin' else me['id'])
+    only_user = None if is_cron or me['role'] == 'admin' else me['id']
+    # yoxlama arxa planda gedir ki, səhifə donmasın; nəticə paneldə 'dövr statusu'nda görünür
+    threading.Thread(target=_bg_cycle, args=(only_user,), daemon=True).start()
     if request.args.get('cron') == '1':
-        return {"status": "ok", "updated": upd}
-    flash(f"Yoxlama bitdi! {upd} məhsul yeniləndi.")
+        return {"status": "started"}
+    flash("Yoxlama arxa planda başladı. Nəticə panelin dövr statusunda görünəcək.")
     return redirect(url_for('index'))
 
 loop_started = threading.Event()

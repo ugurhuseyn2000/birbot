@@ -1168,6 +1168,64 @@ def get_warehouses(st):
 def store_default_warehouse(sid):
     return get_setting(f"wh_{sid}", "")
 
+def auto_warehouse(st):
+    """Avtomatik qəbul üçün anbar: əvvəl saxlanılan standart, yoxsa 'Heydər Əliyev ... Xırdalan' anbarı."""
+    wid = store_default_warehouse(st['id'])
+    if wid:
+        return wid
+    items, _ = get_warehouses(st)
+    for w in items:
+        lab = (w.get("label") or "").lower()
+        if "heyd" in lab and "xirdalan" in lab:
+            return w["id"]
+    return ""
+
+def auto_process_order(st, oid, wid):
+    """Sifarişi qəbul et → anbar → qutu → qablaşdırmanı yekunlaşdır → Təhvilə hazırdır."""
+    ok, _ = put_order_state(st, oid, "ON_PACKING")
+    if not ok:
+        return False
+    r = order_api(st, "POST", f"orders/{oid}/shipments", json={"warehouse_id": wid})
+    if r.status_code not in (200, 201, 204):
+        return False
+    items, number = raw_line_items(st, oid)
+    shid = first_shipment_id(st, oid)
+    if not items or not number or not shid:
+        return False
+    now = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    items = [dict(i, insertedToBoxAt=now) for i in items]
+    body = [{"number": "00" + number + "-01", "line_items": items, "type": "UNSPECIFIED"}]
+    r = order_api(st, "POST", f"orders/{oid}/shipments/{shid}/boxes", json=body)
+    if r.status_code not in (200, 201, 204):
+        return False
+    ok, _ = put_order_state(st, oid, "READY_FOR_PICKUP")
+    return ok
+
+def auto_accept_store(st):
+    """10 dəqiqədən çox qəbul edilməmiş yeni sifarişləri avtomatik işləyir."""
+    wid = auto_warehouse(st)
+    if not wid:
+        return 0
+    rows, _, err = fetch_orders(st, ["PARTNER_CONFIRMATION"], 1, per_page=50)
+    if err:
+        return 0
+    cutoff = datetime.utcnow() - timedelta(minutes=10)
+    done = 0
+    for o in rows:
+        if o["code"] != "PARTNER_CONFIRMATION":
+            continue
+        try:
+            created = datetime.fromisoformat(str(o["created"]).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if created.tzinfo is not None:
+            created = created.replace(tzinfo=None) - created.utcoffset()
+        if created > cutoff:
+            continue
+        if auto_process_order(st, o["id"], wid):
+            done += 1
+    return done
+
 @app.route('/store/<int:sid>/partner-info')
 @login_required
 def store_partner_info(sid):
@@ -2333,6 +2391,11 @@ def run_cycle(only_user=None):
                     continue
                 stores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (u['id'],)).fetchall()
                 for st in stores:
+                    if st['bearer_token'] and store_active(st, today) and due(f"auto-{st['id']}", 120):
+                        try:
+                            auto_accept_store(st)
+                        except Exception as e:
+                            errors.append(f"avto qəbul {st['id']}: {type(e).__name__}")
                     if st['bearer_token'] and due(f"stock-{st['id']}", 60):
                         try:
                             refresh_stock(st, st['bearer_token'], conn)

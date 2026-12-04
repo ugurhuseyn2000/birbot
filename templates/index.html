@@ -291,8 +291,10 @@ async function loadLimits(){
           const red=p.sla_zone==='red'||p.limit_zone==='red';
           td.append(h('div',{class:'muted',style:'margin-top:6px;'+(red?'color:var(--red)':''),text:'Reytinq '+p.rating+'%'+(p.limit_zone?' · '+p.limit_zone:'')}));
           if(p.active===false)td.append(h('div',{class:'muted',style:'font-size:11px',text:'Birmarket: deaktiv'+(p.reason?' ('+p.reason+')':'')}));
+        }else{
+          td.append(h('div',{class:'muted',style:'font-size:11px',text:'Reytinq: '+p.error}));
         }
-      }catch(e){}
+      }catch(e){td.append(h('div',{class:'muted',style:'font-size:11px',text:'Reytinq yüklənmədi'}))}
     }catch(e){td.textContent='—'}
   }
 }

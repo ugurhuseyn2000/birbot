@@ -2871,9 +2871,11 @@ def start_auto_loop():
 def ensure_auto_loop():
     start_auto_loop()
 
-# ---------- Telegram bot (webhook, yalnız icazəli ID-lər) ----------
+# ---------- Telegram bot (webhook, yalnız icazəli ID-lər, düymələrlə) ----------
 TG_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 TG_OWNER = os.environ.get("TELEGRAM_OWNER", "admin")  # bot hansı hesabın mağazalarında işləyir
+TG_STATE = {}   # tg_id -> gözlənilən əməliyyat (maya və ya marja dəyəri)
+TG_PAGE = 8     # bir səhifədə məhsul sayı
 
 def tg_admin_ids():
     return {x.strip() for x in os.environ.get("TELEGRAM_ADMIN_IDS", "").split(",") if x.strip()}
@@ -2891,9 +2893,20 @@ def tg_api(method, **payload):
         print("Telegram xətası:", e)
         return None
 
-def tg_send(chat_id, text):
-    for i in range(0, len(text), 3900):  # Telegram mesajı 4096 simvoldan uzun ola bilməz
-        tg_api("sendMessage", chat_id=chat_id, text=text[i:i + 3900], disable_web_page_preview=True)
+def tg_kb(rows):
+    return {"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in row] for row in rows]}
+
+def tg_show(chat_id, text, rows=None, mid=None):
+    payload = {"chat_id": chat_id, "text": text[:3900], "disable_web_page_preview": True}
+    if rows:
+        payload["reply_markup"] = tg_kb(rows)
+    if mid:
+        tg_api("editMessageText", message_id=mid, **payload)
+    else:
+        tg_api("sendMessage", **payload)
+
+def tg_send(chat_id, text, rows=None):
+    tg_show(chat_id, text, rows)
 
 def tg_owner_id(conn):
     row = conn.execute("SELECT id FROM users WHERE username=?", (TG_OWNER,)).fetchone()
@@ -2918,79 +2931,128 @@ def tg_update_price_fields(conn, uid, pid, cost=None, mval=None, mtype=None):
 def tg_num(v):
     return float(str(v).replace(",", "."))
 
-TG_HELP = ("Komandalar:\n"
-           "/stores — mağazaların siyahısı\n"
-           "/products <mağaza_id> — məhsullar\n"
-           "/product <məhsul_id> — məhsulun təfərrüatı\n"
-           "/cost <məhsul_id> <maya> — maya qiymətini yaz\n"
-           "/margin <məhsul_id> <dəyər> <azn|pct> — marjanı yaz\n"
-           "/id — öz Telegram ID-niz")
+def tg_menu(chat_id, mid=None):
+    tg_show(chat_id, "Əsas menyu:", [[("🏬 Mağazalar", "stores")]], mid)
+
+def tg_stores(conn, uid, chat_id, mid=None):
+    rows = conn.execute("SELECT id, name FROM stores_v2 WHERE user_id=? ORDER BY id", (uid,)).fetchall()
+    if not rows:
+        return tg_show(chat_id, "Mağaza yoxdur", [[("🏠 Menyu", "menu")]], mid)
+    kb = [[(r['name'][:40], f"st:{r['id']}:0")] for r in rows]
+    kb.append([("🏠 Menyu", "menu")])
+    tg_show(chat_id, "Mağazanı seçin:", kb, mid)
+
+def tg_products(conn, uid, chat_id, mid, sid, page):
+    st = conn.execute("SELECT name FROM stores_v2 WHERE id=? AND user_id=?", (sid, uid)).fetchone()
+    if not st:
+        return tg_show(chat_id, "Mağaza tapılmadı", [[("⬅️ Mağazalar", "stores")]], mid)
+    total = conn.execute("SELECT COUNT(*) AS n FROM products_v2 WHERE user_id=? AND store_id=?", (uid, sid)).fetchone()['n']
+    rows = conn.execute("SELECT id, name, cost_price FROM products_v2 WHERE user_id=? AND store_id=? ORDER BY id LIMIT ? OFFSET ?",
+                        (uid, sid, TG_PAGE, page * TG_PAGE)).fetchall()
+    kb = [[(f"{r['name'][:36]} | maya {r['cost_price']}", f"pr:{r['id']}")] for r in rows]
+    nav = []
+    if page > 0:
+        nav.append(("◀️ Əvvəlki", f"st:{sid}:{page - 1}"))
+    if (page + 1) * TG_PAGE < total:
+        nav.append(("Növbəti ▶️", f"st:{sid}:{page + 1}"))
+    if nav:
+        kb.append(nav)
+    kb.append([("⬅️ Mağazalar", "stores"), ("🏠 Menyu", "menu")])
+    text = f"{st['name']} — {total} məhsul (səhifə {page + 1})" if total else f"{st['name']} — məhsul yoxdur"
+    tg_show(chat_id, text, kb, mid)
+
+def tg_product(conn, uid, chat_id, mid, pid):
+    r = conn.execute("SELECT * FROM products_v2 WHERE id=? AND user_id=?", (pid, uid)).fetchone()
+    if not r:
+        return tg_show(chat_id, "Məhsul tapılmadı", [[("⬅️ Mağazalar", "stores")]], mid)
+    text = (f"{r['name']}\n\nKod: {r['offer_id']}\nCari qiymət: {r['current_price']}\nRəqib: {r['competitor_price']}\n"
+            f"Maya: {r['cost_price']}\nMarja: {r['margin_val']} {'₼' if r['margin_type'] == 'azn' else '%'}\n"
+            f"Minimum qiymət: {r['min_allowed_price']}\nStatus: {r['last_status']}")
+    kb = [[("💰 Maya yaz", f"cost:{pid}"), ("📈 Marja yaz", f"mar:{pid}")],
+          [("⬅️ Məhsullar", f"st:{r['store_id']}:0"), ("🏠 Menyu", "menu")]]
+    tg_show(chat_id, text, kb, mid)
+
+def tg_text_input(conn, uid, chat_id, tg_id, text):
+    st = TG_STATE.get(tg_id)
+    if not st:
+        return False
+    try:
+        value = tg_num(text)
+    except ValueError:
+        tg_send(chat_id, "Yalnız rəqəm yazın (məs. 12.50). Ləğv etmək üçün menyudan çıxın.")
+        return True
+    if value < 0:
+        tg_send(chat_id, "Mənfi dəyər olmaz.")
+        return True
+    TG_STATE.pop(tg_id, None)
+    if st["act"] == "cost":
+        _, err = tg_update_price_fields(conn, uid, st["pid"], cost=value)
+    else:
+        _, err = tg_update_price_fields(conn, uid, st["pid"], mval=value, mtype=st["mtype"])
+    if err:
+        tg_send(chat_id, err)
+        return True
+    tg_send(chat_id, "✅ Yadda saxlanıldı")
+    tg_product(conn, uid, chat_id, None, st["pid"])
+    return True
+
+def tg_callback(cq):
+    tg_api("answerCallbackQuery", callback_query_id=cq["id"])
+    chat_id = cq["message"]["chat"]["id"]
+    mid = cq["message"]["message_id"]
+    tg_id = str(cq["from"]["id"])
+    if tg_id not in tg_admin_ids():
+        return tg_send(chat_id, "İcazə yoxdur")
+    TG_STATE.pop(tg_id, None)
+    data = cq.get("data", "")
+    parts = data.split(":")
+    conn = get_db()
+    try:
+        uid = tg_owner_id(conn)
+        if uid is None:
+            return tg_send(chat_id, "Hesab tapılmadı")
+        if data == "menu":
+            return tg_menu(chat_id, mid)
+        if data == "stores":
+            return tg_stores(conn, uid, chat_id, mid)
+        if parts[0] == "st":
+            return tg_products(conn, uid, chat_id, mid, int(parts[1]), int(parts[2]))
+        if parts[0] == "pr":
+            return tg_product(conn, uid, chat_id, mid, int(parts[1]))
+        if parts[0] == "cost":
+            TG_STATE[tg_id] = {"act": "cost", "pid": int(parts[1])}
+            return tg_show(chat_id, "Maya qiymətini yazın (məs. 12.50):", [[("❌ Ləğv et", f"pr:{parts[1]}")]], mid)
+        if parts[0] == "mar":
+            return tg_show(chat_id, "Marja növünü seçin:",
+                           [[("₼ manat", f"mt:{parts[1]}:azn"), ("% faiz", f"mt:{parts[1]}:pct")],
+                            [("❌ Ləğv et", f"pr:{parts[1]}")]], mid)
+        if parts[0] == "mt":
+            TG_STATE[tg_id] = {"act": "margin", "pid": int(parts[1]), "mtype": parts[2]}
+            return tg_show(chat_id, "Marja dəyərini yazın (məs. 2.5):", [[("❌ Ləğv et", f"pr:{parts[1]}")]], mid)
+        return tg_menu(chat_id, mid)
+    finally:
+        conn.close()
 
 def tg_handle(msg):
     chat_id = msg["chat"]["id"]
     tg_id = str(msg.get("from", {}).get("id", ""))
     text = (msg.get("text") or "").strip()
-    if not text.startswith("/"):
+    if not text:
         return
-    parts = text.split()
-    cmd = parts[0].split("@")[0].lower()
-    args = parts[1:]
-    if cmd == "/id":
+    if text.split()[0].split("@")[0].lower() == "/id":
         return tg_send(chat_id, f"Sizin Telegram ID: {tg_id}")
     if tg_id not in tg_admin_ids():
         return tg_send(chat_id, f"İcazə yoxdur. Bu ID-ni TELEGRAM_ADMIN_IDS-ə əlavə edin: {tg_id}")
-    if cmd in ("/start", "/help"):
-        return tg_send(chat_id, TG_HELP)
-
+    if text.startswith("/"):
+        TG_STATE.pop(tg_id, None)
+        return tg_menu(chat_id)
     conn = get_db()
     try:
         uid = tg_owner_id(conn)
         if uid is None:
             return tg_send(chat_id, f"'{TG_OWNER}' istifadəçisi tapılmadı")
-
-        if cmd == "/stores":
-            rows = conn.execute("SELECT id, name FROM stores_v2 WHERE user_id=? ORDER BY id", (uid,)).fetchall()
-            if not rows:
-                return tg_send(chat_id, "Mağaza yoxdur")
-            return tg_send(chat_id, "\n".join(f"{r['id']} — {r['name']}" for r in rows))
-
-        if cmd == "/products":
-            if not args or not args[0].isdigit():
-                return tg_send(chat_id, "İstifadə: /products <mağaza_id>")
-            rows = conn.execute("SELECT id, name, cost_price, min_allowed_price FROM products_v2 WHERE user_id=? AND store_id=? ORDER BY id LIMIT 40",
-                                (uid, int(args[0]))).fetchall()
-            if not rows:
-                return tg_send(chat_id, "Bu mağazada məhsul yoxdur")
-            return tg_send(chat_id, "\n".join(f"#{r['id']} {r['name'][:45]} | maya {r['cost_price']} | min {r['min_allowed_price']}" for r in rows))
-
-        if cmd == "/product":
-            if not args or not args[0].isdigit():
-                return tg_send(chat_id, "İstifadə: /product <məhsul_id>")
-            r = conn.execute("SELECT * FROM products_v2 WHERE id=? AND user_id=?", (int(args[0]), uid)).fetchone()
-            if not r:
-                return tg_send(chat_id, "Məhsul tapılmadı")
-            return tg_send(chat_id, (f"{r['name']}\nKod: {r['offer_id']}\nCari qiymət: {r['current_price']}\n"
-                                     f"Rəqib: {r['competitor_price']}\nMaya: {r['cost_price']}\n"
-                                     f"Marja: {r['margin_val']} {'₼' if r['margin_type'] == 'azn' else '%'}\n"
-                                     f"Minimum qiymət: {r['min_allowed_price']}\nStatus: {r['last_status']}\n{r['product_url']}"))
-
-        if cmd == "/cost":
-            if len(args) < 2 or not args[0].isdigit():
-                return tg_send(chat_id, "İstifadə: /cost <məhsul_id> <maya>")
-            min_p, err = tg_update_price_fields(conn, uid, int(args[0]), cost=tg_num(args[1]))
-            if err:
-                return tg_send(chat_id, err)
-            return tg_send(chat_id, f"Maya yeniləndi. Minimum qiymət: {min_p}")
-
-        if cmd == "/margin":
-            if len(args) < 3 or not args[0].isdigit() or args[2] not in ("azn", "pct"):
-                return tg_send(chat_id, "İstifadə: /margin <məhsul_id> <dəyər> <azn|pct>")
-            min_p, err = tg_update_price_fields(conn, uid, int(args[0]), mval=tg_num(args[1]), mtype=args[2])
-            if err:
-                return tg_send(chat_id, err)
-            return tg_send(chat_id, f"Marja yeniləndi. Minimum qiymət: {min_p}")
-
-        return tg_send(chat_id, "Naməlum komanda.\n\n" + TG_HELP)
+        if not tg_text_input(conn, uid, chat_id, tg_id, text):
+            tg_menu(chat_id)
     finally:
         conn.close()
 
@@ -2999,12 +3061,17 @@ def telegram_webhook(secret):
     if not TG_TOKEN or not hmac.compare_digest(secret, tg_secret()):
         abort(404)
     update = request.get_json(silent=True) or {}
-    msg = update.get("message")
-    if msg:
-        try:
-            tg_handle(msg)
-        except Exception as e:
-            tg_send(msg["chat"]["id"], f"Xəta: {str(e)[:200]}")
+    try:
+        if update.get("callback_query"):
+            tg_callback(update["callback_query"])
+        elif update.get("message"):
+            tg_handle(update["message"])
+    except Exception as e:
+        print("Telegram xəta:", e)
+        src = update.get("callback_query") or update.get("message") or {}
+        chat = (src.get("message") or src).get("chat", {}).get("id")
+        if chat:
+            tg_send(chat, f"Xəta: {str(e)[:200]}")
     return "ok"
 
 @app.route('/telegram/set-webhook')
@@ -3013,7 +3080,7 @@ def telegram_set_webhook():
     if not TG_TOKEN:
         return jsonify({"ok": False, "error": "TELEGRAM_BOT_TOKEN təyin olunmayıb"}), 400
     url = request.host_url.rstrip('/').replace('http://', 'https://') + f"/telegram/{tg_secret()}"
-    return jsonify(tg_api("setWebhook", url=url, allowed_updates=["message"]) or {"ok": False})
+    return jsonify(tg_api("setWebhook", url=url, allowed_updates=["message", "callback_query"]) or {"ok": False})
 
 
 if __name__ == '__main__':

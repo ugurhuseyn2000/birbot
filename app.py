@@ -1847,8 +1847,11 @@ def fetch_bm_notifications(st):
         return None
     items = find_list(data) or []
     if not items:
+        raw = data.get("data") if isinstance(data, dict) else data
+        if raw in ([], {}, None, ""):
+            return [], ""  # oxunmamış bildiriş yoxdur
         keys = list(data.keys())[:8] if isinstance(data, dict) else type(data).__name__
-        return [], f"Bildiriş tapılmadı. Cavabın sahələri: {keys}"
+        return [], f"Bildiriş formatı tanınmadı. Cavabın sahələri: {keys}"
     out = []
     for n in items:
         if not isinstance(n, dict):

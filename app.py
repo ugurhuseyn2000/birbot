@@ -2741,6 +2741,7 @@ def run_cycle(only_user=None):
         if bak_hour == 5:
             tasks.append(("limit yeniləmə", 20 * 3600, refresh_limits))
         tasks.append(("limit ilk", 300, lambda: refresh_limits(only_missing=True)))
+        tasks.append(("limit canlı", 600, lambda: refresh_limits(only_missing=False)))  # hər 10 dəqiqədə: limit doluraq deaktiv olsun
         tasks.append(("tarix təmizlənməsi", 24 * 3600, prune_history))
         for title, every, task in tasks:
             if due(title, every):

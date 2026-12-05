@@ -2935,8 +2935,10 @@ def tg_menu(chat_id, mid=None):
     tg_show(chat_id, "Əsas menyu:", [
         [("🆕 Yeni sifarişlər", "ov:new")],
         [("📦 Qablaşdırmada", "ov:packing"), ("🚚 Təhvilə hazır", "ov:pickup")],
-        [("🔔 Bildirişlər", "notif")],
-        [("🏬 Mağazalar və məhsullar", "stores")],
+        [("💬 Söhbətlər", "chats"), ("🔔 Bildirişlər", "notif")],
+        [("📊 Bazar araşdırması", "mk:month"), ("📈 Analitika", "an:month")],
+        [("🏬 Mağazalar və məhsullar", "stores"), ("🏪 Mağaza vəziyyəti", "sst")],
+        [("⚙️ Hesab", "acc")],
     ], mid)
 
 def tg_stores(conn, uid, chat_id, mid=None):
@@ -2981,6 +2983,16 @@ def tg_text_input(conn, uid, chat_id, tg_id, text):
     st = TG_STATE.get(tg_id)
     if not st:
         return False
+    if st["act"] == "reply":
+        TG_STATE.pop(tg_id, None)
+        stx = conn.execute("SELECT * FROM stores_v2 WHERE id=? AND user_id=?", (st["sid"], uid)).fetchone()
+        try:
+            send_chat_message(stx, st["conv"], text[:1000])
+            tg_send(chat_id, "✅ Göndərildi")
+        except Exception as e:
+            tg_send(chat_id, f"❌ Göndərilmədi: {str(e)[:100]}")
+        tg_chat_view(conn, uid, chat_id, None, st["sid"], st["conv"])
+        return True
     try:
         value = tg_num(text)
     except ValueError:
@@ -3077,6 +3089,105 @@ def tg_notifications(conn, uid, chat_id, mid=None):
         text += "\n\n" + "\n".join(errors)
     tg_show(chat_id, text, [[("🔄 Yenilə", "notif")], [("🏠 Menyu", "menu")]], mid)
 
+TG_PERIOD = {"day": ("Bugün", 1), "week": ("Həftə", 7), "month": ("Ay", 30)}
+
+def tg_owner(conn, uid):
+    return conn.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+
+def tg_period_rows(conn, uid, period):
+    days = TG_PERIOD[period][1]
+    today = (datetime.utcnow() + timedelta(hours=4)).date()
+    start = today - timedelta(days=days - 1)
+    out = []
+    for o in orders_since(tg_owner(conn, uid), 31):
+        if o.get("cancelled"):
+            continue
+        d = _baku(o)
+        if d is not None and start <= d.date() <= today:
+            out.append(o)
+    return out
+
+def tg_period_kb(prefix, cur):
+    return [[(("• " if k == cur else "") + v[0], f"{prefix}:{k}") for k, v in TG_PERIOD.items()]]
+
+def tg_market(conn, uid, chat_id, mid, period):
+    agg, tot = {}, {"qty": 0, "rev": 0.0, "orders": 0}
+    for o in tg_period_rows(conn, uid, period):
+        tot["orders"] += 1
+        for i in o["items"]:
+            q = int(i["qty"] or 0)
+            pr = float(i["price"] or 0)
+            key = i["offer_id"] or i["name"]
+            a = agg.setdefault(key, {"name": i["name"], "qty": 0, "rev": 0.0})
+            a["qty"] += q
+            a["rev"] += pr * q
+            tot["qty"] += q
+            tot["rev"] += pr * q
+    items = sorted(agg.values(), key=lambda a: (a["qty"], a["rev"]), reverse=True)[:10]
+    lines = [f"{i + 1}. {a['name'][:40]} — {a['qty']} əd · {a['rev']:.2f} ₼" for i, a in enumerate(items)]
+    text = (f"Bazar araşdırması — ən çox satılanlar ({TG_PERIOD[period][0]})\n(yalnız sizin mağazalarınız)\n"
+            f"Sifariş: {tot['orders']} · Məhsul: {tot['qty']} · Gəlir: {tot['rev']:.2f} ₼\n\n" + ("\n".join(lines) if lines else "Bu dövrdə satış yoxdur"))
+    tg_show(chat_id, text, tg_period_kb("mk", period) + [[("🏠 Menyu", "menu")]], mid)
+
+def tg_summary(conn, uid, chat_id, mid, period):
+    rows = tg_period_rows(conn, uid, period)
+    k = profit_calc(tg_owner(conn, uid), rows) or {}
+    qty = sum(int(i["qty"] or 0) for o in rows for i in o["items"])
+    rev = sum(float(i["price"] or 0) * int(i["qty"] or 0) for o in rows for i in o["items"])
+    text = (f"Analitika ({TG_PERIOD[period][0]})\nSifariş: {len(rows)}\nSatılan məhsul: {qty}\nGəlir: {rev:.2f} ₼\n"
+            f"Maya (məlum olanlar): {k.get('cost', 0)} ₼\nKomissiya: {k.get('fee', 0)} ₼\n"
+            f"Xalis gəlir: {k.get('net', 0)} ₼\n(logistika daxil deyil)")
+    tg_show(chat_id, text, tg_period_kb("an", period) + [[("🏠 Menyu", "menu")]], mid)
+
+def tg_store_status(conn, uid, chat_id, mid=None):
+    lines = []
+    for st in tg_active_stores(conn, uid):
+        L = store_limits(st['id'])
+        if not L:
+            lines.append(f"{st['name']}: məlumat yoxdur (hər gün 05:00-da yenilənir)")
+            continue
+        pause = " · ⛔ Deaktiv (limit)" if L.get("paused") else ""
+        lines.append(f"{st['name']}{pause}\nLimit: {L.get('count', '-')} / {L.get('limit', '-')}\n"
+                     f"Reytinq: {L.get('rating', '-')}% · {L.get('sla_zone') or '-'} / {L.get('limit_zone') or '-'}")
+    tg_show(chat_id, "\n\n".join(lines) or "Mağaza yoxdur", [[("🏠 Menyu", "menu")]], mid)
+
+def tg_account(conn, uid, chat_id, mid=None):
+    u = tg_owner(conn, uid)
+    text = (f"Hesab: {u['username']}\nRol: {u['role']}\nBitmə tarixi: {u['expires_at'] or '-'}\n"
+            f"Tarif: {get_setting('tariff_status', 'məlumat yoxdur')}")
+    tg_show(chat_id, text, [[("🏠 Menyu", "menu")]], mid)
+
+def tg_chats(conn, uid, chat_id, mid=None):
+    stores = tg_active_stores(conn, uid)
+    items, errors = [], []
+    if stores:
+        with ThreadPoolExecutor(max_workers=min(len(stores), 3)) as pool:
+            for st, (found, err) in zip(stores, pool.map(fetch_bm_chats, stores)):
+                items.extend(found)
+                if err:
+                    errors.append(f"{st['name']}: {err}")
+    items.sort(key=lambda c: (c["unread"], c["date"] or ""), reverse=True)
+    kb = [[(f"{'🔴 ' if c['unread'] else ''}{str(c['buyer'] or 'Alıcı')[:18]} · {str(c['text'] or '')[:22]}", f"ch:{c['sid']}:{c['conv']}")] for c in items[:15]]
+    kb.append([("🔄 Yenilə", "chats"), ("🏠 Menyu", "menu")])
+    text = f"Söhbətlər: {len(items)}" if items else "Söhbət yoxdur"
+    if errors:
+        text += "\n" + "\n".join(errors)
+    tg_show(chat_id, text, kb, mid)
+
+def tg_chat_view(conn, uid, chat_id, mid, sid, conv):
+    st = conn.execute("SELECT * FROM stores_v2 WHERE id=? AND user_id=?", (sid, uid)).fetchone()
+    if not st:
+        return tg_show(chat_id, "Mağaza tapılmadı", [[("🏠 Menyu", "menu")]], mid)
+    msgs, err = fetch_chat_messages(st, conv)
+    if msgs and any(m.get("sender_type") == "CUSTOMER" for m in msgs):
+        try:
+            mark_chat_read(st, conv, max(m.get("seq") or 0 for m in msgs))
+        except Exception:
+            pass
+    lines = [f"{'Siz' if m.get('sender_type') == 'SUPPLIER' else 'Alıcı'}: {m.get('body') or ''}" for m in msgs[-10:]]
+    text = "\n".join(lines) or (err or "Mesaj yoxdur")
+    tg_show(chat_id, text, [[("✍️ Cavab yaz", f"cr:{sid}:{conv}")], [("⬅️ Söhbətlər", "chats"), ("🏠 Menyu", "menu")]], mid)
+
 def tg_callback(cq):
     tg_api("answerCallbackQuery", callback_query_id=cq["id"])
     chat_id = cq["message"]["chat"]["id"]
@@ -3108,6 +3219,21 @@ def tg_callback(cq):
             return tg_order_confirm(conn, uid, chat_id, mid, int(parts[1]), parts[2])
         if data == "notif":
             return tg_notifications(conn, uid, chat_id, mid)
+        if data == "chats":
+            return tg_chats(conn, uid, chat_id, mid)
+        if parts[0] == "ch":
+            return tg_chat_view(conn, uid, chat_id, mid, int(parts[1]), parts[2])
+        if parts[0] == "cr":
+            TG_STATE[tg_id] = {"act": "reply", "sid": int(parts[1]), "conv": parts[2]}
+            return tg_show(chat_id, "Cavab mətnini yazın:", [[("❌ Ləğv et", f"ch:{parts[1]}:{parts[2]}")]], mid)
+        if parts[0] == "mk" and parts[1] in TG_PERIOD:
+            return tg_market(conn, uid, chat_id, mid, parts[1])
+        if parts[0] == "an" and parts[1] in TG_PERIOD:
+            return tg_summary(conn, uid, chat_id, mid, parts[1])
+        if data == "sst":
+            return tg_store_status(conn, uid, chat_id, mid)
+        if data == "acc":
+            return tg_account(conn, uid, chat_id, mid)
         if parts[0] == "cost":
             TG_STATE[tg_id] = {"act": "cost", "pid": int(parts[1])}
             return tg_show(chat_id, "Maya qiymətini yazın (məs. 12.50):", [[("❌ Ləğv et", f"pr:{parts[1]}")]], mid)

@@ -1456,7 +1456,10 @@ def order_card(sid, oid):
     if not o:
         abort(404)
     whs, wh_err = get_warehouses(st) if o["is_new"] else ([], "")
-    return render_template("order.html", o=o, whs=whs, wh_default=store_default_warehouse(sid), history=order_history(st, oid), site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"))
+    conn = get_db()
+    item_links = {r['offer_id']: r['product_url'] for r in conn.execute("SELECT offer_id, product_url FROM products_v2 WHERE store_id=? AND user_id=?", (sid, session['user_id'])).fetchall()}
+    conn.close()
+    return render_template("order.html", o=o, whs=whs, wh_default=store_default_warehouse(sid), history=order_history(st, oid), item_links=item_links, site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"))
 
 def birmarket_label(st, o):
     """Birmarketin öz etiket PDF-i: (bytes, mənbə)."""

@@ -2746,7 +2746,11 @@ def heal_store_tokens():
                 _, _, err = fetch_orders(st, PICKUP_STATES, 1, per_page=1)
                 if not err or not any(code in err for code in ("401", "403")):
                     continue
-            res = login_and_sync_birmarket(st['bm_login'], dec(st['bm_password']))
+            pwd = dec(st['bm_password'])
+            if not pwd:
+                set_loop_status(f"{st['name']}: saxlanmış şifrə açılmadı (ENCRYPT_KEY dəyişib ola bilər). Mağazanı yenidən daxil edin.")
+                continue
+            res = login_and_sync_birmarket(st['bm_login'], pwd)
             if res["ok"]:
                 conn.execute("UPDATE stores_v2 SET bearer_token=?, name=? WHERE id=?", (res["token"], res["store_name"], st['id']))
                 conn.commit()

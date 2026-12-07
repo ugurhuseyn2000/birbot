@@ -2719,6 +2719,28 @@ def copy_source_products(src, dst, conn, limit=10):
             break
     return made
 
+def heal_store_tokens():
+    """15 dəqiqədə bir: token 401/403 verirsə, mağaza yenidən daxil olur və yeni token yazılır."""
+    today = datetime.now().strftime("%Y-%m-%d")
+    conn = get_db()
+    try:
+        stores = conn.execute("SELECT s.* FROM stores_v2 s JOIN users u ON u.id = s.user_id WHERE u.is_active=1").fetchall()
+        for st in stores:
+            if not st['bearer_token'] or not store_active(st, today):
+                continue
+            _, _, err = fetch_orders(st, PICKUP_STATES, 1, per_page=1)
+            if not err or not any(code in err for code in ("401", "403")):
+                continue
+            res = login_and_sync_birmarket(st['bm_login'], dec(st['bm_password']))
+            if res["ok"]:
+                conn.execute("UPDATE stores_v2 SET bearer_token=?, name=? WHERE id=?", (res["token"], res["store_name"], st['id']))
+                conn.commit()
+                set_loop_status(f"{st['name']}: token avtomatik yeniləndi")
+            else:
+                set_loop_status(f"{st['name']}: avtomatik giriş alınmadı: {res.get('msg', '')[:120]}")
+    finally:
+        conn.close()
+
 def prune_history():
     """90 gündən köhnə qiymət tarixçəsini silir (cədvəl sonsuz böyüməsin)."""
     conn = get_db()
@@ -2743,6 +2765,8 @@ def run_cycle(only_user=None):
         tasks.append(("limit ilk", 300, lambda: refresh_limits(only_missing=True)))
         tasks.append(("limit canlı", 600, lambda: refresh_limits(only_missing=False)))  # hər 10 dəqiqədə: limit doluraq deaktiv olsun
         tasks.append(("tarix təmizlənməsi", 24 * 3600, prune_history))
+        tasks.append(("token yoxlama", 900, heal_store_tokens))
+        tasks.append(("rədd siyahısı sıfırlanır", 3600, lambda: rejected_passwords.clear()))  # müvəqqəti xətalar üçün yenidən cəhd
         for title, every, task in tasks:
             if due(title, every):
                 set_loop_status(f"{title} yoxlanır")

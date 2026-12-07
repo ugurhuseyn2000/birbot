@@ -2739,13 +2739,12 @@ def heal_store_tokens():
             if not st['bearer_token'] or not store_active(st, today):
                 continue
             exp = token_expiry(st['bearer_token'])
-            if exp:
-                if exp - time.time() > 1200:
-                    continue
-            else:
-                _, _, err = fetch_orders(st, PICKUP_STATES, 1, per_page=1)
-                if not err or not any(code in err for code in ("401", "403")):
-                    continue
+            _, _, oerr = fetch_orders(st, PICKUP_STATES, 1, per_page=1)  # sifariş API-si
+            _, cerr = fetch_bm_chats(st)  # söhbət API-si (mp-chat) ayrıca yoxlanır
+            bad = any(code in f"{oerr or ''} {cerr or ''}" for code in ("401", "403"))
+            expiring = bool(exp) and exp - time.time() <= 1200
+            if not bad and not expiring:
+                continue
             pwd = dec(st['bm_password'])
             if not pwd:
                 set_loop_status(f"{st['name']}: saxlanmış şifrə açılmadı (ENCRYPT_KEY dəyişib ola bilər). Mağazanı yenidən daxil edin.")

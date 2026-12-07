@@ -1457,8 +1457,12 @@ def order_card(sid, oid):
         abort(404)
     whs, wh_err = get_warehouses(st) if o["is_new"] else ([], "")
     conn = get_db()
-    item_links = {r['offer_id']: r['product_url'] for r in conn.execute("SELECT offer_id, product_url FROM products_v2 WHERE store_id=? AND user_id=?", (sid, session['user_id'])).fetchall()}
+    rows = conn.execute("SELECT offer_id, name, product_url FROM products_v2 WHERE store_id=? AND user_id=?", (sid, session['user_id'])).fetchall()
     conn.close()
+    item_links = {r['offer_id']: r['product_url'] for r in rows}
+    name_links = {str(r['name'] or '').strip().lower(): r['product_url'] for r in rows}
+    for it in o["items"]:  # əvvəl offer_id, tapılmasa eyni mağazada eyni ad
+        it["link"] = item_links.get(it.get("offer_id")) or name_links.get(str(it.get("name") or "").strip().lower(), "")
     return render_template("order.html", o=o, whs=whs, wh_default=store_default_warehouse(sid), history=order_history(st, oid), item_links=item_links, site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"))
 
 def birmarket_label(st, o):

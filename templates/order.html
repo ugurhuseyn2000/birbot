@@ -21,7 +21,7 @@
  <div>
   <div class="card">
    <h2>Məhsullar</h2>
-   {% for i in o["items"] %}<div class="item">{% if i.img %}{% if item_links.get(i.offer_id) %}<a href="{{ item_links.get(i.offer_id) }}" target="_blank" rel="noopener" title="Birmarket-də bax"><img src="{{ i.img }}" alt="" loading="lazy"></a>{% else %}<img src="{{ i.img }}" alt="" loading="lazy">{% endif %}{% endif %}<div><b>{{ i.name }}</b><div class="muted">{{ i.brand }}{% if i.sku %} · SKU {{ i.sku }}{% endif %}</div><div class="muted">{{ i.price }} ₼ × {{ i.qty }}</div></div></div>{% endfor %}
+   {% for i in o["items"] %}<div class="item">{% if i.img %}{% if item_links.get(i.offer_id) %}<a href="{{ item_links.get(i.offer_id) }}" target="_blank" rel="noopener" title="Birmarket-də bax"><img src="{{ i.img }}" alt="" loading="lazy"></a>{% else %}<img src="{{ i.img }}" alt="" loading="lazy">{% endif %}{% endif %}<div><b>{% if item_links.get(i.offer_id) %}<a href="{{ item_links.get(i.offer_id) }}" target="_blank" rel="noopener" title="Birmarket-də bax">{{ i.name }}</a>{% else %}{{ i.name }}{% endif %}</b><div class="muted">{{ i.brand }}{% if i.sku %} · SKU {{ i.sku }}{% endif %}</div><div class="muted">{{ i.price }} ₼ × {{ i.qty }}</div></div></div>{% endfor %}
   </div>
   {% if history %}<div class="card"><h2>Sifariş tarixçəsi</h2>
    <ul class="tl">{% for when, name in history %}<li><b>{{ name }}</b><div class="muted">{{ when }}</div></li>{% endfor %}</ul>

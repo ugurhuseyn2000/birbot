@@ -2431,7 +2431,7 @@ def update_product(pid):
             (cost, mval, mtype, min_p, "Aktiv (İzlənilir)" if cost > 0 else "Maya daxil edin", pid))
         conn.commit()
     conn.close()
-    return redirect(url_for('index'))
+    return redirect(url_for('index') + f"#prow{pid}")  # saxladıqdan sonra həmin məhsulun sətrində qalır
 
 def parse_tariffs(filename, data):
     """'Alt kategoriya' və 'Tarif' sütunlarını başlığa görə oxuyur."""

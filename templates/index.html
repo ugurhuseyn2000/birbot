@@ -110,7 +110,7 @@
   <tbody>
   {% for p in products %}
   {% set st = p['last_status'] or '' %}
-  <tr data-search="{{ (p['name'] ~ ' ' ~ p['store_name'])|lower }}">
+  <tr id="prow{{ p['id'] }}" data-search="{{ (p['name'] ~ ' ' ~ p['store_name'])|lower }}">
    <td class="name">{{ p['name'] }}<div class="muted">{{ p['store_name'] }} · {{ p['sub_category'] }}<br>{{ p['length_cm'] }}×{{ p['width_cm'] }}×{{ p['height_cm'] }} sm · {{ p['weight_kg'] }} kq</div></td>
    <td data-label="Maya ₼"><input form="p{{ p['id'] }}" type="number" step="0.01" min="0" name="cost_price" value="{{ p['cost_price'] }}"></td>
    <td data-label="Marja"><span class="actions" style="flex-wrap:nowrap"><input form="p{{ p['id'] }}" type="number" step="0.01" name="margin_val" value="{{ p['margin_val'] }}"><select form="p{{ p['id'] }}" name="margin_type"><option value="azn" {% if p['margin_type']=='azn' %}selected{% endif %}>₼</option><option value="pct" {% if p['margin_type']=='pct' %}selected{% endif %}>%</option></select></span></td>

@@ -2719,8 +2719,18 @@ def copy_source_products(src, dst, conn, limit=10):
             break
     return made
 
+def token_expiry(token):
+    """JWT tokenin bitmə vaxtı (unix saniyə). JWT deyilsə None."""
+    try:
+        part = token.replace("Bearer ", "", 1).split(".")[1]
+        part += "=" * (-len(part) % 4)
+        exp = json.loads(base64.urlsafe_b64decode(part)).get("exp")
+        return float(exp) if exp else None
+    except Exception:
+        return None
+
 def heal_store_tokens():
-    """15 dəqiqədə bir: token 401/403 verirsə, mağaza yenidən daxil olur və yeni token yazılır."""
+    """Tokenin bitməsinə 20 dəqiqə qalanda (və ya JWT deyilsə 401 gələndə) mağaza yenidən daxil olur."""
     today = datetime.now().strftime("%Y-%m-%d")
     conn = get_db()
     try:
@@ -2728,9 +2738,14 @@ def heal_store_tokens():
         for st in stores:
             if not st['bearer_token'] or not store_active(st, today):
                 continue
-            _, _, err = fetch_orders(st, PICKUP_STATES, 1, per_page=1)
-            if not err or not any(code in err for code in ("401", "403")):
-                continue
+            exp = token_expiry(st['bearer_token'])
+            if exp:
+                if exp - time.time() > 1200:
+                    continue
+            else:
+                _, _, err = fetch_orders(st, PICKUP_STATES, 1, per_page=1)
+                if not err or not any(code in err for code in ("401", "403")):
+                    continue
             res = login_and_sync_birmarket(st['bm_login'], dec(st['bm_password']))
             if res["ok"]:
                 conn.execute("UPDATE stores_v2 SET bearer_token=?, name=? WHERE id=?", (res["token"], res["store_name"], st['id']))
@@ -2740,6 +2755,11 @@ def heal_store_tokens():
                 set_loop_status(f"{st['name']}: avtomatik giriş alınmadı: {res.get('msg', '')[:120]}")
     finally:
         conn.close()
+
+def token_task():
+    """Hər 15 dəqiqədə bir, saatın başından fərqli dəqiqələrdə (7, 22, 37, 52) işləyir ki, dəqiqə başı yük düşməsin."""
+    if (datetime.utcnow() + timedelta(hours=4)).minute % 15 == 7:
+        heal_store_tokens()
 
 def prune_history():
     """90 gündən köhnə qiymət tarixçəsini silir (cədvəl sonsuz böyüməsin)."""
@@ -2765,7 +2785,7 @@ def run_cycle(only_user=None):
         tasks.append(("limit ilk", 300, lambda: refresh_limits(only_missing=True)))
         tasks.append(("limit canlı", 600, lambda: refresh_limits(only_missing=False)))  # hər 10 dəqiqədə: limit doluraq deaktiv olsun
         tasks.append(("tarix təmizlənməsi", 24 * 3600, prune_history))
-        tasks.append(("token yoxlama", 900, heal_store_tokens))
+        tasks.append(("token yoxlama", 300, token_task))
         tasks.append(("rədd siyahısı sıfırlanır", 3600, lambda: rejected_passwords.clear()))  # müvəqqəti xətalar üçün yenidən cəhd
         for title, every, task in tasks:
             if due(title, every):

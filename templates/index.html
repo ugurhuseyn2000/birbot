@@ -201,7 +201,18 @@ function show(name){
   document.querySelectorAll('#mainnav a[data-tab]').forEach(a=>a.classList.toggle('on',a.dataset.tab===name));
   store.set('tab',name);
 }
-function fromHash(){show((location.hash||'').slice(1)||store.get('tab')||'dashboard')}
+function fromHash(){
+  const h=(location.hash||'').slice(1);
+  // məhsul sətri (#prow123) — məhsullar tabında qalır və həmin sətrə qayıdır
+  const m=h.match(/^prow(\d+)$/);
+  if(m){
+    show('products');
+    const row=document.getElementById('prow'+m[1]);
+    if(row) row.scrollIntoView({block:'center'});
+    return;
+  }
+  show(h||store.get('tab')||'dashboard');
+}
 window.addEventListener('hashchange',fromHash);
 fromHash();
 

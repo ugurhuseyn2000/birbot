@@ -82,6 +82,7 @@ def init_db():
         conn.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS max_months INTEGER DEFAULT 0")
     if not _has_column(conn, "products_v2", "qty"):
         conn.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS qty REAL DEFAULT NULL")
+    conn.execute("CREATE TABLE IF NOT EXISTS product_costs (user_id INTEGER NOT NULL, merchant_uuid TEXT NOT NULL, offer_id TEXT NOT NULL, cost_price REAL DEFAULT 0.0, margin_val REAL DEFAULT 0.0, margin_type TEXT DEFAULT 'azn', PRIMARY KEY (user_id, merchant_uuid, offer_id))")
     conn.execute("CREATE TABLE IF NOT EXISTS price_history (id SERIAL PRIMARY KEY, product_id INTEGER NOT NULL, price REAL, competitor REAL, at TIMESTAMP DEFAULT NOW())")
     if not _has_index(conn, "ph_prod"):
         conn.execute("CREATE INDEX IF NOT EXISTS ph_prod ON price_history(product_id, at)")
@@ -2341,7 +2342,7 @@ def delete_client(cid):
     conn.commit()
     conn.close()
     return redirect(url_for('index'))
-def save_synced_items(conn, uid, sid, items):
+def save_synced_items(conn, uid, sid, items, merchant_uuid=None):
     for it in items:
         ex = conn.execute("SELECT id FROM products_v2 WHERE store_id=? AND offer_id=?", (sid, it["offer_id"])).fetchone()
         purl = f"https://birmarket.az/product/{it['product_id']}" if it["product_id"] else "https://birmarket.az"
@@ -2350,8 +2351,12 @@ def save_synced_items(conn, uid, sid, items):
             conn.execute("UPDATE products_v2 SET name=?, current_price=?, product_url=?, sub_category=?, length_cm=?, width_cm=?, height_cm=?, weight_kg=?, max_months=? WHERE id=?",
                 (it["name"], it["price"], purl, it["sub_category"], it["l"], it["w"], it["h"], kg, it["months"], ex["id"]))
         else:
-            conn.execute("INSERT INTO products_v2 (user_id, store_id, offer_id, product_url, name, sub_category, length_cm, width_cm, height_cm, weight_kg, current_price, max_months) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (uid, sid, it["offer_id"], purl, it["name"], it["sub_category"], it["l"], it["w"], it["h"], kg, it["price"], it["months"]))
+            saved = None
+            if merchant_uuid:
+                saved = conn.execute("SELECT cost_price, margin_val, margin_type FROM product_costs WHERE user_id=? AND merchant_uuid=? AND offer_id=?", (uid, merchant_uuid, it["offer_id"])).fetchone()
+            cost, mval, mtype = (saved["cost_price"], saved["margin_val"], saved["margin_type"]) if saved else (0.0, 0.0, "azn")
+            conn.execute("INSERT INTO products_v2 (user_id, store_id, offer_id, product_url, name, sub_category, length_cm, width_cm, height_cm, weight_kg, current_price, max_months, cost_price, margin_val, margin_type, last_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (uid, sid, it["offer_id"], purl, it["name"], it["sub_category"], it["l"], it["w"], it["h"], kg, it["price"], it["months"], cost, mval, mtype, "Aktiv (İzlənilir)" if cost > 0 else "Maya daxil edin"))
 
 @app.route('/add-store', methods=['POST'])
 @login_required
@@ -2372,7 +2377,7 @@ def add_store():
     if old:
         if old['user_id'] == session['user_id']:
             conn.execute("UPDATE stores_v2 SET bm_login=?, bm_password=?, bearer_token=?, name=? WHERE id=?", (lgn, enc(pwd), str(res["token"]), str(sname), old['id']))
-            save_synced_items(conn, session['user_id'], old['id'], res["items"])
+            save_synced_items(conn, session['user_id'], old['id'], res["items"], str(res["uuid"]))
             conn.commit()
             conn.close()
             flash("Mağazanın parolu və məhsulları yeniləndi.")
@@ -2383,7 +2388,7 @@ def add_store():
     cur = conn.execute("INSERT INTO stores_v2 (user_id, name, bm_login, bm_password, merchant_uuid, bearer_token, approved) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
         (session['user_id'], str(sname), lgn, enc(pwd), str(res["uuid"] or "auto"), str(res["token"]), approved))
     sid = cur.fetchone()['id']
-    save_synced_items(conn, session['user_id'], sid, res["items"])
+    save_synced_items(conn, session['user_id'], sid, res["items"], str(res["uuid"] or "auto"))
     conn.commit()
     new_st = conn.execute("SELECT * FROM stores_v2 WHERE id=?", (sid,)).fetchone()
     conn.close()
@@ -2424,6 +2429,14 @@ def sync_store(sid):
 @login_required
 def delete_store(sid):
     conn = get_db()
+    st = conn.execute("SELECT merchant_uuid FROM stores_v2 WHERE id=? AND user_id=?", (sid, session['user_id'])).fetchone()
+    if st:
+        # maya və marja mağaza silinəndə itməsin: yenidən əlavə olunanda bərpa olunur
+        conn.execute("""INSERT INTO product_costs (user_id, merchant_uuid, offer_id, cost_price, margin_val, margin_type)
+            SELECT user_id, ?, offer_id, cost_price, margin_val, margin_type FROM products_v2
+            WHERE store_id=? AND user_id=? AND (cost_price > 0 OR margin_val > 0)
+            ON CONFLICT (user_id, merchant_uuid, offer_id) DO UPDATE SET cost_price=EXCLUDED.cost_price, margin_val=EXCLUDED.margin_val, margin_type=EXCLUDED.margin_type""",
+            (st['merchant_uuid'], sid, session['user_id']))
     conn.execute("DELETE FROM products_v2 WHERE store_id=? AND user_id=?", (sid, session['user_id']))
     conn.execute("DELETE FROM stores_v2 WHERE id=? AND user_id=?", (sid, session['user_id']))
     conn.commit()

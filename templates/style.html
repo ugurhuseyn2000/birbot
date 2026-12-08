@@ -84,6 +84,7 @@ td input{width:84px;padding:7px 9px}td select{padding:7px 4px}
 .price{font-weight:800;white-space:nowrap}
 .lnk{color:var(--accent);font-weight:800;text-decoration:none}.lnk:hover{text-decoration:underline}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.pfix{position:sticky;top:0;z-index:20;background:var(--card);padding:6px 0 8px;margin-bottom:6px}
 .row input[type=text],.row input[type=password],.row input[type=email],.row input[type=search]{flex:1 1 200px}
 
 /* giriş */
@@ -207,6 +208,7 @@ td input{width:84px;padding:7px 9px}td select{padding:7px 4px}
 .scrim{display:none}
 @media (max-width:899px){
  .mtop{display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:50;padding:10px 12px;background:var(--bg2);border-bottom:1px solid var(--line)}
+ .pfix{top:var(--mtop-h,64px)}
  .mtop .menu-btn{width:40px;height:40px;padding:0;font-size:18px;flex:0 0 40px}
  .mtop .mt-title{font-weight:800;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
  .mtop .mt-bell{margin-left:auto;position:relative;width:40px;height:40px;display:grid;place-items:center;border-radius:12px;text-decoration:none;color:var(--text);background:var(--soft)}

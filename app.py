@@ -474,7 +474,73 @@ def parse_offers_dom(html):
         return []
     return out
 
+def nuxt_payload(html):
+    m = re.search(r'<script[^>]*id="__NUXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
+    if not m:
+        return None
+    try:
+        return json.loads(m.group(1))
+    except ValueError:
+        return None
+
+
+def nuxt_resolve_all(arr):
+    """Nuxt (devalue) düz massivini açır: hər dəyər indeksdir, massivin başında 'ShallowReactive' kimi etiket ola bilər."""
+    memo = {}
+    def res(i, depth=0):
+        if depth > 200:
+            return None
+        if isinstance(i, bool) or not isinstance(i, int):
+            return i
+        if i < 0:
+            return None
+        if i in memo:
+            return memo[i]
+        memo[i] = None  # dövrə qarşı
+        v = arr[i] if i < len(arr) else None
+        if isinstance(v, dict):
+            out = {k: res(x, depth + 1) for k, x in v.items()}
+        elif isinstance(v, list):
+            if v and isinstance(v[0], str) and v[0] in ("ShallowReactive", "Reactive", "Ref", "ShallowRef"):
+                out = res(v[1], depth + 1) if len(v) > 1 else None
+            elif v and isinstance(v[0], str) and v[0] in ("Set",):
+                out = [res(x, depth + 1) for x in v[1:]]
+            else:
+                out = [res(x, depth + 1) for x in v]
+        else:
+            out = v
+        memo[i] = out
+        return out
+    return res
+
+def parse_nuxt_offers(html):
+    arr = nuxt_payload(html)
+    if not isinstance(arr, list):
+        return []
+    res = nuxt_resolve_all(arr)
+    found = {}
+    # hər massiv elementini yoxla: uuid, retail_price, supplier_id olan obyektləri tap
+    for idx in range(len(arr)):
+        raw = arr[idx]
+        if not isinstance(raw, dict):
+            continue
+        if not all(k in raw for k in ("uuid", "retail_price", "supplier_id")):
+            continue
+        d = res(idx)
+        price = d.get("retail_price")
+        supplier = d.get("supplier_id")
+        oid = d.get("uuid")
+        if isinstance(price, (int, float)) and price and supplier and oid:
+            seller = d.get("seller")
+            sname = seller.get("name") if isinstance(seller, dict) else ""
+            found[str(oid)] = {"offer_id": str(oid), "price": float(price), "supplier_id": str(supplier), "seller": sname or ""}
+    return list(found.values())
+
 def parse_offers(html):
+    nux = parse_nuxt_offers(html)
+    tot = re.search(r'"offerCount":\s*(\d+)', html)
+    if nux and (tot is None or int(tot.group(1)) == len(nux)):
+        return nux  # Birmarket indi satıcıları __NUXT_DATA__ JSON-unda göndərir
     """Məhsul səhifəsindəki bütün satıcı təkliflərini qaytarır; natamam oxunsa boş siyahı."""
     m = re.search(r'window\.__UMICO__=\(function\(([^)]*)\)\{(.*?)</script>', html, re.S)
     if not m:

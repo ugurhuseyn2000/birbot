@@ -2385,7 +2385,18 @@ def add_store():
     sid = cur.fetchone()['id']
     save_synced_items(conn, session['user_id'], sid, res["items"])
     conn.commit()
+    new_st = conn.execute("SELECT * FROM stores_v2 WHERE id=?", (sid,)).fetchone()
     conn.close()
+    if approved and new_st:
+        # limit və reytinq əlavə olunan kimi çəkilsin (5 dəqiqə gözləmədən)
+        try:
+            snap = snapshot_limits(new_st)
+            c2 = get_db()
+            set_setting(c2, f"limit_{sid}", json.dumps(snap))
+            c2.commit()
+            c2.close()
+        except Exception:
+            pass
     if approved:
         flash(f"Mağaza qoşuldu ({sname}) və {len(res['items'])} məhsul çəkildi!")
     else:
@@ -3199,7 +3210,7 @@ def tg_store_status(conn, uid, chat_id, mid=None):
     for st in tg_active_stores(conn, uid):
         L = store_limits(st['id'])
         if not L:
-            lines.append(f"{st['name']}: məlumat yoxdur (hər gün 05:00-da yenilənir)")
+            lines.append(f"{st['name']}: məlumat yoxdur (hər 10 dəqiqədə yenilənir)")
             continue
         pause = " · ⛔ Deaktiv (limit)" if L.get("paused") else ""
         lines.append(f"{st['name']}{pause}\nLimit: {L.get('count', '-')} / {L.get('limit', '-')}\n"

@@ -961,11 +961,11 @@ def index():
         if not (p['cost_price'] or 0) > 0:
             # maya real olaraq yazılmayıb — status-a yox, bazadakı dəyərə görə sayılır
             sc["nocost"] += 1
-        elif stt.startswith('Yeniləndi') or stt == '1-ci yerdədir':
+        elif stt == '1-ci yerdədir':
             sc["ok"] += 1
         elif stt == 'Alt limitdədir':
             sc["limit"] += 1
-        elif stt.startswith('Xəta') or 'oxunmadı' in stt or 'xətası' in stt or 'açılmadı' in stt:
+        elif stt == 'Xəta' or stt == 'Oxunmadı':
             sc["err"] += 1
         else:
             sc["wait"] += 1  # rəqib tapılmadı, mağaza siyahıda yoxdur və s. — xəta deyil
@@ -2493,7 +2493,7 @@ def save_synced_items(conn, uid, sid, items, merchant_uuid=None):
             cost, mval, mtype, bc = (saved["cost_price"], saved["margin_val"], saved["margin_type"], saved["barcode"] or "") if saved else (0.0, 0.0, "azn", "")
             bc = it.get("barcode") or bc
             conn.execute("INSERT INTO products_v2 (user_id, store_id, offer_id, product_url, name, sub_category, length_cm, width_cm, height_cm, weight_kg, current_price, max_months, cost_price, margin_val, margin_type, last_status, barcode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (uid, sid, it["offer_id"], purl, it["name"], it["sub_category"], it["l"], it["w"], it["h"], kg, it["price"], it["months"], cost, mval, mtype, "Aktiv (İzlənilir)" if cost > 0 else "Maya daxil edin", bc))
+                (uid, sid, it["offer_id"], purl, it["name"], it["sub_category"], it["l"], it["w"], it["h"], kg, it["price"], it["months"], cost, mval, mtype, "Yoxlanılır" if cost > 0 else "Maya daxil edin", bc))
 
 @app.route('/add-store', methods=['POST'])
 @login_required
@@ -2593,7 +2593,7 @@ def update_product(pid):
         cpct = crow['commission_pct'] if crow else 15.0
         min_p = calc_min_price(cost, mval, mtype, cpct, p['length_cm'], p['width_cm'], p['height_cm'], p['weight_kg'], months=p['max_months'])
         conn.execute("UPDATE products_v2 SET cost_price=?, margin_val=?, margin_type=?, min_allowed_price=?, last_status=? WHERE id=?",
-            (cost, mval, mtype, min_p, "Aktiv (İzlənilir)" if cost > 0 else "Maya daxil edin", pid))
+            (cost, mval, mtype, min_p, "Yoxlanılır" if cost > 0 else "Maya daxil edin", pid))
         conn.commit()
     conn.close()
     return redirect(url_for('index') + f"#prow{pid}")  # saxladıqdan sonra həmin məhsulun sətrində qalır
@@ -2715,7 +2715,7 @@ def process_product(conn, p, st, own, info=None):
     lcomp = info["competitors"][0] if info["competitors"] else 0.0
     cp = info["own_price"] or p['current_price']
     floor = p['min_allowed_price']
-    note = info.get("error") or "Rəqib tapılmadı"
+    note = "Oxunmadı"
 
     def save(price, status):
         conn.execute("UPDATE products_v2 SET current_price=?, competitor_price=?, last_status=? WHERE id=?", (price, lcomp, status, p['id']))
@@ -2733,7 +2733,7 @@ def process_product(conn, p, st, own, info=None):
         # alt limitin 1 ₼ üstünə qaldırılır. Alt limitdən yuxarıda olanlara toxunulmur.
         # rəqib gələndə yuxarıdakı qayda işləyib 1 qəpik aşağı salır.
         if cp > round(floor + 1.0, 2) + 0.005:
-            save(cp, "Rəqib yoxdur, qiymət dəyişmir")
+            save(cp, "Rəqib yoxdur")
             return 0
         tp = round(floor + 1.0, 2)
     else:
@@ -2743,7 +2743,7 @@ def process_product(conn, p, st, own, info=None):
         if lcomp:
             save(cp, "1-ci yerdədir" if cp < lcomp else "Alt limitdədir")
         else:
-            save(cp, "Rəqib yoxdur (alt limit + 1 ₼)")
+            save(cp, "Rəqib yoxdur")
         return 0
     ok, msg = update_price_api(st['bearer_token'], st['merchant_uuid'], p['offer_id'], tp)
     # token köhnəlibsə yenidən giriş (səhv şifrə ilə hesab bloklanmasın deyə 10 dəqiqədə bir)
@@ -2754,10 +2754,10 @@ def process_product(conn, p, st, own, info=None):
             conn.execute("UPDATE stores_v2 SET bearer_token=? WHERE id=?", (res["token"], st['id']))
             ok, msg = update_price_api(res["token"], st['merchant_uuid'], p['offer_id'], tp)
     if ok:
-        save(tp, f"Yeniləndi: {tp}₼")
+        save(tp, ("Alt limitdədir" if tp <= floor + 0.005 else "1-ci yerdədir") if lcomp else "Rəqib yoxdur")
         conn.execute("INSERT INTO price_history (product_id, price, competitor) VALUES (?, ?, ?)", (p['id'], tp, lcomp))
         return 1
-    save(cp, f"Xəta: {msg}"[:200])
+    save(cp, "Xəta")
     return 0
 
 def refresh_stock(st, token, conn):
@@ -2877,7 +2877,7 @@ def copy_source_products(src, dst, conn, limit=10):
         min_p = calc_min_price(s_row['cost_price'], s_row['margin_val'], s_row['margin_type'], cpcts.get(r['sub_category'], 15.0),
             r['length_cm'], r['width_cm'], r['height_cm'], r['weight_kg'], months=r['max_months'])
         conn.execute("UPDATE products_v2 SET cost_price=?, margin_val=?, margin_type=?, min_allowed_price=?, last_status=? WHERE id=?",
-            (s_row['cost_price'], s_row['margin_val'], s_row['margin_type'], min_p, "Aktiv (İzlənilir)", r['id']))
+            (s_row['cost_price'], s_row['margin_val'], s_row['margin_type'], min_p, "Yoxlanılır", r['id']))
     prefix = None
     made = 0
     for r in conn.execute("SELECT product_url FROM products_v2 WHERE store_id=? AND active=1", (src['id'],)).fetchall():
@@ -3461,7 +3461,7 @@ def tg_update_price_fields(conn, uid, pid, cost=None, mval=None, mtype=None):
     min_p = calc_min_price(cost, mval, mtype, cpct, p['length_cm'], p['width_cm'], p['height_cm'], p['weight_kg'],
                            load_logistics(), p['max_months'], load_payment())
     conn.execute("UPDATE products_v2 SET cost_price=?, margin_val=?, margin_type=?, min_allowed_price=?, last_status=? WHERE id=?",
-                 (cost, mval, mtype, min_p, "Aktiv (İzlənilir)" if cost > 0 else "Maya daxil edin", pid))
+                 (cost, mval, mtype, min_p, "Yoxlanılır" if cost > 0 else "Maya daxil edin", pid))
     conn.commit()
     return min_p, None
 

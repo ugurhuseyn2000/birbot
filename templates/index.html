@@ -120,7 +120,7 @@
    <td data-label="Sizin qiymət" class="price ok">{{ p['current_price'] }} ₼</td>
    <td data-label="Rəqib" class="price">{% if p['competitor_price'] %}{{ p['competitor_price'] }} ₼{% else %}<span class="muted">—</span>{% endif %}</td>
    <td data-label="Qalıq" class="price">{% if p['qty'] is none %}<span class="muted">—</span>{% elif p['qty'] < 5 %}<b style="color:var(--red)">{{ p['qty']|int }} ⚠</b>{% else %}{{ p['qty']|int }}{% endif %}</td>
-   <td data-label="Vəziyyət"><span class="badge {% if st.startswith('Xəta') or 'oxunmadı' in st or 'xətası' in st or 'açılmadı' in st %}bad{% elif st.startswith('Yeniləndi') or st == '1-ci yerdədir' %}ok{% elif st == 'Maya daxil edin' or st == 'Alt limitdədir' %}wait{% endif %}">{{ st }}</span></td>
+   <td data-label="Vəziyyət"><span class="badge {% if st == 'Xəta' or st == 'Oxunmadı' %}bad{% elif st == '1-ci yerdədir' %}ok{% elif st == 'Maya daxil edin' or st == 'Alt limitdədir' %}wait{% endif %}">{{ st }}</span></td>
    <td><form id="p{{ p['id'] }}" method="POST" action="/update-product/{{ p['id'] }}"><button class="small">Saxla</button></form></td>
   </tr>
   {% endfor %}

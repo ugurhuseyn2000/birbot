@@ -2853,8 +2853,17 @@ def product_lookup():
     if not attr:
         return jsonify({"ok": False, "msg": f"{code} kodlu məhsul tapılmadı"})
     have = {o.get("merchant_uuid") for o in attr.get("product_offers") or [] if not o.get("deleted")}
-    imgs = attr.get("new_images") or []
-    img = ((imgs[0].get("small") or {}).get("url")) if imgs else None
+    img = None
+    for im in attr.get("new_images") or []:
+        u = ((im.get("small") or im.get("medium") or im.get("big") or {}).get("url"))
+        if u:
+            img = u
+            break
+    if not img:
+        ph = attr.get("photos") or {}
+        img = ph.get("img_url_thumbnail") or ph.get("img_url_standard") or ph.get("img_url_zoom")
+    if not img:
+        img = next((u for u in attr.get("image_urls") or [] if isinstance(u, str) and u), None)
     return jsonify({"ok": True, "id": code, "name": attr.get("name_az") or attr.get("name_ru") or "", "image": img,
                     "url": f"https://birmarket.az/product/{code}",
                     "stores": [{"id": st['id'], "name": st['name'], "has": st['merchant_uuid'] in have} for st in stores]})

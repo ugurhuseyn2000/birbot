@@ -2602,6 +2602,8 @@ def update_product(pid):
             (cost, mval, mtype, min_p, "Yoxlanılır" if cost > 0 else "Maya daxil edin", pid))
         conn.commit()
     conn.close()
+    if request.headers.get('X-Requested-With') == 'fetch':
+        return jsonify({"ok": bool(p), "status": ("Yoxlanılır" if cost > 0 else "Maya daxil edin") if p else None})
     return redirect(url_for('index') + f"#prow{pid}")  # saxladıqdan sonra həmin məhsulun sətrində qalır
 
 def parse_tariffs(filename, data):
@@ -3017,18 +3019,28 @@ def product_barcodes():
     if cost and cost > 0:
         cur = conn.execute("UPDATE products_v2 SET cost_price=?, last_status='Yoxlanılır' WHERE user_id=? AND product_url LIKE ? AND cost_price=0", (cost, uid, like))
         updated = cur.rowcount
-    conn.execute("""INSERT INTO product_costs (user_id, merchant_uuid, offer_id, cost_price, margin_val, margin_type, barcode)
-        SELECT p.user_id, s.merchant_uuid, p.offer_id, p.cost_price, p.margin_val, p.margin_type, ?
-        FROM products_v2 p JOIN stores_v2 s ON s.id=p.store_id
-        WHERE p.user_id=? AND p.product_url LIKE ?
-        ON CONFLICT (user_id, merchant_uuid, offer_id) DO UPDATE SET barcode=EXCLUDED.barcode""", (first, uid, like))
     conn.commit()
     conn.close()
+    # ağır yazma (product_costs) arxa planda gedir — cavab dərhal qaytarılır
+    def _bg_costs(uid=uid, first=first, like=like):
+        try:
+            c2 = get_db()
+            c2.execute("""INSERT INTO product_costs (user_id, merchant_uuid, offer_id, cost_price, margin_val, margin_type, barcode)
+                SELECT p.user_id, s.merchant_uuid, p.offer_id, p.cost_price, p.margin_val, p.margin_type, ?
+                FROM products_v2 p JOIN stores_v2 s ON s.id=p.store_id
+                WHERE p.user_id=? AND p.product_url LIKE ?
+                ON CONFLICT (user_id, merchant_uuid, offer_id) DO UPDATE SET barcode=EXCLUDED.barcode""", (first, uid, like))
+            c2.commit(); c2.close()
+        except Exception as e:
+            app.logger.warning("barcode bg costs: %s", e)
+    threading.Thread(target=_bg_costs, daemon=True).start()
     msg = f"Barkodlar saxlanıldı ({len(bcs)} ədəd)."
     if cost:
         msg += f" 1C-dən maya {cost} ₼ tapıldı, {updated} sətirdə (maya 0 olanlara) yazıldı."
     else:
         msg += " Bu barkodlar üçün 1C faylında maya tapılmadı."
+    if request.headers.get('X-Requested-With') == 'fetch':
+        return jsonify({"ok": True, "msg": msg, "count": len(bcs)})
     flash(msg)
     return redirect(url_for('index') + "#products")
 

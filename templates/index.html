@@ -224,6 +224,11 @@ fromHash();
 
 function plreset(){document.getElementById('plook').hidden=true;document.getElementById('pfields').hidden=true;}
 function addBcIn(list,val){const w=document.createElement('div');w.style.cssText='display:flex;gap:6px;align-items:center';const i=document.createElement('input');i.name='barcode';i.inputMode='numeric';i.placeholder='Barkod (Štrixkod)';i.style.flex='1';if(val)i.value=val;const x=document.createElement('button');x.type='button';x.className='ghost small';x.textContent='✕';x.title='Sil';x.onclick=()=>w.remove();w.append(i,x);list.appendChild(w);}
+function toast(msg){
+  let t=document.getElementById('toastbox');
+  if(!t){t=document.createElement('div');t.id='toastbox';t.style.cssText='position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px 14px;z-index:999;max-width:92%;font-size:14px';document.body.appendChild(t)}
+  t.textContent=msg;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',2500);
+}
 async function openBc(code){
   if(!code){alert('Məhsul kodu tapılmadı');return;}
   let d=document.getElementById('bcdlg');
@@ -241,6 +246,14 @@ async function openBc(code){
   const cl=document.createElement('button');cl.type='button';cl.className='ghost small';cl.textContent='Bağla';cl.onclick=()=>d.close();
   f.appendChild(cl);
   d.appendChild(h);d.appendChild(f);
+  f.addEventListener('submit',async e=>{
+    e.preventDefault();sv.disabled=true;sv.textContent='Saxlanılır…';
+    try{
+      const r=await fetch('/product-barcodes',{method:'POST',body:new FormData(f),credentials:'same-origin',headers:{'X-Requested-With':'fetch'}});
+      const j=await r.json();
+      if(j.ok){d.close();toast(j.msg||'Saxlanıldı')}else{sv.disabled=false;sv.textContent='Yadda saxla';alert('Saxlanmadı')}
+    }catch(err){sv.disabled=false;sv.textContent='Yadda saxla';alert('Şəbəkə xətası, yenidən cəhd edin')}
+  });
   try{const r=await fetch('/product-barcodes?code='+encodeURIComponent(code),{credentials:'same-origin'});const j=await r.json();const bs=j.barcodes||[];bs.forEach(b=>addBcIn(list,b));if(!bs.length)addBcIn(list);}
   catch(e){addBcIn(list);}
   d.showModal();
@@ -420,17 +433,30 @@ document.addEventListener('change',e=>{
 async function saveProduct(fid){
   const form=document.getElementById(fid); if(!form) return;
   const row=form.closest('tr'); const fd=new FormData(form); fd.set('_csrf',TOKEN);
-  const cell=row?row.querySelector('td:last-child'):null;
-  const orig=cell?cell.innerHTML:'';
-  if(cell) cell.innerHTML='<span class="muted">Saxlanılır…</span>';
+  const cell=row?row.querySelector('td:last-child .actions'):null;
+  let st=cell?cell.querySelector('.saveSt'):null;
+  if(cell&&!st){st=document.createElement('small');st.className='saveSt';cell.appendChild(st)}
+  if(st){st.style.color='var(--muted)';st.textContent='Saxlanılır…'}
   try{
-    const r=await fetch(form.action,{method:'POST',body:fd,credentials:'same-origin',redirect:'manual'});
-    if(cell) cell.innerHTML='<span class="muted" style="color:var(--green)">✓ Saxlanıldı</span>';
-    setTimeout(()=>{if(cell&&cell.textContent.includes('Saxlanıldı'))cell.innerHTML=orig},2500);
+    const r=await fetch(form.action,{method:'POST',body:fd,credentials:'same-origin',headers:{'X-Requested-With':'fetch'}});
+    const j=await r.json().catch(()=>({ok:false}));
+    if(st){
+      if(j.ok){st.style.color='var(--green)';st.textContent='✓ Saxlanıldı'}
+      else{st.style.color='var(--red)';st.textContent='Saxlanmadı'}
+      setTimeout(()=>{if(st&&st.textContent.includes('Saxlanıldı'))st.textContent=''},2000);
+    }
   }catch(e){
-    if(cell) cell.innerHTML='<span style="color:var(--red)">Saxlanmadı, yenidən cəhd edin</span>';
+    if(st){st.style.color='var(--red)';st.textContent='Şəbəkə xətası, yenidən cəhd edin'}
   }
 }
+// Saxla düyməsi səhifəni yenidən yükləmir: forma AJAX ilə göndərilir
+document.addEventListener('submit',e=>{
+  const f=e.target;
+  if(!f||!f.action||!f.action.includes('/update-product/')) return;
+  e.preventDefault();
+  clearTimeout(autoT[f.id]);
+  saveProduct(f.id);
+});
 // yalnız məlumat hissələri yenilənir: səhifə atılmır, yazılan rəqəm itmir
 let dirty=false;
 document.addEventListener('input',e=>{if(e.target.closest('[data-live]')) dirty=true});

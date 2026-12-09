@@ -3145,6 +3145,13 @@ def product_search():
 
 @app.route('/product-lookup')
 @login_required
+def db_stores_with_code(uid, code):
+    """Bu istifadəçinin hansı mağazalarında (store_id) bu məhsul kodu var — API-dən asılı olmayaraq bazadan."""
+    c = get_db()
+    rows = c.execute("SELECT DISTINCT store_id FROM products_v2 WHERE user_id=? AND product_url LIKE ?", (uid, '%/product/' + code)).fetchall()
+    c.close()
+    return {r['store_id'] for r in rows}
+
 def product_lookup():
     """Kodla Birmarket məhsulunu tapır (əlavə etməzdən əvvəl kartı göstərmək üçün)."""
     code = re.sub(r'\D', '', request.args.get('code', ''))
@@ -3163,6 +3170,7 @@ def product_lookup():
     if not attr:
         return jsonify({"ok": False, "msg": f"{code} kodlu məhsul tapılmadı"})
     have = {o.get("merchant_uuid") for o in attr.get("product_offers") or [] if not o.get("deleted")}
+    db_has = db_stores_with_code(session['user_id'], code)
     img = None
     for im in attr.get("new_images") or []:
         u = ((im.get("small") or im.get("medium") or im.get("big") or {}).get("url"))
@@ -3176,7 +3184,7 @@ def product_lookup():
         img = next((u for u in attr.get("image_urls") or [] if isinstance(u, str) and u), None)
     return jsonify({"ok": True, "id": code, "name": attr.get("name_az") or attr.get("name_ru") or "", "image": img,
                     "url": f"https://birmarket.az/product/{code}", "barcode": str(attr.get("gtin") or ""),
-                    "stores": [{"id": st['id'], "name": st['name'], "has": st['merchant_uuid'] in have} for st in stores]})
+                    "stores": [{"id": st['id'], "name": st['name'], "has": (st['merchant_uuid'] in have) or (st['id'] in db_has)} for st in stores]})
 
 @app.route('/add-product-by-code', methods=['POST'])
 @login_required
@@ -3227,7 +3235,7 @@ def add_product_by_code():
                 if not attr:
                     flash(f"Birmarket-də {code} kodlu məhsul tapılmadı.")
                     return redirect(url_for('index') + "#products")
-            if any(o.get("merchant_uuid") == dst['merchant_uuid'] and not o.get("deleted") for o in attr.get("product_offers") or []):
+            if dst['id'] in db_stores_with_code(session['user_id'], code) or any(o.get("merchant_uuid") == dst['merchant_uuid'] and not o.get("deleted") for o in attr.get("product_offers") or []):
                 skipped.append(f"{dst['name']} (artıq var)")
                 continue
             prefix = store_sku_prefix(dst)

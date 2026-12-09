@@ -101,7 +101,7 @@
 </section>
 
 <section class="tab card" id="tab-products">
- <div class="row pfix"><button type="button" class="ghost small" title="Məhsul əlavə et" style="font-size:20px;line-height:1;padding:4px 14px" onclick="var b=document.getElementById('addbox');b.hidden=!b.hidden">+</button><input type="search" id="search" placeholder="Məhsul və ya mağaza axtar"></div><form id="addbox" method="POST" action="/add-product-by-code" hidden class="row" style="flex-direction:column;align-items:stretch;margin-bottom:14px"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><div class="row" style="align-items:center;margin:0"><input name="code" inputmode="numeric" placeholder="Məhsul kodu (məs. 2561146)" style="flex:1;min-width:180px" oninput="plreset()"><button type="button" class="small" onclick="plookup()">Axtar</button></div><div id="plook" hidden style="display:flex;gap:12px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:12px"></div><div id="pfields" hidden class="row" style="flex-direction:column;align-items:stretch;margin:0"><input name="qty" type="number" step="1" min="0" placeholder="Anbar qalığı" required><input name="price" type="number" step="0.01" min="0.01" placeholder="Satış qiyməti ₼" required>
+ <div class="row pfix"><button type="button" class="ghost small" title="Məhsul əlavə et" style="font-size:20px;line-height:1;padding:4px 14px" onclick="var b=document.getElementById('addbox');b.hidden=!b.hidden">+</button><input type="search" id="search" placeholder="Məhsul və ya mağaza axtar"></div><form id="addbox" method="POST" action="/add-product-by-code" hidden class="row" style="flex-direction:column;align-items:stretch;margin-bottom:14px"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><div class="row" style="align-items:center;margin:0"><input name="code" inputmode="numeric" placeholder="Məhsul kodu (məs. 2561146)" style="flex:1;min-width:180px" oninput="plreset()"><button type="button" class="small" onclick="plookup()">Axtar</button></div><div class="row" style="align-items:center;margin:0"><input id="qtext" placeholder="Məhsul adı və ya şəkildən oxunan mətn" style="flex:1;min-width:180px"><button type="button" class="small ghost" onclick="textSearch()">Adla axtar</button><label class="small ghost" style="cursor:pointer;padding:8px 12px;border-radius:10px;border:1px solid var(--line)">📷<input type="file" accept="image/*" capture="environment" hidden onchange="ocrPick(this.files[0])"></label></div><div id="ocrst" class="muted" style="font-size:12px"></div><div id="pcands" style="display:flex;flex-direction:column;gap:8px"></div><div id="plook" hidden style="display:flex;gap:12px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:12px"></div><div id="pfields" hidden class="row" style="flex-direction:column;align-items:stretch;margin:0"><input name="qty" type="number" step="1" min="0" placeholder="Anbar qalığı" required><input name="price" type="number" step="0.01" min="0.01" placeholder="Satış qiyməti ₼" required>
  <input name="cost" type="number" step="0.01" min="0" placeholder="Maya ₼ (alış qiyməti)">
  <div style="display:flex;gap:8px;align-items:center"><input name="margin" type="number" step="0.01" min="0" placeholder="Marja" style="flex:1"><select name="margin_type" style="width:90px"><option value="azn">₼</option><option value="pct">%</option></select></div><div style="display:flex;gap:14px;flex-wrap:wrap">{% for s in stores if s['approved'] %}<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="store_ids" value="{{ s['id'] }}" checked> <span>{{ s['name'] }}</span></label>{% endfor %}</div><button class="small" style="align-self:flex-start">Yadda saxla</button><div class="muted" style="font-size:12px">Üstü xətli qiymət satış qiymətindən 1.20 ₼ çox yazılacaq.</div></div></form>
  <div class="muted" data-live="bot" style="margin-bottom:10px">Bot: {% if auto_on %}{{ loop_status }}{% else %}avtomatik rejim söndürülüb (AUTO_RUN=0){% endif %}</div>
@@ -242,6 +242,43 @@ async function plookup(){
     cb.parentElement.title=st.has?'Bu mağazada artıq var':'';
   });
   document.getElementById('pfields').hidden=false;
+}
+async function ocrPick(file){
+  if(!file) return;
+  const st=document.getElementById('ocrst');
+  st.textContent='Şəkil oxunur… (ilk dəfə bir az gec ola bilər)';
+  try{
+    if(!window.Tesseract){
+      await new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';sc.onload=res;sc.onerror=rej;document.head.appendChild(sc)});
+    }
+    const r=await Tesseract.recognize(file,'aze+rus+eng');
+    const lines=r.data.text.split('\n').map(x=>x.trim()).filter(x=>x.length>2);
+    document.getElementById('qtext').value=lines.slice(0,3).join(' ');
+    st.textContent='Mətn oxundu. Yoxlayın, lazım olsa düzəldin və "Adla axtar" basın.';
+  }catch(e){st.textContent='Şəkil oxunmadı, adı əl ilə yazın.';}
+}
+async function textSearch(){
+  const q=document.getElementById('qtext').value.trim();
+  const box=document.getElementById('pcands');
+  box.textContent='';
+  if(q.length<2){alert('Məhsul adı yazın');return;}
+  let d;
+  try{const r=await fetch('/product-search?q='+encodeURIComponent(q),{credentials:'same-origin'});d=await r.json();}
+  catch(e){box.textContent='Axtarış alınmadı';return;}
+  if(!d.ok){box.textContent=d.msg||'Tapılmadı';return;}
+  d.items.forEach(it=>{
+    const row=document.createElement('div');
+    row.style.cssText='display:flex;gap:10px;align-items:center;padding:8px;border:1px solid var(--line);border-radius:12px';
+    if(it.image){const im=document.createElement('img');im.src=it.image;im.alt='';im.style.cssText='width:48px;height:48px;object-fit:contain;border-radius:8px';row.appendChild(im);}
+    const tx=document.createElement('div');tx.style.flex='1';
+    const nm=document.createElement('div');nm.style.fontSize='13px';nm.textContent=it.name;tx.appendChild(nm);
+    const kd=document.createElement('div');kd.className='muted';kd.style.fontSize='12px';kd.textContent='Kod: '+it.id;tx.appendChild(kd);
+    row.appendChild(tx);
+    const bt=document.createElement('button');bt.type='button';bt.className='small';bt.textContent='Seç';
+    bt.onclick=()=>{document.querySelector('#addbox [name=code]').value=it.id;box.textContent='';plookup();};
+    row.appendChild(bt);
+    box.appendChild(row);
+  });
 }
 const search=document.getElementById('search');
 function filter(){

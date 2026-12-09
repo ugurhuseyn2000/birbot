@@ -2858,6 +2858,42 @@ def copy_source_products(src, dst, conn, limit=10):
             break
     return made
 
+@app.route('/product-search')
+@login_required
+def product_search():
+    """Adla / mətnlə Birmarket məhsul axtarışı (bir neçə nəticə, hər biri şəkil və kodla)."""
+    q = (request.args.get('q') or '').strip()[:120]
+    if len(q) < 2:
+        return jsonify({"ok": False, "msg": "Ən azı 2 hərf yazın"})
+    conn = get_db()
+    stores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=? AND approved=1 AND bearer_token<>''", (session['user_id'],)).fetchall()
+    conn.close()
+    if not stores:
+        return jsonify({"ok": False, "msg": "Aktiv mağaza yoxdur"})
+    token = stores[0]['bearer_token'].replace("Bearer ", "", 1)
+    try:
+        od = umico_get(requests.Session(), token, "/products", {
+            "page": 1, "per_page": 8, "q[status_in]": "active,ready_to_publish,out_of_stock",
+            "include_fields": PRODUCT_SEARCH_FIELDS, "q[full_text]": q})
+    except Exception as e:
+        return jsonify({"ok": False, "msg": f"Axtarış xətası ({type(e).__name__})"})
+    items = []
+    for row in od.get("data") or []:
+        a = row.get("attributes") or {}
+        pid = str(a.get("id") or row.get("id") or "")
+        if not pid:
+            continue
+        img = None
+        for im in a.get("new_images") or []:
+            u = ((im.get("small") or im.get("medium") or im.get("big") or {}).get("url"))
+            if u:
+                img = u
+                break
+        if not img:
+            img = (a.get("photos") or {}).get("img_url_thumbnail")
+        items.append({"id": pid, "name": a.get("name_az") or a.get("name_ru") or "", "image": img})
+    return jsonify({"ok": bool(items), "items": items, "msg": "" if items else "Heç nə tapılmadı"})
+
 @app.route('/product-lookup')
 @login_required
 def product_lookup():

@@ -1369,6 +1369,22 @@ def store_limits(sid):
 
 app.jinja_env.globals['store_limit'] = store_limits
 
+def rating_zone(r):
+    """Birmarket reytinq zonaları (business panelindəki 'Uğurlu sifariş faizi' şkalası)."""
+    try:
+        v = float(r)
+    except (TypeError, ValueError):
+        return ("var(--muted)", "-")
+    if v >= 94.5:
+        return ("var(--green)", "Yaşıl")
+    if v >= 92.5:
+        return ("var(--amber)", "Sarı")
+    if v >= 89:
+        return ("var(--orange)", "Narıncı")
+    return ("var(--red)", "Qırmızı")
+
+app.jinja_env.globals['rating_zone'] = rating_zone
+
 @app.route('/store/<int:sid>/warehouses')
 @login_required
 def store_warehouses(sid):
@@ -3293,7 +3309,7 @@ def tg_store_status(conn, uid, chat_id, mid=None):
             continue
         pause = " · ⛔ Deaktiv (limit)" if L.get("paused") else ""
         lines.append(f"{st['name']}{pause}\nLimit: {L.get('count', '-')} / {L.get('limit', '-')}\n"
-                     f"Reytinq: {L.get('rating', '-')}% · {L.get('sla_zone') or '-'} / {L.get('limit_zone') or '-'}")
+                     f"Reytinq: {L.get('rating', '-')}% · {rating_zone(L.get('rating'))[1]}")
     tg_show(chat_id, "\n\n".join(lines) or "Mağaza yoxdur", [[("🏠 Menyu", "menu")]], mid)
 
 def tg_account(conn, uid, chat_id, mid=None):

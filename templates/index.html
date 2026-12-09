@@ -256,8 +256,10 @@ async function ocrPick(file){
     const d=await r.json();
     if(d.ok){
       document.getElementById('qtext').value=d.name;
-      st.textContent='AI tanıdı: '+d.name+'. Yoxlayın və axtarın.';
-      textSearch();
+      st.textContent='AI tanıdı: '+d.name+'. Birmarket-də axtarılır…';
+      await textSearch();
+      const n=document.querySelectorAll('#pcands > div').length;
+      st.textContent=n?('AI tanıdı: '+d.name+'. Aşağıda '+n+' məhsul var, birini seçin.'):('AI tanıdı: '+d.name+'. Birmarket-də tapılmadı, kodu əl ilə yazın.');
       return;
     }
     why='AI: '+(d.msg||'cavab yoxdur');

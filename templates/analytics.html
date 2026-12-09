@@ -15,9 +15,14 @@
 <div class="hello"><div><h1>Analitika</h1><p class="muted">Məhsulun öz qiymətinin və rəqibin qiymətinin tarixçəsi (hər dəyişiklikdə yazılır)</p></div></div>
 <div class="card">
  <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px">
-  <label class="muted" style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;flex:1;min-width:260px">Məhsul
-   <select id="pid" style="width:100%">{% for p in products %}<option value="{{ p['id'] }}">{{ p['name'][:70] }} — {{ p['store'] }}</option>{% endfor %}</select></label>
+  <div style="flex:1;min-width:260px;position:relative">
+   <div class="muted" style="font-size:12px;font-weight:700;margin-bottom:4px">Məhsul axtar (ad, kod və ya mağaza)</div>
+   <input id="q" type="search" placeholder="Məs. Achromin, 816630, Patrul" autocomplete="off" style="width:100%">
+   <div id="sel" class="muted" style="font-size:12px;margin-top:4px"></div>
+   <div id="res" hidden style="position:absolute;left:0;right:0;top:100%;z-index:20;margin-top:4px;max-height:320px;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)"></div>
+  </div>
  </div>
+ <input type="hidden" id="pid" value="{{ items[0]['id'] if items else '' }}">
  <div id="stat" class="muted" style="margin-bottom:10px"></div>
  <div id="chart" style="min-height:260px"></div>
  <div class="scroll" style="margin-top:14px"><table><thead><tr><th>Vaxt</th><th class="n">Sizin qiymət</th><th class="n">Rəqib</th></tr></thead><tbody id="rows"></tbody></table></div>
@@ -51,7 +56,27 @@ async function load(){
  draw(pts);
  document.getElementById('rows').innerHTML=pts.slice().reverse().map(p=>`<tr><td>${p.t}</td><td class="n price">${money(p.price)}</td><td class="n">${money(p.competitor)}</td></tr>`).join('')||'<tr><td colspan="3" class="empty">Məlumat yoxdur</td></tr>';
 }
-document.getElementById('pid').addEventListener('change',load);
+const ITEMS={{ items|tojson }};
+const qEl=document.getElementById('q'),resEl=document.getElementById('res');
+function label(it){return it.name+' — '+it.store+(it.code?' · kod '+it.code:'')}
+function pick(it){
+ document.getElementById('pid').value=it.id;
+ qEl.value='';resEl.hidden=true;
+ document.getElementById('sel').textContent='Seçilib: '+label(it);
+ load();
+}
+function renderRes(){
+ const q=qEl.value.trim().toLowerCase();
+ if(!q){resEl.hidden=true;return}
+ const hits=ITEMS.filter(it=>(it.name+' '+it.store+' '+it.code).toLowerCase().includes(q)).slice(0,30);
+ resEl.innerHTML=hits.length?hits.map((it,i)=>`<button type="button" data-i="${i}" style="display:block;width:100%;text-align:left;padding:10px 12px;background:none;border:0;border-bottom:1px solid var(--line);color:var(--text);cursor:pointer;font:inherit">${label(it).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</button>`).join(''):'<div class="muted" style="padding:10px 12px">Tapılmadı</div>';
+ resEl.hidden=false;
+ resEl.querySelectorAll('button[data-i]').forEach((b,i)=>b.onclick=()=>pick(hits[i]));
+}
+qEl.addEventListener('input',renderRes);
+document.addEventListener('click',e=>{if(!resEl.contains(e.target)&&e.target!==qEl)resEl.hidden=true});
+const first=ITEMS.find(it=>String(it.id)===document.getElementById('pid').value);
+if(first) document.getElementById('sel').textContent='Seçilib: '+label(first);
 load();
 </script>
 </body>

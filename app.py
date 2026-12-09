@@ -2062,9 +2062,10 @@ def export_report():
 @login_required
 def analytics_page():
     conn = get_db()
-    prods = conn.execute("SELECT p.id, p.name, p.current_price, p.competitor_price, p.min_allowed_price, s.name AS store FROM products_v2 p JOIN stores_v2 s ON p.store_id=s.id WHERE p.user_id=? ORDER BY p.name", (current_user()['id'],)).fetchall()
+    prods = conn.execute("SELECT p.id, p.name, p.product_url, s.name AS store FROM products_v2 p JOIN stores_v2 s ON p.store_id=s.id WHERE p.user_id=? ORDER BY p.name", (current_user()['id'],)).fetchall()
     conn.close()
-    return render_template("analytics.html", products=prods, active="analytics", site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"))
+    items = [{"id": p["id"], "name": p["name"] or "", "store": p["store"] or "", "code": product_id_from_url(p["product_url"]) or ""} for p in prods]
+    return render_template("analytics.html", items=items, active="analytics", site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"))
 
 @app.route('/market')
 @login_required

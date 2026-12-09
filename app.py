@@ -676,6 +676,34 @@ def update_price_api(token, uuid, offer_id, new_price):
     except Exception as e:
         return False, str(e)
 
+def update_offer_api(token, uuid, offer_id, delta=None, qty=None):
+    """Təklifin qalığını Birmarketdə dəyişir (qiymət, sku olduğu kimi qalır). Qaytarır: (ok, msg, yeni_qalıq)."""
+    token = token.replace("Bearer ", "", 1)
+    try:
+        s = requests.Session()
+        o = find_offer(s, token, uuid, offer_id)
+        if not o or not o.get("sku") or o.get("retail_price") is None or o.get("qty") is None:
+            return False, "Təklif tapılmadı", None
+        cur = float(o["qty"])
+        new = float(qty) if qty is not None else max(0.0, cur + float(delta or 0))
+        body = {"retail_price": num(o["retail_price"]), "qty": num(new), "sku": o["sku"], "deleted": False}
+        if o.get("old_price") is not None:
+            body["old_price"] = num(o["old_price"])
+        raw = json.dumps({"method": "put", "path": f"/product_offers/{o['id']}", "prefix": "bbu/v1", "query": {}, "body": body}, separators=(',', ':'))
+        pad = lambda: ''.join(random.choices(string.ascii_letters + string.digits, k=3))
+        r = s.post("https://business.umico.az/api/op", data=(pad() + base64.b64encode(raw.encode()).decode() + pad()).encode(), timeout=20, headers={
+            "Authorization": token,
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "Content-Type": "text/plain;charset=UTF-8",
+            "Accept-Language": "az",
+            "Origin": "https://business.umico.az",
+            "Referer": "https://business.umico.az/account/products/my"
+        })
+        ok = r.status_code in (200, 201, 204)
+        return ok, f"HTTP {r.status_code}", new
+    except Exception as e:
+        return False, str(e), None
+
 def send_daily_digest():
     """Hər gün Bakı vaxtı 09:00-da admin_email-ə qısa icmal göndərir (SMTP quraşdırılıbsa)."""
     ae, sp, sn = get_setting("admin_email"), get_setting("smtp_pass"), get_setting("site_name", "Birmarket Qiymət Patrulu")
@@ -2585,6 +2613,33 @@ def delete_store(sid):
     conn.commit()
     conn.close()
     return redirect(url_for('index'))
+
+@app.route('/product-qty/<int:pid>', methods=['POST'])
+@login_required
+def product_qty(pid):
+    """Qalığı artırır/azaldır (delta) və ya satışdan çıxarır (off → qalıq 0). Birmarketə yazır."""
+    data = request.get_json(silent=True) or {}
+    conn = get_db()
+    p = conn.execute("SELECT p.id, p.offer_id, s.merchant_uuid, s.bearer_token FROM products_v2 p JOIN stores_v2 s ON s.id=p.store_id WHERE p.id=? AND p.user_id=?", (pid, session['user_id'])).fetchone()
+    conn.close()
+    if not p or not p['bearer_token']:
+        return jsonify({"ok": False, "msg": "Məhsul və ya mağaza tapılmadı"}), 404
+    try:
+        if data.get("off"):
+            ok, msg, new = update_offer_api(p['bearer_token'], p['merchant_uuid'], p['offer_id'], qty=0)
+        elif "qty" in data:
+            ok, msg, new = update_offer_api(p['bearer_token'], p['merchant_uuid'], p['offer_id'], qty=max(0, float(data["qty"])))
+        else:
+            ok, msg, new = update_offer_api(p['bearer_token'], p['merchant_uuid'], p['offer_id'], delta=float(data.get("delta") or 0))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "msg": "Yanlış say"}), 400
+    if not ok:
+        return jsonify({"ok": False, "msg": f"Birmarketə yazılmadı ({msg})"}), 502
+    conn = get_db()
+    conn.execute("UPDATE products_v2 SET qty=? WHERE id=?", (new, pid))
+    conn.commit(); conn.close()
+    shown = int(new) if float(new).is_integer() else new
+    return jsonify({"ok": True, "qty": shown})
 
 @app.route('/update-product/<int:pid>', methods=['POST'])
 @login_required

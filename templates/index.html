@@ -230,6 +230,7 @@ async function plookup(){
   const t=document.createElement('div');
   const nm=document.createElement('b');nm.textContent=d.name;t.appendChild(nm);
   const kd=document.createElement('div');kd.className='muted';kd.textContent='Kod: '+d.id;t.appendChild(kd);
+  const lk=document.createElement('a');lk.href=d.url;lk.target='_blank';lk.rel='noopener';lk.textContent='Ətraflı (Birmarket-də bax)';lk.style.cssText='font-size:13px;display:inline-block;margin-top:4px';t.appendChild(lk);
   box.appendChild(t);box.hidden=false;
   document.querySelectorAll('#pfields input[name=store_ids]').forEach(cb=>{
     const st=d.stores.find(x=>String(x.id)===cb.value);

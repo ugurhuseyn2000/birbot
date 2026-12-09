@@ -2856,6 +2856,7 @@ def product_lookup():
     imgs = attr.get("new_images") or []
     img = ((imgs[0].get("small") or {}).get("url")) if imgs else None
     return jsonify({"ok": True, "id": code, "name": attr.get("name_az") or attr.get("name_ru") or "", "image": img,
+                    "url": f"https://birmarket.az/product/{code}",
                     "stores": [{"id": st['id'], "name": st['name'], "has": st['merchant_uuid'] in have} for st in stores]})
 
 @app.route('/add-product-by-code', methods=['POST'])

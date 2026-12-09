@@ -249,7 +249,12 @@ async function ocrPick(file){
   st.textContent='Şəkil oxunur… (ilk dəfə bir az gec ola bilər)';
   try{
     if(!window.Tesseract){
-      await new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';sc.onload=res;sc.onerror=()=>rej(new Error('kitabxana yüklənmədi'));document.head.appendChild(sc)});
+      const srcs=['https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js','https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'];
+      let loaded=false;
+      for(const src of srcs){
+        try{await new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=src;sc.onload=res;sc.onerror=()=>rej(new Error(src));document.head.appendChild(sc)});loaded=true;break;}catch(e){}
+      }
+      if(!loaded) throw new Error('kitabxana yüklənmədi');
     }
     let txt='';
     try{const r=await Tesseract.recognize(file,'aze+rus+eng');txt=r.data.text;}

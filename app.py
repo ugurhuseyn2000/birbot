@@ -2709,8 +2709,12 @@ def process_product(conn, p, st, own, info=None):
     if lcomp:
         tp = max(round(lcomp - 0.01, 2), floor)
     elif info["own_price"] and not info.get("error"):
-        # rəqib yoxdur (səhifə uğurla oxunub): qiymət alt limitin 1 ₼ üstünə qalxır.
+        # rəqib yoxdur (səhifə uğurla oxunub): yalnız alt limitə yaxın (alt limit + 1 ₼-dan aşağı) məhsullar
+        # alt limitin 1 ₼ üstünə qaldırılır. Alt limitdən yuxarıda olanlara toxunulmur.
         # rəqib gələndə yuxarıdakı qayda işləyib 1 qəpik aşağı salır.
+        if cp > round(floor + 1.0, 2) + 0.005:
+            save(cp, "Rəqib yoxdur, qiymət dəyişmir")
+            return 0
         tp = round(floor + 1.0, 2)
     else:
         save(cp, note)

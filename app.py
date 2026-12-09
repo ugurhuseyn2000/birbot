@@ -2948,6 +2948,30 @@ def product_search():
             return jsonify({"ok": False, "msg": f"Axtarış xətası: {detail}"})
         if od.get("data"):
             break
+    if not od.get("data"):
+        # biznes API boşdursa: Birmarket satış saytının axtarış səhifəsindən məhsul kodlarını götür
+        found = []
+        for v in variants:
+            try:
+                h = requests.get(f"https://birmarket.az/search/{quote(v)}", timeout=20, headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                    "Accept-Language": "az"}).text
+            except Exception:
+                continue
+            for pid in re.findall(r'/product/(\d{4,10})', h):
+                if pid not in found:
+                    found.append(pid)
+            if found:
+                break
+        rows = []
+        for pid in found[:8]:
+            try:
+                attr = find_product_row(token, pid)
+            except Exception:
+                attr = None
+            if attr:
+                rows.append({"attributes": attr})
+        od = {"data": rows}
     scored = []
     for row in od.get("data") or []:
         a = row.get("attributes") or {}

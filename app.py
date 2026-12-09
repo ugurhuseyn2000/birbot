@@ -2901,6 +2901,8 @@ def add_product_by_code():
     try:
         qty = float(request.form.get('qty') or 0)
         price = float(str(request.form.get('price') or '0').replace(',', '.'))
+        cost = float(str(request.form.get('cost') or '0').replace(',', '.'))
+        margin = float(str(request.form.get('margin') or '0').replace(',', '.'))
     except ValueError:
         flash("Say və qiymət rəqəm olmalıdır.")
         return redirect(url_for('index') + "#products")
@@ -2931,7 +2933,17 @@ def add_product_by_code():
             prefix = store_sku_prefix(dst)
             if not prefix:
                 raise RuntimeError("artikul prefiksi tapılmadı")
-            create_offer(dst, code, {"retail_price": price, "qty": qty}, attr, prefix)
+            new_oid = create_offer(dst, code, {"retail_price": price, "qty": qty}, attr, prefix)
+            if new_oid and (cost > 0 or margin > 0):
+                # maya və marja: sinxronizasiya sətir yaradanda bu dəyərləri götürəcək
+                mtype = request.form.get('margin_type') if request.form.get('margin_type') in ('azn', 'pct') else 'azn'
+                c2 = get_db()
+                c2.execute("""INSERT INTO product_costs (user_id, merchant_uuid, offer_id, cost_price, margin_val, margin_type)
+                    VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, merchant_uuid, offer_id) DO UPDATE SET
+                    cost_price=EXCLUDED.cost_price, margin_val=EXCLUDED.margin_val, margin_type=EXCLUDED.margin_type""",
+                    (session['user_id'], dst['merchant_uuid'], new_oid, cost, margin, mtype))
+                c2.commit()
+                c2.close()
             done.append(dst['name'])
         except RuntimeError as e:
             skipped.append(f"{dst['name']} ({e})")

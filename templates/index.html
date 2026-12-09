@@ -121,7 +121,7 @@
    <td data-label="Rəqib" class="price">{% if p['competitor_price'] %}{{ p['competitor_price'] }} ₼{% else %}<span class="muted">—</span>{% endif %}</td>
    <td data-label="Qalıq" class="price">{% if p['qty'] is none %}<span class="muted">—</span>{% elif p['qty'] < 5 %}<b style="color:var(--red)">{{ p['qty']|int }} ⚠</b>{% else %}{{ p['qty']|int }}{% endif %}</td>
    <td data-label="Vəziyyət"><span class="badge {% if st == 'Xəta' or st == 'Oxunmadı' %}bad{% elif st == '1-ci yerdədir' %}ok{% elif st == 'Maya daxil edin' or st == 'Alt limitdədir' %}wait{% endif %}">{{ st }}</span></td>
-   <td><form id="p{{ p['id'] }}" method="POST" action="/update-product/{{ p['id'] }}"><button class="small">Saxla</button></form></td>
+   <td><span class="actions" style="flex-wrap:nowrap"><button type="button" class="small ghost" onclick="openBc('{{ (p['product_url'] or '').rstrip('/').split('/')[-1] }}')">Barkod</button><form id="p{{ p['id'] }}" method="POST" action="/update-product/{{ p['id'] }}"><button class="small">Saxla</button></form></span></td>
   </tr>
   {% endfor %}
   </tbody>
@@ -223,6 +223,28 @@ window.addEventListener('hashchange',fromHash);
 fromHash();
 
 function plreset(){document.getElementById('plook').hidden=true;document.getElementById('pfields').hidden=true;}
+function addBcIn(list,val){const i=document.createElement('input');i.name='barcode';i.inputMode='numeric';i.placeholder='Barkod (Štrixkod)';if(val)i.value=val;list.appendChild(i);}
+async function openBc(code){
+  if(!code){alert('Məhsul kodu tapılmadı');return;}
+  let d=document.getElementById('bcdlg');
+  if(!d){d=document.createElement('dialog');d.id='bcdlg';d.style.cssText='max-width:420px;width:92%;border-radius:14px;background:var(--card);color:var(--text);border:1px solid var(--line);padding:16px';document.body.appendChild(d);}
+  d.innerHTML='';
+  const h=document.createElement('h3');h.textContent='Barkodlar — kod '+code;h.style.margin='0 0 10px';
+  const f=document.createElement('form');f.method='POST';f.action='/product-barcodes';
+  f.innerHTML='<input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="code" value="'+code+'">';
+  const list=document.createElement('div');list.style.cssText='display:flex;flex-direction:column;gap:6px;margin-bottom:8px';
+  f.appendChild(list);
+  const row=document.createElement('div');row.className='row';row.style.cssText='margin:0 0 8px';
+  const add=document.createElement('button');add.type='button';add.className='small ghost';add.textContent='+ barkod';add.onclick=()=>addBcIn(list);
+  const sv=document.createElement('button');sv.type='submit';sv.textContent='Yadda saxla';
+  row.append(add,sv);f.appendChild(row);
+  const cl=document.createElement('button');cl.type='button';cl.className='ghost small';cl.textContent='Bağla';cl.onclick=()=>d.close();
+  f.appendChild(cl);
+  d.appendChild(h);d.appendChild(f);
+  try{const r=await fetch('/product-barcodes?code='+encodeURIComponent(code),{credentials:'same-origin'});const j=await r.json();const bs=j.barcodes||[];bs.forEach(b=>addBcIn(list,b));if(!bs.length)addBcIn(list);}
+  catch(e){addBcIn(list);}
+  d.showModal();
+}
 function addBc(){const d=document.createElement('input');d.name='barcode';d.inputMode='numeric';d.placeholder='Barkod (Štrixkod)';document.getElementById('bcs').appendChild(d);}
 async function plookup(){
   const code=document.querySelector('#addbox [name=code]').value.trim();

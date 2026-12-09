@@ -2973,6 +2973,55 @@ def _import_1c_costs():
     flash(f"1C faylı: {len(unit)} barkod və maya dəyəri saxlanıldı. Məhsula barkod yazanda maya avtomatik gələcək. Heç bir məhsul dəyişdirilmədi.")
     return back
 
+@app.route('/product-barcodes', methods=['GET', 'POST'])
+@login_required
+def product_barcodes():
+    """Məhsul kodunun barkodları. GET: siyahı. POST: barkodları saxla və 1C maya siyahısından mayanı (yalnız 0 olanlara) yaz."""
+    uid = session['user_id']
+    if request.method == 'GET':
+        code = re.sub(r'\D', '', request.args.get('code', ''))
+        conn = get_db()
+        rows = conn.execute("SELECT barcode FROM product_barcodes WHERE user_id=? AND product_code=? ORDER BY barcode", (uid, code)).fetchall()
+        conn.close()
+        return jsonify({"barcodes": [r['barcode'] for r in rows]})
+    code = re.sub(r'\D', '', request.form.get('code', ''))
+    bcs = [b.strip()[:32] for b in request.form.getlist('barcode') if b.strip()][:20]
+    if not code:
+        flash("Məhsul kodu tapılmadı.")
+        return redirect(url_for('index') + "#products")
+    ensure_barcode_col()
+    conn = get_db()
+    conn.execute("DELETE FROM product_barcodes WHERE user_id=? AND product_code=?", (uid, code))
+    for b in bcs:
+        conn.execute("INSERT INTO product_barcodes (user_id, product_code, barcode) VALUES (?, ?, ?) ON CONFLICT (user_id, barcode) DO UPDATE SET product_code=EXCLUDED.product_code", (uid, code, b))
+    cost = None
+    for b in bcs:
+        row = conn.execute("SELECT cost FROM barcode_costs WHERE user_id=? AND barcode=?", (uid, b)).fetchone()
+        if row:
+            cost = float(row['cost'])
+            break
+    like = '%/product/' + code
+    first = bcs[0] if bcs else ''
+    conn.execute("UPDATE products_v2 SET barcode=? WHERE user_id=? AND product_url LIKE ?", (first, uid, like))
+    updated = 0
+    if cost and cost > 0:
+        cur = conn.execute("UPDATE products_v2 SET cost_price=?, last_status='Yoxlanılır' WHERE user_id=? AND product_url LIKE ? AND cost_price=0", (cost, uid, like))
+        updated = cur.rowcount
+    conn.execute("""INSERT INTO product_costs (user_id, merchant_uuid, offer_id, cost_price, margin_val, margin_type, barcode)
+        SELECT p.user_id, s.merchant_uuid, p.offer_id, p.cost_price, p.margin_val, p.margin_type, ?
+        FROM products_v2 p JOIN stores_v2 s ON s.id=p.store_id
+        WHERE p.user_id=? AND p.product_url LIKE ?
+        ON CONFLICT (user_id, merchant_uuid, offer_id) DO UPDATE SET barcode=EXCLUDED.barcode""", (first, uid, like))
+    conn.commit()
+    conn.close()
+    msg = f"Barkodlar saxlanıldı ({len(bcs)} ədəd)."
+    if cost:
+        msg += f" 1C-dən maya {cost} ₼ tapıldı, {updated} sətirdə (maya 0 olanlara) yazıldı."
+    else:
+        msg += " Bu barkodlar üçün 1C faylında maya tapılmadı."
+    flash(msg)
+    return redirect(url_for('index') + "#products")
+
 @app.route('/product-identify', methods=['POST'])
 @login_required
 def product_identify():

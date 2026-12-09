@@ -2776,11 +2776,18 @@ def product_id_from_url(url):
     m = re.search(r'/product/(\d+)', url or "")
     return m.group(1) if m else None
 
+def catalog_query(token, text, per_page=10):
+    """Birmarket kataloqunda axtarış: status filtrsiz (bitmiş məhsullar da gəlsin); rədd olunsa köhnə filtrlə."""
+    base = {"page": 1, "per_page": per_page, "include_fields": PRODUCT_SEARCH_FIELDS, "q[full_text]": text}
+    try:
+        return umico_get(requests.Session(), token, "/products", base)
+    except RuntimeError:
+        base["q[status_in]"] = "active,ready_to_publish,out_of_stock"
+        return umico_get(requests.Session(), token, "/products", base)
+
 def find_product_row(token, pid):
     """Məhsulu ID ilə axtarır (Birmarket axtarışı ilə eyni sorğu)."""
-    od = umico_get(requests.Session(), token, "/products", {
-        "page": 1, "per_page": 10, "q[status_in]": "active,ready_to_publish,out_of_stock",
-        "include_fields": PRODUCT_SEARCH_FIELDS, "q[full_text]": str(pid)})
+    od = catalog_query(token, str(pid), 10)
     for row in od.get("data") or []:
         attr = row.get("attributes") or {}
         if str(attr.get("id") or row.get("id")) == str(pid):
@@ -2940,9 +2947,7 @@ def product_search():
     od = {"data": []}
     for v in variants:
         try:
-            od = umico_get(requests.Session(), token, "/products", {
-                "page": 1, "per_page": 10, "q[status_in]": "active,ready_to_publish,out_of_stock",
-                "include_fields": PRODUCT_SEARCH_FIELDS, "q[full_text]": v})
+            od = catalog_query(token, v, 10)
         except Exception as e:
             detail = str(e) if isinstance(e, RuntimeError) else type(e).__name__
             return jsonify({"ok": False, "msg": f"Axtarış xətası: {detail}"})

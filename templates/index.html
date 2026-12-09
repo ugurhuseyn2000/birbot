@@ -247,23 +247,20 @@ async function ocrPick(file){
   if(!file) return;
   const st=document.getElementById('ocrst');
   st.textContent='Şəkil oxunur… (ilk dəfə bir az gec ola bilər)';
+  let w=null;
   try{
     if(!window.Tesseract){
-      const srcs=['https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js','https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'];
-      let loaded=false;
-      for(const src of srcs){
-        try{await new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=src;sc.onload=res;sc.onerror=()=>rej(new Error(src));document.head.appendChild(sc)});loaded=true;break;}catch(e){}
-      }
-      if(!loaded) throw new Error('cdnjs və jsdelivr açılmadı (v2)');
+      await new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='/static/ocr/tesseract.min.js';sc.onload=res;sc.onerror=()=>rej(new Error('kitabxana yüklənmədi'));document.head.appendChild(sc)});
     }
-    let txt='';
-    try{const r=await Tesseract.recognize(file,'aze+rus+eng');txt=r.data.text;}
-    catch(e1){const r=await Tesseract.recognize(file,'eng');txt=r.data.text;}
-    const lines=txt.split('\n').map(x=>x.trim()).filter(x=>x.length>2);
+    const opts={workerPath:'/static/ocr/worker.min.js',corePath:'/static/ocr/',langPath:'/static/ocr/lang/'};
+    w=await Tesseract.createWorker(['aze','rus','eng'],1,opts);
+    const r=await w.recognize(file);
+    const lines=r.data.text.split('\n').map(x=>x.trim()).filter(x=>x.length>2);
     if(!lines.length) throw new Error('mətn tapılmadı');
     document.getElementById('qtext').value=lines.slice(0,2).join(' ');
     st.textContent='Mətn oxundu. Yoxlayın, lazım olsa düzəldin və "Adla axtar" basın.';
   }catch(e){st.textContent='Şəkil oxunmadı ('+(e&&e.message?e.message:'xəta')+'). Adı əl ilə yazın.';}
+  finally{ if(w){ try{await w.terminate();}catch(e){} } }
 }
 async function textSearch(){
   const q=document.getElementById('qtext').value.trim();

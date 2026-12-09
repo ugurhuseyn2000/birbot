@@ -2877,9 +2877,9 @@ def copy_source_products(src, dst, conn, limit=10):
 @login_required
 def product_identify():
     """Şəkildən məhsul adını pulsuz Gemini API ilə oxuyur (GEMINI_API_KEY mühit dəyişəni lazımdır)."""
-    key = os.environ.get("GEMINI_API_KEY")
-    if not key:
-        return jsonify({"ok": False, "msg": "AI açarı təyin olunmayıb"})
+    key = (os.environ.get("GEMINI_API_KEY") or "").strip().strip('"').strip("'")
+    if not key or any(ord(c) > 127 or c.isspace() for c in key):
+        return jsonify({"ok": False, "msg": "AI açarı təyin olunmayıb və ya səhvdir (GEMINI_API_KEY)"})
     f = request.files.get('photo')
     if not f:
         return jsonify({"ok": False, "msg": "Şəkil göndərilmədi"})

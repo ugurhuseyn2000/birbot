@@ -169,12 +169,33 @@ td input{width:84px;padding:7px 9px}td select{padding:7px 4px}
  .wrap{padding:10px 12px 30px}.card{padding:14px;border-radius:16px}
  .topbar{gap:10px}.pill{order:3;width:100%}.who span:last-child{display:none}
  .kpi b{font-size:28px}
+}
+
+/* ---- məhsul cədvəli: kiçik ekran = kart, böyük ekran = sığan cədvəl ---- */
+@media (max-width:1100px){
  .products thead{display:none}
  .products,.products tbody,.products tr,.products td{display:block;width:100%}
  .products tr{border:1px solid var(--line);border-radius:14px;margin-bottom:10px;padding:6px 4px}
- .products td{border:0;padding:4px 10px;display:flex;justify-content:space-between;gap:12px;align-items:center}
+ .products td{border:0;padding:6px 10px;display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
  .products td::before{content:attr(data-label);color:var(--muted);font-size:12px}
- .products td.name{display:block;max-width:none}
+ .products td.name{display:block;max-width:none;min-width:0}
+ .products .actions{flex-wrap:wrap!important;justify-content:flex-end}
+ .products td input,.products td select{width:auto;flex:0 1 110px;min-width:0}
+}
+@media (min-width:1101px){
+ .products{table-layout:fixed}
+ .products th{padding:8px 6px;font-size:11.5px;white-space:normal}
+ .products td{padding:10px 6px}
+ .products td.name{min-width:0;max-width:none;width:auto;white-space:normal}
+ .products td input{width:76px;padding:7px 6px}
+ .products td select{padding:7px 4px}
+ .products td .actions{flex-wrap:nowrap!important;margin:0}
+ .products td[data-label="Marja"] .actions{flex-wrap:nowrap!important}
+ .products td[data-label="Əməliyyat"] .actions{flex-direction:column;align-items:stretch!important;gap:4px!important}
+ .products td[data-label="Əməliyyat"] button{width:100%;padding:6px 8px;min-height:32px}
+ .products td[data-label="Əməliyyat"] form{width:100%}
+ .products td[data-label="Vəziyyət"] .badge{white-space:normal;line-height:1.25;display:inline-block}
+ .products .price{white-space:normal}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 /* ---- sol menyu (SaaS dizayn) ---- */

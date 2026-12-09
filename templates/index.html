@@ -254,7 +254,7 @@ async function ocrPick(file){
       for(const src of srcs){
         try{await new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=src;sc.onload=res;sc.onerror=()=>rej(new Error(src));document.head.appendChild(sc)});loaded=true;break;}catch(e){}
       }
-      if(!loaded) throw new Error('kitabxana yüklənmədi');
+      if(!loaded) throw new Error('cdnjs və jsdelivr açılmadı (v2)');
     }
     let txt='';
     try{const r=await Tesseract.recognize(file,'aze+rus+eng');txt=r.data.text;}

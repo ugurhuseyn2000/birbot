@@ -98,6 +98,12 @@ def init_db():
         conn.execute("ALTER TABLE stores_v2 ADD COLUMN IF NOT EXISTS approved INTEGER DEFAULT 1")
     if not _has_column(conn, "stores_v2", "expires_at"):
         conn.execute("ALTER TABLE stores_v2 ADD COLUMN IF NOT EXISTS expires_at TEXT")
+    # bir dəfəlik düzəliş: əlavə edilmiş məhsullarda saxlanmış maya/marja sıfır qalmışdı
+    conn.execute("""UPDATE products_v2 p SET cost_price=c.cost_price, margin_val=c.margin_val, margin_type=c.margin_type,
+        last_status='Aktiv (İzlənilir)'
+        FROM product_costs c JOIN stores_v2 s ON s.merchant_uuid=c.merchant_uuid AND s.user_id=c.user_id
+        WHERE p.store_id=s.id AND p.user_id=c.user_id AND p.offer_id=c.offer_id
+          AND p.cost_price=0 AND c.cost_price>0""")
     if cipher:
         for st in conn.execute("SELECT id, bm_password FROM stores_v2").fetchall():
             if not st['bm_password'].startswith("enc:"):
@@ -2451,6 +2457,9 @@ def delete_client(cid):
     conn.close()
     return redirect(url_for('index'))
 def save_synced_items(conn, uid, sid, items, merchant_uuid=None):
+    if not merchant_uuid or merchant_uuid == "auto":
+        srow = conn.execute("SELECT merchant_uuid FROM stores_v2 WHERE id=?", (sid,)).fetchone()
+        merchant_uuid = srow["merchant_uuid"] if srow else None
     for it in items:
         ex = conn.execute("SELECT id FROM products_v2 WHERE store_id=? AND offer_id=?", (sid, it["offer_id"])).fetchone()
         purl = f"https://birmarket.az/product/{it['product_id']}" if it["product_id"] else "https://birmarket.az"

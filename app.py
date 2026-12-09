@@ -2740,7 +2740,10 @@ def process_product(conn, p, st, own, info=None):
         save(cp, note)
         return 0
     if abs(tp - cp) < 0.01:
-        save(cp, "1-ci yerdədir" if cp < lcomp else "Alt limitdədir")
+        if lcomp:
+            save(cp, "1-ci yerdədir" if cp < lcomp else "Alt limitdədir")
+        else:
+            save(cp, "Rəqib yoxdur (alt limit + 1 ₼)")
         return 0
     ok, msg = update_price_api(st['bearer_token'], st['merchant_uuid'], p['offer_id'], tp)
     # token köhnəlibsə yenidən giriş (səhv şifrə ilə hesab bloklanmasın deyə 10 dəqiqədə bir)

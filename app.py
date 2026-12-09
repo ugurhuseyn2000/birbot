@@ -442,7 +442,8 @@ def parse_products(od, uuid):
             "l": float(a.get("l_length") or 150) / 10,
             "w": float(a.get("l_width") or 150) / 10,
             "h": float(a.get("l_height") or 150) / 10,
-            "kg": float(a.get("l_brutto_weight") or 0.5)
+            "kg": float(a.get("l_brutto_weight") or 0.5),
+            "barcode": str(a.get("gtin") or "")
         })
     return items
 
@@ -2469,11 +2470,14 @@ def save_synced_items(conn, uid, sid, items, merchant_uuid=None):
         if ex:
             conn.execute("UPDATE products_v2 SET name=?, current_price=?, product_url=?, sub_category=?, length_cm=?, width_cm=?, height_cm=?, weight_kg=?, max_months=? WHERE id=?",
                 (it["name"], it["price"], purl, it["sub_category"], it["l"], it["w"], it["h"], kg, it["months"], ex["id"]))
+            if it.get("barcode"):
+                conn.execute("UPDATE products_v2 SET barcode=? WHERE id=?", (it["barcode"], ex["id"]))
         else:
             saved = None
             if merchant_uuid:
                 saved = conn.execute("SELECT cost_price, margin_val, margin_type, barcode FROM product_costs WHERE user_id=? AND merchant_uuid=? AND offer_id=?", (uid, merchant_uuid, it["offer_id"])).fetchone()
             cost, mval, mtype, bc = (saved["cost_price"], saved["margin_val"], saved["margin_type"], saved["barcode"] or "") if saved else (0.0, 0.0, "azn", "")
+            bc = it.get("barcode") or bc
             conn.execute("INSERT INTO products_v2 (user_id, store_id, offer_id, product_url, name, sub_category, length_cm, width_cm, height_cm, weight_kg, current_price, max_months, cost_price, margin_val, margin_type, last_status, barcode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (uid, sid, it["offer_id"], purl, it["name"], it["sub_category"], it["l"], it["w"], it["h"], kg, it["price"], it["months"], cost, mval, mtype, "Aktiv (İzlənilir)" if cost > 0 else "Maya daxil edin", bc))
 
@@ -2881,6 +2885,73 @@ def copy_source_products(src, dst, conn, limit=10):
         if made >= limit:
             break
     return made
+
+@app.route('/import-1c-costs', methods=['POST'])
+@login_required
+def import_1c_costs():
+    """1C "Malların anbarlardakı qalığı" xlsx faylından barkod üzrə vahid maya (F ÷ E) yeniləyir."""
+    import openpyxl, zipfile
+    back = redirect(url_for('index') + "#products")
+    f = request.files.get('file')
+    if not f or not f.filename.lower().endswith('.xlsx'):
+        flash("Yalnız .xlsx faylı yükləyin.")
+        return back
+    raw = f.read()
+    if len(raw) > 15_000_000:
+        flash("Fayl çox böyükdür.")
+        return back
+    try:
+        src = zipfile.ZipFile(io.BytesIO(raw))
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as out:
+            for info in src.infolist():  # 1C "SharedStrings.xml" yazır, openpyxl "sharedStrings.xml" gözləyir
+                out.writestr(info.filename.replace('SharedStrings.xml', 'sharedStrings.xml'), src.read(info.filename))
+        buf.seek(0)
+        wb = openpyxl.load_workbook(buf, data_only=True, read_only=True)
+        rows = list(wb.worksheets[0].iter_rows(values_only=True))
+    except Exception as e:
+        flash(f"Fayl oxunmadı ({type(e).__name__})")
+        return back
+    norm = lambda v: str(v or '').lower().replace('ı', 'i').replace('ə', 'e').replace('ş', 's').strip()
+    hdr = next((i for i, r in enumerate(rows[:30]) if any('strixkod' in norm(c) for c in r)), None)
+    if hdr is None:
+        flash("Faylda Ştrixkod sütunu tapılmadı.")
+        return back
+    bc_i = next(j for j, c in enumerate(rows[hdr]) if 'strixkod' in norm(c))
+    val_i = None
+    for i in range(hdr, min(hdr + 3, len(rows))):
+        for j, c in enumerate(rows[i]):
+            if val_i is None and 'maya' in norm(c):
+                val_i = j
+    if val_i is None:
+        flash("Maya dəyərinə görə sütunu tapılmadı.")
+        return back
+    unit = {}
+    for r in rows[hdr + 1:]:
+        bc = r[bc_i] if bc_i < len(r) else None
+        if bc is None:
+            continue
+        if isinstance(bc, float):
+            bc = str(int(bc))
+        bc = str(bc).strip()
+        try:
+            cost = float(str(r[val_i] or 0).replace(',', '.')) if val_i < len(r) else 0.0
+        except (ValueError, TypeError):
+            continue
+        if bc.isdigit() and cost > 0:
+            unit[bc] = round(cost, 2)
+    conn = get_db()
+    matched = 0
+    for bc, cost in unit.items():
+        cur = conn.execute("UPDATE products_v2 SET cost_price=?, last_status=CASE WHEN ?>0 THEN 'Aktiv (İzlənilir)' ELSE last_status END WHERE user_id=? AND barcode=?",
+                           (cost, cost, session['user_id'], bc))
+        if cur.rowcount:
+            matched += 1
+        conn.execute("UPDATE product_costs SET cost_price=? WHERE user_id=? AND barcode=?", (cost, session['user_id'], bc))
+    conn.commit()
+    conn.close()
+    flash(f"1C faylı: {len(unit)} barkod oxundu, {matched} barkod üzrə maya yeniləndi, {len(unit) - matched} barkod məhsullarda tapılmadı.")
+    return back
 
 @app.route('/product-identify', methods=['POST'])
 @login_required

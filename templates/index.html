@@ -121,7 +121,7 @@
    <td data-label="Rəqib" class="price">{% if p['competitor_price'] %}{{ p['competitor_price'] }} ₼{% else %}<span class="muted">—</span>{% endif %}</td>
    <td data-label="Qalıq" class="price">{% if p['qty'] is none %}<span class="muted">—</span>{% elif p['qty'] < 5 %}<b style="color:var(--red)">{{ p['qty']|int }} ⚠</b>{% else %}{{ p['qty']|int }}{% endif %}</td>
    <td data-label="Vəziyyət"><span class="badge {% if st == 'Xəta' or st == 'Oxunmadı' %}bad{% elif st == '1-ci yerdədir' %}ok{% elif st == 'Maya daxil edin' or st == 'Alt limitdədir' %}wait{% endif %}">{{ st }}</span></td>
-   <td><span class="actions" style="flex-wrap:nowrap"><button type="button" class="small ghost" onclick="openBc('{{ (p['product_url'] or '').rstrip('/').split('/')[-1] }}')">Barkod</button><form id="p{{ p['id'] }}" method="POST" action="/update-product/{{ p['id'] }}"><button class="small">Saxla</button></form></span></td>
+   <td data-label="Əməliyyat"><span class="actions" style="flex-wrap:nowrap;gap:6px;margin:0"><button type="button" class="small ghost" onclick="openBc('{{ (p['product_url'] or '').rstrip('/').split('/')[-1] }}')">Barkod</button><form id="p{{ p['id'] }}" method="POST" action="/update-product/{{ p['id'] }}" style="margin:0"><button class="small">Saxla</button></form></span></td>
   </tr>
   {% endfor %}
   </tbody>
@@ -223,7 +223,7 @@ window.addEventListener('hashchange',fromHash);
 fromHash();
 
 function plreset(){document.getElementById('plook').hidden=true;document.getElementById('pfields').hidden=true;}
-function addBcIn(list,val){const i=document.createElement('input');i.name='barcode';i.inputMode='numeric';i.placeholder='Barkod (Štrixkod)';if(val)i.value=val;list.appendChild(i);}
+function addBcIn(list,val){const w=document.createElement('div');w.style.cssText='display:flex;gap:6px;align-items:center';const i=document.createElement('input');i.name='barcode';i.inputMode='numeric';i.placeholder='Barkod (Štrixkod)';i.style.flex='1';if(val)i.value=val;const x=document.createElement('button');x.type='button';x.className='ghost small';x.textContent='✕';x.title='Sil';x.onclick=()=>w.remove();w.append(i,x);list.appendChild(w);}
 async function openBc(code){
   if(!code){alert('Məhsul kodu tapılmadı');return;}
   let d=document.getElementById('bcdlg');

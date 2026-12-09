@@ -247,6 +247,7 @@ async function ocrPick(file){
   if(!file) return;
   const st=document.getElementById('ocrst');
   st.textContent='AI şəkli oxuyur…';
+  let why='';
   try{
     const fd=new FormData();
     fd.append('photo',file);
@@ -259,13 +260,13 @@ async function ocrPick(file){
       textSearch();
       return;
     }
-    st.textContent=d.msg+'. Yerli OCR cəhd olunur…';
-  }catch(e){ st.textContent='AI əlaqəsi alınmadı, yerli OCR cəhd olunur…'; }
-  localOcr(file);
+    why='AI: '+(d.msg||'cavab yoxdur');
+  }catch(e){ why='AI əlaqəsi alınmadı'; }
+  localOcr(file, why);
 }
-async function localOcr(file){
+async function localOcr(file, why){
   const st=document.getElementById('ocrst');
-  st.textContent='Şəkil oxunur… (ilk dəfə bir az gec ola bilər)';
+  st.textContent='Yerli OCR cəhd olunur… '+(why||'');
   let w=null;
   try{
     if(!window.Tesseract){
@@ -278,7 +279,7 @@ async function localOcr(file){
     if(!lines.length) throw new Error('mətn tapılmadı');
     document.getElementById('qtext').value=lines.slice(0,2).join(' ');
     st.textContent='Mətn oxundu. Yoxlayın, lazım olsa düzəldin və "Adla axtar" basın.';
-  }catch(e){const d=(e&&(e.message||e.type||e.filename))||String(e)||'səbəb məlum deyil';st.textContent='Şəkil oxunmadı ('+d+'). Adı əl ilə yazın.';}
+  }catch(e){const d=(e&&(e.message||e.type||e.filename))||(e===undefined?'naməlum':String(e));st.textContent='Şəkil oxunmadı ('+(why?why+'; ':'')+'OCR: '+d+'). Adı əl ilə yazın.';}
   finally{ if(w){ try{await w.terminate();}catch(e){} } }
 }
 async function textSearch(){

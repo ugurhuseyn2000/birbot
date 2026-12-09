@@ -2888,10 +2888,11 @@ def product_search():
     token = stores[0]['bearer_token'].replace("Bearer ", "", 1)
     try:
         od = umico_get(requests.Session(), token, "/products", {
-            "page": 1, "per_page": 30, "q[status_in]": "active,ready_to_publish,out_of_stock",
+            "page": 1, "per_page": 10, "q[status_in]": "active,ready_to_publish,out_of_stock",
             "include_fields": PRODUCT_SEARCH_FIELDS, "q[full_text]": q})
     except Exception as e:
-        return jsonify({"ok": False, "msg": f"Axtarış xətası ({type(e).__name__})"})
+        detail = str(e) if isinstance(e, RuntimeError) else type(e).__name__
+        return jsonify({"ok": False, "msg": f"Axtarış xətası: {detail}"})
     import re as _re
     def _norm(t):
         return (t or "").lower().replace("ı", "i").replace("ə", "e")

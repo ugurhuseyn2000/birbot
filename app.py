@@ -2927,17 +2927,27 @@ def product_search():
     if not stores:
         return jsonify({"ok": False, "msg": "Aktiv mağaza yoxdur"})
     token = stores[0]['bearer_token'].replace("Bearer ", "", 1)
-    try:
-        od = umico_get(requests.Session(), token, "/products", {
-            "page": 1, "per_page": 10, "q[status_in]": "active,ready_to_publish,out_of_stock",
-            "include_fields": PRODUCT_SEARCH_FIELDS, "q[full_text]": q})
-    except Exception as e:
-        detail = str(e) if isinstance(e, RuntimeError) else type(e).__name__
-        return jsonify({"ok": False, "msg": f"Axtarış xətası: {detail}"})
     import re as _re
     def _norm(t):
         return (t or "").lower().replace("ı", "i").replace("ə", "e")
     toks = [t for t in _re.split(r"[^\w]+", _norm(q)) if len(t) >= 2]
+    # sorğu uzundursa Birmarket heç nə tapmır: tam ad → ilk 2 söz → yalnız brend ilə cəhd et
+    variants = []
+    for v in [q, " ".join(q.split()[:2]), q.split()[0] if q.split() else ""]:
+        v = v.strip()
+        if len(v) >= 2 and v not in variants:
+            variants.append(v)
+    od = {"data": []}
+    for v in variants:
+        try:
+            od = umico_get(requests.Session(), token, "/products", {
+                "page": 1, "per_page": 10, "q[status_in]": "active,ready_to_publish,out_of_stock",
+                "include_fields": PRODUCT_SEARCH_FIELDS, "q[full_text]": v})
+        except Exception as e:
+            detail = str(e) if isinstance(e, RuntimeError) else type(e).__name__
+            return jsonify({"ok": False, "msg": f"Axtarış xətası: {detail}"})
+        if od.get("data"):
+            break
     scored = []
     for row in od.get("data") or []:
         a = row.get("attributes") or {}

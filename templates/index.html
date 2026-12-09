@@ -249,13 +249,16 @@ async function ocrPick(file){
   st.textContent='Şəkil oxunur… (ilk dəfə bir az gec ola bilər)';
   try{
     if(!window.Tesseract){
-      await new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';sc.onload=res;sc.onerror=rej;document.head.appendChild(sc)});
+      await new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';sc.onload=res;sc.onerror=()=>rej(new Error('kitabxana yüklənmədi'));document.head.appendChild(sc)});
     }
-    const r=await Tesseract.recognize(file,'aze+rus+eng');
-    const lines=r.data.text.split('\n').map(x=>x.trim()).filter(x=>x.length>2);
-    document.getElementById('qtext').value=lines.slice(0,3).join(' ');
+    let txt='';
+    try{const r=await Tesseract.recognize(file,'aze+rus+eng');txt=r.data.text;}
+    catch(e1){const r=await Tesseract.recognize(file,'eng');txt=r.data.text;}
+    const lines=txt.split('\n').map(x=>x.trim()).filter(x=>x.length>2);
+    if(!lines.length) throw new Error('mətn tapılmadı');
+    document.getElementById('qtext').value=lines.slice(0,2).join(' ');
     st.textContent='Mətn oxundu. Yoxlayın, lazım olsa düzəldin və "Adla axtar" basın.';
-  }catch(e){st.textContent='Şəkil oxunmadı, adı əl ilə yazın.';}
+  }catch(e){st.textContent='Şəkil oxunmadı ('+(e&&e.message?e.message:'xəta')+'). Adı əl ilə yazın.';}
 }
 async function textSearch(){
   const q=document.getElementById('qtext').value.trim();

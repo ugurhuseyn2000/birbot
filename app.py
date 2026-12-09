@@ -2873,16 +2873,27 @@ def product_search():
     token = stores[0]['bearer_token'].replace("Bearer ", "", 1)
     try:
         od = umico_get(requests.Session(), token, "/products", {
-            "page": 1, "per_page": 8, "q[status_in]": "active,ready_to_publish,out_of_stock",
+            "page": 1, "per_page": 30, "q[status_in]": "active,ready_to_publish,out_of_stock",
             "include_fields": PRODUCT_SEARCH_FIELDS, "q[full_text]": q})
     except Exception as e:
         return jsonify({"ok": False, "msg": f"Axtarış xətası ({type(e).__name__})"})
-    items = []
+    import re as _re
+    def _norm(t):
+        return (t or "").lower().replace("ı", "i").replace("ə", "e")
+    toks = [t for t in _re.split(r"[^\w]+", _norm(q)) if len(t) >= 2]
+    scored = []
     for row in od.get("data") or []:
         a = row.get("attributes") or {}
         pid = str(a.get("id") or row.get("id") or "")
         if not pid:
             continue
+        name_full = _norm(f"{a.get('name_az') or ''} {a.get('name_ru') or ''}")
+        score = sum(1 for t in toks if t in name_full)
+        scored.append((score, row, pid))
+    scored.sort(key=lambda x: -x[0])
+    items = []
+    for score, row, pid in scored[:8]:
+        a = row.get("attributes") or {}
         img = None
         for im in a.get("new_images") or []:
             u = ((im.get("small") or im.get("medium") or im.get("big") or {}).get("url"))

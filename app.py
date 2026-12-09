@@ -86,6 +86,8 @@ def init_db():
         conn.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS qty REAL DEFAULT NULL")
     conn.execute("CREATE TABLE IF NOT EXISTS product_costs (user_id INTEGER NOT NULL, merchant_uuid TEXT NOT NULL, offer_id TEXT NOT NULL, cost_price REAL DEFAULT 0.0, margin_val REAL DEFAULT 0.0, margin_type TEXT DEFAULT 'azn', PRIMARY KEY (user_id, merchant_uuid, offer_id))")
     conn.execute("ALTER TABLE product_costs ADD COLUMN IF NOT EXISTS barcode TEXT DEFAULT ''")
+    conn.execute("CREATE TABLE IF NOT EXISTS barcode_costs (user_id INTEGER NOT NULL, barcode TEXT NOT NULL, cost REAL NOT NULL, PRIMARY KEY (user_id, barcode))")
+    conn.execute("CREATE TABLE IF NOT EXISTS product_barcodes (user_id INTEGER NOT NULL, product_code TEXT NOT NULL, barcode TEXT NOT NULL, PRIMARY KEY (user_id, barcode))")
     conn.execute("CREATE TABLE IF NOT EXISTS price_history (id SERIAL PRIMARY KEY, product_id INTEGER NOT NULL, price REAL, competitor REAL, at TIMESTAMP DEFAULT NOW())")
     if not _has_index(conn, "ph_prod"):
         conn.execute("CREATE INDEX IF NOT EXISTS ph_prod ON price_history(product_id, at)")
@@ -101,12 +103,6 @@ def init_db():
         conn.execute("ALTER TABLE stores_v2 ADD COLUMN IF NOT EXISTS approved INTEGER DEFAULT 1")
     if not _has_column(conn, "stores_v2", "expires_at"):
         conn.execute("ALTER TABLE stores_v2 ADD COLUMN IF NOT EXISTS expires_at TEXT")
-    # bir dəfəlik düzəliş: əlavə edilmiş məhsullarda saxlanmış maya/marja sıfır qalmışdı
-    conn.execute("""UPDATE products_v2 p SET cost_price=c.cost_price, margin_val=c.margin_val, margin_type=c.margin_type,
-        last_status='Aktiv (İzlənilir)'
-        FROM product_costs c JOIN stores_v2 s ON s.merchant_uuid=c.merchant_uuid AND s.user_id=c.user_id
-        WHERE p.store_id=s.id AND p.user_id=c.user_id AND p.offer_id=c.offer_id
-          AND p.cost_price=0 AND c.cost_price>0""")
     if cipher:
         for st in conn.execute("SELECT id, bm_password FROM stores_v2").fetchall():
             if not st['bm_password'].startswith("enc:"):
@@ -2914,7 +2910,6 @@ def import_1c_costs():
         return redirect(url_for('index') + "#settings")
 
 def _import_1c_costs():
-    ensure_barcode_col()
     """1C "Malların anbarlardakı qalığı" xlsx faylından barkod üzrə vahid maya (F ÷ E) yeniləyir."""
     import openpyxl, zipfile
     back = redirect(url_for('index') + "#products")
@@ -2967,16 +2962,12 @@ def _import_1c_costs():
         if bc.isdigit() and cost > 0:
             unit[bc] = round(cost, 2)
     conn = get_db()
-    matched = 0
     for bc, cost in unit.items():
-        cur = conn.execute("UPDATE products_v2 SET cost_price=?, last_status=CASE WHEN ?>0 THEN 'Aktiv (İzlənilir)' ELSE last_status END WHERE user_id=? AND barcode=?",
-                           (cost, cost, session['user_id'], bc))
-        if cur.rowcount:
-            matched += 1
-        conn.execute("UPDATE product_costs SET cost_price=? WHERE user_id=? AND barcode=?", (cost, session['user_id'], bc))
+        conn.execute("INSERT INTO barcode_costs (user_id, barcode, cost) VALUES (?, ?, ?) ON CONFLICT (user_id, barcode) DO UPDATE SET cost=EXCLUDED.cost",
+                     (session['user_id'], bc, cost))
     conn.commit()
     conn.close()
-    flash(f"1C faylı: {len(unit)} barkod oxundu, {matched} barkod üzrə maya yeniləndi, {len(unit) - matched} barkod məhsullarda tapılmadı.")
+    flash(f"1C faylı: {len(unit)} barkod və maya dəyəri saxlanıldı. Məhsula barkod yazanda maya avtomatik gələcək. Heç bir məhsul dəyişdirilmədi.")
     return back
 
 @app.route('/product-identify', methods=['POST'])
@@ -3143,8 +3134,22 @@ def add_product_by_code():
     try:
         qty = float(request.form.get('qty') or 0)
         price = float(str(request.form.get('price') or '0').replace(',', '.'))
-        barcode = (request.form.get('barcode') or '').strip()[:32]
+        bcs = [b.strip()[:32] for b in request.form.getlist('barcode') if b.strip()][:20]
+        barcode = bcs[0] if bcs else ''
         cost = float(str(request.form.get('cost') or '0').replace(',', '.'))
+        if bcs:
+            cdb = get_db()
+            if cost <= 0:
+                for b in bcs:
+                    row = cdb.execute("SELECT cost FROM barcode_costs WHERE user_id=? AND barcode=?", (session['user_id'], b)).fetchone()
+                    if row:
+                        cost = float(row['cost'])
+                        break
+            for b in bcs:
+                cdb.execute("INSERT INTO product_barcodes (user_id, product_code, barcode) VALUES (?, ?, ?) ON CONFLICT (user_id, barcode) DO UPDATE SET product_code=EXCLUDED.product_code",
+                            (session['user_id'], code, b))
+            cdb.commit()
+            cdb.close()
         margin = float(str(request.form.get('margin') or '0').replace(',', '.'))
     except ValueError:
         flash("Say və qiymət rəqəm olmalıdır.")

@@ -620,6 +620,8 @@ def parse_competitors(url, own_uuids, my_uuid, my_offer=""):
         info["error"] = f"Səhifə xətası: {type(e).__name__}"
     return info
 
+OLD_PRICE_MARKUP = 1.20  # üstü xətli qiymət endirimli qiymətdən bu qədər çox olur
+
 def update_price_api(token, uuid, offer_id, new_price):
     token = token.replace("Bearer ", "", 1)
     try:
@@ -630,9 +632,8 @@ def update_price_api(token, uuid, offer_id, new_price):
         o = find_offer(s, token, uuid, offer_id)
         if not o or o.get("qty") is None or not o.get("sku"):
             return False, "Təklif tapılmadı"
-        body = {"retail_price": num(new_price), "qty": num(o["qty"]), "sku": o["sku"], "deleted": False}
-        if o.get("old_price") is not None:
-            body["old_price"] = num(o["old_price"])
+        body = {"retail_price": num(new_price), "qty": num(o["qty"]), "sku": o["sku"], "deleted": False,
+                "old_price": num(round(float(new_price) + OLD_PRICE_MARKUP, 2))}
         raw = json.dumps({"method": "put", "path": f"/product_offers/{o['id']}", "prefix": "bbu/v1", "query": {}, "body": body}, separators=(',', ':'))
         pad = lambda: ''.join(random.choices(string.ascii_letters + string.digits, k=3))
         r = s.post("https://business.umico.az/api/op", data=(pad() + base64.b64encode(raw.encode()).decode() + pad()).encode(), timeout=20, headers={
@@ -2759,7 +2760,7 @@ def create_offer(dst, pid, src_offer, attr, prefix):
     """Birmarket-də dst mağazası üçün yeni təklif yaradır (qiymət və say mənbə təklifindən)."""
     token = dst['bearer_token'].replace("Bearer ", "", 1)
     retail = src_offer.get("retail_price")
-    old = src_offer.get("old_price") if src_offer.get("old_price") is not None else retail
+    old = round(float(retail) + OLD_PRICE_MARKUP, 2)  # üstü xətli qiymət: endirimli + 1.20 ₼
     body = {"method": "post", "path": "/product_offers", "prefix": "bbu/v1", "query": {}, "body": {"product_offer": {
         "old_price": num(old), "retail_price": num(retail), "qty": num(src_offer.get("qty") or 0),
         "sku": f"{prefix}_{random.randint(10000000, 99999999)}", "merchant_uuid": dst['merchant_uuid'],

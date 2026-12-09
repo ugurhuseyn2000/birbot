@@ -246,6 +246,25 @@ async function plookup(){
 async function ocrPick(file){
   if(!file) return;
   const st=document.getElementById('ocrst');
+  st.textContent='AI şəkli oxuyur…';
+  try{
+    const fd=new FormData();
+    fd.append('photo',file);
+    fd.append('_csrf',document.querySelector('#addbox [name=_csrf]').value);
+    const r=await fetch('/product-identify',{method:'POST',body:fd,credentials:'same-origin'});
+    const d=await r.json();
+    if(d.ok){
+      document.getElementById('qtext').value=d.name;
+      st.textContent='AI tanıdı: '+d.name+'. Yoxlayın və axtarın.';
+      textSearch();
+      return;
+    }
+    st.textContent=d.msg+'. Yerli OCR cəhd olunur…';
+  }catch(e){ st.textContent='AI əlaqəsi alınmadı, yerli OCR cəhd olunur…'; }
+  localOcr(file);
+}
+async function localOcr(file){
+  const st=document.getElementById('ocrst');
   st.textContent='Şəkil oxunur… (ilk dəfə bir az gec ola bilər)';
   let w=null;
   try{

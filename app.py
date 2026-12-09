@@ -2873,6 +2873,43 @@ def copy_source_products(src, dst, conn, limit=10):
             break
     return made
 
+@app.route('/product-identify', methods=['POST'])
+@login_required
+def product_identify():
+    """Şəkildən məhsul adını pulsuz Gemini API ilə oxuyur (GEMINI_API_KEY mühit dəyişəni lazımdır)."""
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        return jsonify({"ok": False, "msg": "AI açarı təyin olunmayıb"})
+    f = request.files.get('photo')
+    if not f:
+        return jsonify({"ok": False, "msg": "Şəkil göndərilmədi"})
+    data = f.read()
+    if not data or len(data) > 10_000_000:
+        return jsonify({"ok": False, "msg": "Şəkil boşdur və ya 10 MB-dan böyükdür"})
+    mime = f.mimetype if f.mimetype in ("image/jpeg", "image/png", "image/webp") else "image/jpeg"
+    model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+    prompt = ("Bu şəklində məhsulun qablaşdırması var. Məhsulun Birmarket-də axtarılacaq qısa adını yaz: "
+              "brend + məhsul növü + variant (məs. 'Şüyüd çayı Köp üçün'). Adı şəkildəki dildə yaz. "
+              "Yalnız JSON qaytar: {\"name\": \"...\"}. Məhsul tanınmırsa: {\"name\": \"\"}.")
+    body = {"contents": [{"parts": [{"text": prompt},
+                                    {"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}}]}],
+            "generationConfig": {"responseMimeType": "application/json", "temperature": 0}}
+    try:
+        r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                          headers={"x-goog-api-key": key, "Content-Type": "application/json"}, json=body, timeout=30)
+    except Exception as e:
+        return jsonify({"ok": False, "msg": f"AI əlaqəsi xətası ({type(e).__name__})"})
+    if r.status_code != 200:
+        return jsonify({"ok": False, "msg": f"AI xətası HTTP {r.status_code}"})
+    try:
+        text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+        name = str(json.loads(text).get("name") or "").strip()[:120]
+    except Exception:
+        return jsonify({"ok": False, "msg": "AI cavabı oxunmadı"})
+    if not name:
+        return jsonify({"ok": False, "msg": "Məhsul tanınmadı, adı əl ilə yazın"})
+    return jsonify({"ok": True, "name": name})
+
 @app.route('/product-search')
 @login_required
 def product_search():

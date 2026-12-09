@@ -2833,6 +2833,31 @@ def copy_source_products(src, dst, conn, limit=10):
             break
     return made
 
+@app.route('/product-lookup')
+@login_required
+def product_lookup():
+    """Kodla Birmarket məhsulunu tapır (əlavə etməzdən əvvəl kartı göstərmək üçün)."""
+    code = re.sub(r'\D', '', request.args.get('code', ''))
+    if not code:
+        return jsonify({"ok": False, "msg": "Məhsul kodunu yazın"})
+    conn = get_db()
+    stores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=? AND approved=1 AND bearer_token<>''", (session['user_id'],)).fetchall()
+    conn.close()
+    if not stores:
+        return jsonify({"ok": False, "msg": "Aktiv mağaza yoxdur"})
+    token = stores[0]['bearer_token'].replace("Bearer ", "", 1)
+    try:
+        attr = find_product_row(token, code)
+    except Exception as e:
+        return jsonify({"ok": False, "msg": f"Birmarket xətası ({type(e).__name__})"})
+    if not attr:
+        return jsonify({"ok": False, "msg": f"{code} kodlu məhsul tapılmadı"})
+    have = {o.get("merchant_uuid") for o in attr.get("product_offers") or [] if not o.get("deleted")}
+    imgs = attr.get("new_images") or []
+    img = ((imgs[0].get("small") or {}).get("url")) if imgs else None
+    return jsonify({"ok": True, "id": code, "name": attr.get("name_az") or attr.get("name_ru") or "", "image": img,
+                    "stores": [{"id": st['id'], "name": st['name'], "has": st['merchant_uuid'] in have} for st in stores]})
+
 @app.route('/add-product-by-code', methods=['POST'])
 @login_required
 def add_product_by_code():

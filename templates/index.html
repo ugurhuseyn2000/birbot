@@ -101,7 +101,7 @@
 </section>
 
 <section class="tab card" id="tab-products">
- <div class="row pfix"><button type="button" class="ghost small" title="Məhsul əlavə et" style="font-size:20px;line-height:1;padding:4px 14px" onclick="var b=document.getElementById('addbox');b.hidden=!b.hidden">+</button><input type="search" id="search" placeholder="Məhsul və ya mağaza axtar"></div><form id="addbox" method="POST" action="/add-product-by-code" hidden class="row" style="align-items:center"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input name="code" inputmode="numeric" placeholder="Məhsul kodu (məs. 2561146)" required style="flex:1;min-width:180px"><input name="qty" type="number" step="1" min="0" placeholder="Anbar qalığı" required style="width:130px"><input name="price" type="number" step="0.01" min="0.01" placeholder="Satış qiyməti ₼" required style="width:140px"><div style="width:100%;display:flex;gap:14px;flex-wrap:wrap">{% for s in stores if s['approved'] %}<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="store_ids" value="{{ s['id'] }}" checked> {{ s['name'] }}</label>{% endfor %}</div><button class="small">Əlavə et</button><div class="muted" style="width:100%;font-size:12px">Məhsul kodu Birmarket məhsul səhifəsindəki "Məhsulun kodu" və ya link sonundakı rəqəmdir. Üstü xətli qiymət satış qiymətindən 1.20 ₼ çox yazılacaq.</div></form>
+ <div class="row pfix"><button type="button" class="ghost small" title="Məhsul əlavə et" style="font-size:20px;line-height:1;padding:4px 14px" onclick="var b=document.getElementById('addbox');b.hidden=!b.hidden">+</button><input type="search" id="search" placeholder="Məhsul və ya mağaza axtar"></div><form id="addbox" method="POST" action="/add-product-by-code" hidden class="row" style="flex-direction:column;align-items:stretch;margin-bottom:14px"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><div class="row" style="align-items:center;margin:0"><input name="code" inputmode="numeric" placeholder="Məhsul kodu (məs. 2561146)" style="flex:1;min-width:180px" oninput="plreset()"><button type="button" class="small" onclick="plookup()">Axtar</button></div><div id="plook" hidden style="display:flex;gap:12px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:12px"></div><div id="pfields" hidden class="row" style="flex-direction:column;align-items:stretch;margin:0"><input name="qty" type="number" step="1" min="0" placeholder="Anbar qalığı" required><input name="price" type="number" step="0.01" min="0.01" placeholder="Satış qiyməti ₼" required><div style="display:flex;gap:14px;flex-wrap:wrap">{% for s in stores if s['approved'] %}<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="store_ids" value="{{ s['id'] }}" checked> <span>{{ s['name'] }}</span></label>{% endfor %}</div><button class="small" style="align-self:flex-start">Yadda saxla</button><div class="muted" style="font-size:12px">Üstü xətli qiymət satış qiymətindən 1.20 ₼ çox yazılacaq.</div></div></form>
  <div class="muted" data-live="bot" style="margin-bottom:10px">Bot: {% if auto_on %}{{ loop_status }}{% else %}avtomatik rejim söndürülüb (AUTO_RUN=0){% endif %}</div>
  <div class="scroll" data-live="products">
  {% if products %}
@@ -216,6 +216,30 @@ function fromHash(){
 window.addEventListener('hashchange',fromHash);
 fromHash();
 
+function plreset(){document.getElementById('plook').hidden=true;document.getElementById('pfields').hidden=true;}
+async function plookup(){
+  const code=document.querySelector('#addbox [name=code]').value.trim();
+  plreset();
+  if(!code){alert('Məhsul kodunu yazın');return;}
+  let d;
+  try{const r=await fetch('/product-lookup?code='+encodeURIComponent(code),{credentials:'same-origin'});d=await r.json();}
+  catch(e){alert('Axtarış alınmadı');return;}
+  if(!d.ok){alert(d.msg||'Tapılmadı');return;}
+  const box=document.getElementById('plook');box.textContent='';
+  if(d.image){const im=document.createElement('img');im.src=d.image;im.alt='';im.style.cssText='width:64px;height:64px;object-fit:contain;border-radius:10px';box.appendChild(im);}
+  const t=document.createElement('div');
+  const nm=document.createElement('b');nm.textContent=d.name;t.appendChild(nm);
+  const kd=document.createElement('div');kd.className='muted';kd.textContent='Kod: '+d.id;t.appendChild(kd);
+  box.appendChild(t);box.hidden=false;
+  document.querySelectorAll('#pfields input[name=store_ids]').forEach(cb=>{
+    const st=d.stores.find(x=>String(x.id)===cb.value);
+    if(!st) return;
+    cb.checked=!st.has;cb.disabled=st.has;
+    cb.parentElement.style.opacity=st.has?0.5:1;
+    cb.parentElement.title=st.has?'Bu mağazada artıq var':'';
+  });
+  document.getElementById('pfields').hidden=false;
+}
 const search=document.getElementById('search');
 function filter(){
   const q=search.value.trim().toLowerCase();

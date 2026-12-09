@@ -2887,20 +2887,24 @@ def product_identify():
     if not data or len(data) > 10_000_000:
         return jsonify({"ok": False, "msg": "Şəkil boşdur və ya 10 MB-dan böyükdür"})
     mime = f.mimetype if f.mimetype in ("image/jpeg", "image/png", "image/webp") else "image/jpeg"
-    model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+    models = [m for m in [os.environ.get("GEMINI_MODEL", "").strip(), "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"] if m]
     prompt = ("Bu şəklində məhsulun qablaşdırması var. Məhsulun Birmarket-də axtarılacaq qısa adını yaz: "
               "brend + məhsul növü + variant (məs. 'Şüyüd çayı Köp üçün'). Adı şəkildəki dildə yaz. "
               "Yalnız JSON qaytar: {\"name\": \"...\"}. Məhsul tanınmırsa: {\"name\": \"\"}.")
     body = {"contents": [{"parts": [{"text": prompt},
                                     {"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}}]}],
             "generationConfig": {"responseMimeType": "application/json", "temperature": 0}}
-    try:
-        r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                          headers={"x-goog-api-key": key, "Content-Type": "application/json"}, json=body, timeout=30)
-    except Exception as e:
-        return jsonify({"ok": False, "msg": f"AI əlaqəsi xətası ({type(e).__name__})"})
+    r = None
+    for model in models:
+        try:
+            r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                              headers={"x-goog-api-key": key, "Content-Type": "application/json"}, json=body, timeout=30)
+        except Exception as e:
+            return jsonify({"ok": False, "msg": f"AI əlaqəsi xətası ({type(e).__name__})"})
+        if r.status_code != 404:  # 404 = bu model bu açarda yoxdur, növbətinə keç
+            break
     if r.status_code != 200:
-        return jsonify({"ok": False, "msg": f"AI xətası HTTP {r.status_code}"})
+        return jsonify({"ok": False, "msg": f"AI xətası HTTP {r.status_code} ({model})"})
     try:
         text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
         name = str(json.loads(text).get("name") or "").strip()[:120]

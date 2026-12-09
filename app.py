@@ -2708,8 +2708,10 @@ def process_product(conn, p, st, own, info=None):
     # rəqib çıxanda (stok bitib / mağazadan atılıb) qiymət dərhal yuxarı qalxır
     if lcomp:
         tp = max(round(lcomp - 0.01, 2), floor)
-    elif info["own_price"] and 0 < cp < floor:
-        tp = floor  # maya artıbsa rəqib olmasa da alt limitə qaldırılır
+    elif info["own_price"] and not info.get("error"):
+        # rəqib yoxdur (səhifə uğurla oxunub): qiymət alt limitin 1 ₼ üstünə qalxır.
+        # rəqib gələndə yuxarıdakı qayda işləyib 1 qəpik aşağı salır.
+        tp = round(floor + 1.0, 2)
     else:
         save(cp, note)
         return 0

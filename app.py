@@ -80,9 +80,11 @@ def init_db():
     conn.execute('CREATE TABLE IF NOT EXISTS products_v2 (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, store_id INTEGER NOT NULL, offer_id TEXT NOT NULL, product_url TEXT NOT NULL, name TEXT NOT NULL, sub_category TEXT, cost_price REAL DEFAULT 0.0, margin_val REAL DEFAULT 0.0, margin_type TEXT DEFAULT \'azn\', length_cm REAL DEFAULT 10.0, width_cm REAL DEFAULT 10.0, height_cm REAL DEFAULT 10.0, weight_kg REAL DEFAULT 0.5, current_price REAL DEFAULT 0.0, min_allowed_price REAL DEFAULT 0.0, competitor_price REAL DEFAULT 0.0, last_status TEXT DEFAULT \'Maya daxil edin\', active INTEGER DEFAULT 1)')
     if not _has_column(conn, "products_v2", "max_months"):
         conn.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS max_months INTEGER DEFAULT 0")
+        conn.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS barcode TEXT DEFAULT ''")
     if not _has_column(conn, "products_v2", "qty"):
         conn.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS qty REAL DEFAULT NULL")
     conn.execute("CREATE TABLE IF NOT EXISTS product_costs (user_id INTEGER NOT NULL, merchant_uuid TEXT NOT NULL, offer_id TEXT NOT NULL, cost_price REAL DEFAULT 0.0, margin_val REAL DEFAULT 0.0, margin_type TEXT DEFAULT 'azn', PRIMARY KEY (user_id, merchant_uuid, offer_id))")
+    conn.execute("ALTER TABLE product_costs ADD COLUMN IF NOT EXISTS barcode TEXT DEFAULT ''")
     conn.execute("CREATE TABLE IF NOT EXISTS price_history (id SERIAL PRIMARY KEY, product_id INTEGER NOT NULL, price REAL, competitor REAL, at TIMESTAMP DEFAULT NOW())")
     if not _has_index(conn, "ph_prod"):
         conn.execute("CREATE INDEX IF NOT EXISTS ph_prod ON price_history(product_id, at)")
@@ -2470,10 +2472,10 @@ def save_synced_items(conn, uid, sid, items, merchant_uuid=None):
         else:
             saved = None
             if merchant_uuid:
-                saved = conn.execute("SELECT cost_price, margin_val, margin_type FROM product_costs WHERE user_id=? AND merchant_uuid=? AND offer_id=?", (uid, merchant_uuid, it["offer_id"])).fetchone()
-            cost, mval, mtype = (saved["cost_price"], saved["margin_val"], saved["margin_type"]) if saved else (0.0, 0.0, "azn")
-            conn.execute("INSERT INTO products_v2 (user_id, store_id, offer_id, product_url, name, sub_category, length_cm, width_cm, height_cm, weight_kg, current_price, max_months, cost_price, margin_val, margin_type, last_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (uid, sid, it["offer_id"], purl, it["name"], it["sub_category"], it["l"], it["w"], it["h"], kg, it["price"], it["months"], cost, mval, mtype, "Aktiv (İzlənilir)" if cost > 0 else "Maya daxil edin"))
+                saved = conn.execute("SELECT cost_price, margin_val, margin_type, barcode FROM product_costs WHERE user_id=? AND merchant_uuid=? AND offer_id=?", (uid, merchant_uuid, it["offer_id"])).fetchone()
+            cost, mval, mtype, bc = (saved["cost_price"], saved["margin_val"], saved["margin_type"], saved["barcode"] or "") if saved else (0.0, 0.0, "azn", "")
+            conn.execute("INSERT INTO products_v2 (user_id, store_id, offer_id, product_url, name, sub_category, length_cm, width_cm, height_cm, weight_kg, current_price, max_months, cost_price, margin_val, margin_type, last_status, barcode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (uid, sid, it["offer_id"], purl, it["name"], it["sub_category"], it["l"], it["w"], it["h"], kg, it["price"], it["months"], cost, mval, mtype, "Aktiv (İzlənilir)" if cost > 0 else "Maya daxil edin", bc))
 
 @app.route('/add-store', methods=['POST'])
 @login_required
@@ -3033,7 +3035,7 @@ def product_lookup():
     if not img:
         img = next((u for u in attr.get("image_urls") or [] if isinstance(u, str) and u), None)
     return jsonify({"ok": True, "id": code, "name": attr.get("name_az") or attr.get("name_ru") or "", "image": img,
-                    "url": f"https://birmarket.az/product/{code}",
+                    "url": f"https://birmarket.az/product/{code}", "barcode": str(attr.get("gtin") or ""),
                     "stores": [{"id": st['id'], "name": st['name'], "has": st['merchant_uuid'] in have} for st in stores]})
 
 @app.route('/add-product-by-code', methods=['POST'])
@@ -3044,6 +3046,7 @@ def add_product_by_code():
     try:
         qty = float(request.form.get('qty') or 0)
         price = float(str(request.form.get('price') or '0').replace(',', '.'))
+        barcode = (request.form.get('barcode') or '').strip()[:32]
         cost = float(str(request.form.get('cost') or '0').replace(',', '.'))
         margin = float(str(request.form.get('margin') or '0').replace(',', '.'))
     except ValueError:
@@ -3077,14 +3080,14 @@ def add_product_by_code():
             if not prefix:
                 raise RuntimeError("artikul prefiksi tapılmadı")
             new_oid = create_offer(dst, code, {"retail_price": price, "qty": qty}, attr, prefix)
-            if new_oid and (cost > 0 or margin > 0):
+            if new_oid and (cost > 0 or margin > 0 or barcode):
                 # maya və marja: sinxronizasiya sətir yaradanda bu dəyərləri götürəcək
                 mtype = request.form.get('margin_type') if request.form.get('margin_type') in ('azn', 'pct') else 'azn'
                 c2 = get_db()
-                c2.execute("""INSERT INTO product_costs (user_id, merchant_uuid, offer_id, cost_price, margin_val, margin_type)
-                    VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, merchant_uuid, offer_id) DO UPDATE SET
-                    cost_price=EXCLUDED.cost_price, margin_val=EXCLUDED.margin_val, margin_type=EXCLUDED.margin_type""",
-                    (session['user_id'], dst['merchant_uuid'], new_oid, cost, margin, mtype))
+                c2.execute("""INSERT INTO product_costs (user_id, merchant_uuid, offer_id, cost_price, margin_val, margin_type, barcode)
+                    VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, merchant_uuid, offer_id) DO UPDATE SET
+                    cost_price=EXCLUDED.cost_price, margin_val=EXCLUDED.margin_val, margin_type=EXCLUDED.margin_type, barcode=EXCLUDED.barcode""",
+                    (session['user_id'], dst['merchant_uuid'], new_oid, cost, margin, mtype, barcode))
                 c2.commit()
                 c2.close()
             done.append(dst['name'])

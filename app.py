@@ -2890,6 +2890,13 @@ def copy_source_products(src, dst, conn, limit=10):
 @app.route('/import-1c-costs', methods=['POST'])
 @login_required
 def import_1c_costs():
+    try:
+        return _import_1c_costs()
+    except Exception as e:
+        flash(f"1C yükləmə xətası: {type(e).__name__}: {str(e)[:200]}")
+        return redirect(url_for('index') + "#settings")
+
+def _import_1c_costs():
     """1C "Malların anbarlardakı qalığı" xlsx faylından barkod üzrə vahid maya (F ÷ E) yeniləyir."""
     import openpyxl, zipfile
     back = redirect(url_for('index') + "#products")

@@ -2836,37 +2836,53 @@ def copy_source_products(src, dst, conn, limit=10):
 @app.route('/add-product-by-code', methods=['POST'])
 @login_required
 def add_product_by_code():
-    """Birmarket-də mövcud məhsulu kodu (ID) ilə seçilmiş mağazaya təklif kimi əlavə edir (say 0, qiymət mənbə təklifindən)."""
+    """Birmarket-də mövcud məhsulu kodu ilə seçilmiş mağazalara təklif kimi əlavə edir (say və satış qiyməti formadan)."""
     code = re.sub(r'\D', '', request.form.get('code', ''))
-    sid = request.form.get('store_id', type=int)
-    conn = get_db()
-    dst = conn.execute("SELECT * FROM stores_v2 WHERE id=? AND user_id=?", (sid, session['user_id'])).fetchone()
-    conn.close()
-    if not code or not dst or not dst['bearer_token'] or not dst['approved']:
-        flash("Məhsul kodunu və aktiv mağazanı seçin.")
-        return redirect(url_for('index') + "#products")
-    token = dst['bearer_token'].replace("Bearer ", "", 1)
     try:
-        attr = find_product_row(token, code)
-        if not attr:
-            flash(f"Birmarket-də {code} kodlu məhsul tapılmadı.")
-            return redirect(url_for('index') + "#products")
-        if any(o.get("merchant_uuid") == dst['merchant_uuid'] and not o.get("deleted") for o in attr.get("product_offers") or []):
-            flash(f"{code} kodlu məhsul bu mağazada artıq var.")
-            return redirect(url_for('index') + "#products")
-        src_offer = next((o for o in attr.get("product_offers") or [] if not o.get("deleted")), None)
-        if not src_offer:
-            flash(f"{code} kodlu məhsulda satış təklifi yoxdur.")
-            return redirect(url_for('index') + "#products")
-        prefix = store_sku_prefix(dst)
-        if not prefix:
-            raise RuntimeError("mağazanın artikul prefiksi tapılmadı")
-        create_offer(dst, code, dict(src_offer, qty=0), attr, prefix)
-        flash(f"{code} kodlu məhsul {dst['name']} mağazasına əlavə olundu (say 0). Qiyməti və sayı Birmarket-də və ya panelda təyin edin.")
-    except RuntimeError as e:
-        flash(f"Əlavə edilmədi: {e}")
-    except Exception as e:
-        flash(f"Əlavə edilmədi ({type(e).__name__})")
+        qty = float(request.form.get('qty') or 0)
+        price = float(str(request.form.get('price') or '0').replace(',', '.'))
+    except ValueError:
+        flash("Say və qiymət rəqəm olmalıdır.")
+        return redirect(url_for('index') + "#products")
+    sids = [int(x) for x in request.form.getlist('store_ids') if x.isdigit()]
+    if not code or price <= 0 or qty < 0 or not sids:
+        flash("Məhsul kodu, satış qiyməti (0-dan böyük) və ən azı bir mağaza seçilməlidir.")
+        return redirect(url_for('index') + "#products")
+    conn = get_db()
+    stores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (session['user_id'],)).fetchall()
+    conn.close()
+    targets = [st for st in stores if st['id'] in sids and st['approved'] and st['bearer_token']]
+    if not targets:
+        flash("Seçilmiş mağazalar aktiv deyil.")
+        return redirect(url_for('index') + "#products")
+    done, skipped = [], []
+    attr = None
+    for dst in targets:
+        token = dst['bearer_token'].replace("Bearer ", "", 1)
+        try:
+            if attr is None:
+                attr = find_product_row(token, code)
+                if not attr:
+                    flash(f"Birmarket-də {code} kodlu məhsul tapılmadı.")
+                    return redirect(url_for('index') + "#products")
+            if any(o.get("merchant_uuid") == dst['merchant_uuid'] and not o.get("deleted") for o in attr.get("product_offers") or []):
+                skipped.append(f"{dst['name']} (artıq var)")
+                continue
+            prefix = store_sku_prefix(dst)
+            if not prefix:
+                raise RuntimeError("artikul prefiksi tapılmadı")
+            create_offer(dst, code, {"retail_price": price, "qty": qty}, attr, prefix)
+            done.append(dst['name'])
+        except RuntimeError as e:
+            skipped.append(f"{dst['name']} ({e})")
+        except Exception as e:
+            skipped.append(f"{dst['name']} ({type(e).__name__})")
+    msg = ""
+    if done:
+        msg += f"{code} kodlu məhsul əlavə olundu: {', '.join(done)} (say {qty:g}, qiymət {price:.2f} ₼). "
+    if skipped:
+        msg += "Əlavə edilmədi: " + "; ".join(skipped) + "."
+    flash(msg.strip() or "Heç bir dəyişiklik olmadı.")
     return redirect(url_for('index') + "#products")
 
 def token_expiry(token):

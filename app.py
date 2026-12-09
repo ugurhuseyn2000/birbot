@@ -1667,13 +1667,36 @@ def active_stores_for(user):
 
 _cnt_cache, _recent_cache = {}, {}
 
+def fetch_order_total(st, states):
+    """Bu statusdakı sifarişlərin ümumi sayı (meta.total_entries; yoxdursa total_pages). (say, xəta)."""
+    url = f"https://umico.az/mp-order/api/v1/partners/{quote(st['merchant_uuid'], safe='')}/orders"
+    params = [("order_state[]", x) for x in states] + [("page", 1), ("per_page", 1), ("order_direction", "desc")]
+    token = st['bearer_token'].replace("Bearer ", "", 1)
+    try:
+        for auth in (token, "Bearer " + token):
+            r = requests.get(url, params=params, timeout=20, headers={
+                "Authorization": auth, "Accept": "application/json", "Accept-Language": "az", "Content-Language": "az",
+                "Origin": "https://business.umico.az", "Referer": "https://business.umico.az/",
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            })
+            if r.status_code not in (401, 403):
+                break
+        if r.status_code != 200:
+            return None, f"Sifarişlər açılmadı (HTTP {r.status_code})"
+        meta = (r.json() or {}).get("meta") or {}
+        total = meta.get("total_entries")
+        if total is None:
+            total = meta.get("total_pages") or 0
+        return int(total), ""
+    except Exception as e:
+        return None, f"Sifariş xətası: {type(e).__name__}"
+
 def count_new(st):
     """Mağazanın işlənməmiş yeni sifariş sayı (20 san keş)."""
     c = _cnt_cache.get(st['id'])
     if c and time.time() - c[0] < 20:
         return c[1]
-    rows, pages, err = fetch_orders(st, NEW_ORDER_STATES, 1, per_page=1)
-    n = (pages if rows else 0) if not err else None
+    n, err = fetch_order_total(st, NEW_ORDER_STATES)
     if n is not None:
         _cnt_cache[st['id']] = (time.time(), n)
     return n if n is not None else (c[1] if c else 0)

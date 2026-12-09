@@ -101,7 +101,7 @@
 </section>
 
 <section class="tab card" id="tab-products">
- <div class="row pfix"><input type="search" id="search" placeholder="Məhsul və ya mağaza axtar"></div>
+ <div class="row pfix"><button type="button" class="ghost small" title="Məhsul əlavə et" style="font-size:20px;line-height:1;padding:4px 14px" onclick="var b=document.getElementById('addbox');b.hidden=!b.hidden">+</button><input type="search" id="search" placeholder="Məhsul və ya mağaza axtar"></div><form id="addbox" method="POST" action="/add-product-by-code" hidden class="row" style="align-items:center"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input name="code" inputmode="numeric" placeholder="Məhsul kodu (məs. 2561146)" required style="flex:1;min-width:180px"><select name="store_id" required>{% for s in stores if s['approved'] %}<option value="{{ s['id'] }}">{{ s['name'] }}</option>{% endfor %}</select><button class="small">Əlavə et</button><div class="muted" style="width:100%;font-size:12px">Məhsul kodu Birmarket məhsul səhifəsindəki "Məhsulun kodu" və ya link sonundakı rəqəmdir. Əlavə olunan məhsulun sayı 0 olaraq yaradılır.</div></form>
  <div class="muted" data-live="bot" style="margin-bottom:10px">Bot: {% if auto_on %}{{ loop_status }}{% else %}avtomatik rejim söndürülüb (AUTO_RUN=0){% endif %}</div>
  <div class="scroll" data-live="products">
  {% if products %}

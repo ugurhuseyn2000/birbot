@@ -2832,6 +2832,42 @@ def copy_source_products(src, dst, conn, limit=10):
             break
     return made
 
+@app.route('/add-product-by-code', methods=['POST'])
+@login_required
+def add_product_by_code():
+    """Birmarket-də mövcud məhsulu kodu (ID) ilə seçilmiş mağazaya təklif kimi əlavə edir (say 0, qiymət mənbə təklifindən)."""
+    code = re.sub(r'\D', '', request.form.get('code', ''))
+    sid = request.form.get('store_id', type=int)
+    conn = get_db()
+    dst = conn.execute("SELECT * FROM stores_v2 WHERE id=? AND user_id=?", (sid, session['user_id'])).fetchone()
+    conn.close()
+    if not code or not dst or not dst['bearer_token'] or not dst['approved']:
+        flash("Məhsul kodunu və aktiv mağazanı seçin.")
+        return redirect(url_for('index') + "#products")
+    token = dst['bearer_token'].replace("Bearer ", "", 1)
+    try:
+        attr = find_product_row(token, code)
+        if not attr:
+            flash(f"Birmarket-də {code} kodlu məhsul tapılmadı.")
+            return redirect(url_for('index') + "#products")
+        if any(o.get("merchant_uuid") == dst['merchant_uuid'] and not o.get("deleted") for o in attr.get("product_offers") or []):
+            flash(f"{code} kodlu məhsul bu mağazada artıq var.")
+            return redirect(url_for('index') + "#products")
+        src_offer = next((o for o in attr.get("product_offers") or [] if not o.get("deleted")), None)
+        if not src_offer:
+            flash(f"{code} kodlu məhsulda satış təklifi yoxdur.")
+            return redirect(url_for('index') + "#products")
+        prefix = store_sku_prefix(dst)
+        if not prefix:
+            raise RuntimeError("mağazanın artikul prefiksi tapılmadı")
+        create_offer(dst, code, dict(src_offer, qty=0), attr, prefix)
+        flash(f"{code} kodlu məhsul {dst['name']} mağazasına əlavə olundu (say 0). Qiyməti və sayı Birmarket-də və ya panelda təyin edin.")
+    except RuntimeError as e:
+        flash(f"Əlavə edilmədi: {e}")
+    except Exception as e:
+        flash(f"Əlavə edilmədi ({type(e).__name__})")
+    return redirect(url_for('index') + "#products")
+
 def token_expiry(token):
     """JWT tokenin bitmə vaxtı (unix saniyə). JWT deyilsə None."""
     try:

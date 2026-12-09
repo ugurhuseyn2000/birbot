@@ -1278,14 +1278,15 @@ def auto_process_order(st, oid, wid):
     return ok
 
 def auto_accept_store(st):
-    """10 dəqiqədən çox qəbul edilməmiş yeni sifarişləri avtomatik işləyir."""
+    """5 dəqiqədən çox qəbul edilməmiş yeni sifarişləri avtomatik işləyir."""
     wid = auto_warehouse(st)
     if not wid:
+        set_loop_status(f"{st['name']}: avto qəbul üçün standart anbar seçilməyib (Mağazalar bölməsində seçin)")
         return 0
     rows, _, err = fetch_orders(st, ["PARTNER_CONFIRMATION"], 1, per_page=50)
     if err:
         return 0
-    cutoff = datetime.utcnow() - timedelta(minutes=10)
+    cutoff = datetime.utcnow() - timedelta(minutes=5)
     done = 0
     for o in rows:
         if o["code"] != "PARTNER_CONFIRMATION":
@@ -3048,7 +3049,7 @@ def run_cycle(only_user=None):
                             except Exception as e:
                                 conn.rollback()
                                 errors.append(f"məhsul kopyalama {st['id']}: {str(e)[:80]}")
-                    if st['bearer_token'] and store_active(st, today) and not store_limits(st['id']).get('paused') and due(f"auto-{st['id']}", 120):
+                    if st['bearer_token'] and store_active(st, today) and not store_limits(st['id']).get('paused') and due(f"auto-{st['id']}", 60):
                         try:
                             auto_accept_store(st)
                         except Exception as e:

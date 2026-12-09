@@ -124,6 +124,22 @@ def init_db_safe():
             time.sleep(4)
 
 init_db_safe()
+
+_barcode_ok = False
+def ensure_barcode_col():
+    """products_v2.barcode sütunu: arxa plan sorğuları kilidə görə init_db-nin 3s limitində uğursuz olur, ona görə burada 30s gözlənilir."""
+    global _barcode_ok
+    if _barcode_ok:
+        return
+    c = get_db()
+    try:
+        c.execute("SET lock_timeout = '30s'")
+        c.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS barcode TEXT DEFAULT ''")
+        c.commit()
+        _barcode_ok = True
+    finally:
+        c.close()
+
 def current_user():
     if 'user_id' not in session:
         return None
@@ -2461,6 +2477,7 @@ def delete_client(cid):
     conn.close()
     return redirect(url_for('index'))
 def save_synced_items(conn, uid, sid, items, merchant_uuid=None):
+    ensure_barcode_col()
     if not merchant_uuid or merchant_uuid == "auto":
         srow = conn.execute("SELECT merchant_uuid FROM stores_v2 WHERE id=?", (sid,)).fetchone()
         merchant_uuid = srow["merchant_uuid"] if srow else None
@@ -2897,6 +2914,7 @@ def import_1c_costs():
         return redirect(url_for('index') + "#settings")
 
 def _import_1c_costs():
+    ensure_barcode_col()
     """1C "Malların anbarlardakı qalığı" xlsx faylından barkod üzrə vahid maya (F ÷ E) yeniləyir."""
     import openpyxl, zipfile
     back = redirect(url_for('index') + "#products")

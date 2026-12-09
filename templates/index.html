@@ -252,14 +252,14 @@ async function ocrPick(file){
     if(!window.Tesseract){
       await new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='/static/ocr/tesseract.min.js';sc.onload=res;sc.onerror=()=>rej(new Error('kitabxana yüklənmədi'));document.head.appendChild(sc)});
     }
-    const opts={workerPath:'/static/ocr/worker.min.js',corePath:'/static/ocr/',langPath:'/static/ocr/lang/'};
+    const opts={workerPath:'/static/ocr/worker.min.js',corePath:'/static/ocr/',langPath:'/static/ocr/lang'};
     w=await Tesseract.createWorker(['aze','rus','eng'],1,opts);
     const r=await w.recognize(file);
     const lines=r.data.text.split('\n').map(x=>x.trim()).filter(x=>x.length>2);
     if(!lines.length) throw new Error('mətn tapılmadı');
     document.getElementById('qtext').value=lines.slice(0,2).join(' ');
     st.textContent='Mətn oxundu. Yoxlayın, lazım olsa düzəldin və "Adla axtar" basın.';
-  }catch(e){st.textContent='Şəkil oxunmadı ('+(e&&e.message?e.message:'xəta')+'). Adı əl ilə yazın.';}
+  }catch(e){const d=(e&&(e.message||e.type||e.filename))||String(e)||'səbəb məlum deyil';st.textContent='Şəkil oxunmadı ('+d+'). Adı əl ilə yazın.';}
   finally{ if(w){ try{await w.terminate();}catch(e){} } }
 }
 async function textSearch(){

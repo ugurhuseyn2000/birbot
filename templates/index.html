@@ -184,11 +184,11 @@
  </div>
  <div class="card"><h2>Komissiya faylı</h2>
   <form method="POST" action="/upload-tariffs" enctype="multipart/form-data" class="row"><input type="file" name="file" accept=".xlsx,.csv" required><button>Yüklə</button></form>
-  <div class="muted">Yüklənmiş kateqoriya sayı: {{ cat_count }}</div>
+  <div class="muted">Son yüklənmə: {{ cat_up or '—' }} · Fayldakı kateqoriya sayı: {{ cat_up_n or cat_count }}</div>
  </div>
  <div class="card"><h2>1C maya faylı</h2>
   <form method="POST" action="/import-1c-costs" enctype="multipart/form-data" class="row"><input type="file" name="file" accept=".xlsx" required><button>1C faylını yüklə</button></form>
-  <div class="muted">1C-dən "Malların anbarlardakı qalığı" hesabatı (.xlsx). Barkod və Maya dəyərinə görə sütunları oxunur.</div>
+  <div class="muted">Son yüklənmə: {{ c1_up or '—' }} · Fayldakı barkod sayı: {{ c1_up_n or '—' }}</div>
  </div>
 </section>
 {% endif %}

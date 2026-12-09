@@ -256,6 +256,12 @@ def parse_payment_page(doc):
         raise ValueError("Ödəniş komissiyası səhifəsinin formatı dəyişib")
     return {"acquiring": max(acquiring), "credit": credit, "installments": installments}
 
+def save_upload_meta(key, value):
+    c = get_db()
+    set_setting(c, key, value)
+    c.commit()
+    c.close()
+
 def set_setting(conn, key, value):
     conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value", (key, value))
 
@@ -969,7 +975,7 @@ def index():
             sc["err"] += 1
         else:
             sc["wait"] += 1  # rəqib tapılmadı, mağaza siyahıda yoxdur və s. — xəta deyil
-    return render_template("index.html", status_counts=sc, store_requests=store_requests, today=datetime.now().strftime("%Y-%m-%d"), days_left=days_left, loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, site_name=sn, admin_email=get_setting("admin_email"), has_smtp=bool(get_setting("smtp_pass")), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
+    return render_template("index.html", status_counts=sc, store_requests=store_requests, today=datetime.now().strftime("%Y-%m-%d"), days_left=days_left, loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, cat_up=get_setting("cat_upload_at", ""), cat_up_n=get_setting("cat_upload_n", ""), c1_up=get_setting("c1_upload_at", ""), c1_up_n=get_setting("c1_upload_n", ""), site_name=sn, admin_email=get_setting("admin_email"), has_smtp=bool(get_setting("smtp_pass")), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
 
 # Sifarişlər yalnız oxunur və bazada saxlanılmır (alıcı məlumatları toplanmır)
 NEW_ORDER_STATES = ["PARTNER_CONFIRMATION", "CLARIFICATION_WITH_CUSTOMER", "CUSTOMER_CLARIFICATION_OBTAINED"]
@@ -2671,6 +2677,8 @@ def upload_tariffs():
         finally:
             conn.close()
         recalc_min_prices()
+        save_upload_meta("cat_upload_at", datetime.now().strftime("%d.%m.%Y %H:%M"))
+        save_upload_meta("cat_upload_n", str(len(rates)))
         flash(f"{len(rates)} kateqoriya yükləndi, alt limitlər yenidən hesablandı!")
     except Exception as e:
         flash(f"Fayl xətası: {e}")
@@ -2970,6 +2978,8 @@ def _import_1c_costs():
                      (session['user_id'], bc, cost))
     conn.commit()
     conn.close()
+    save_upload_meta("c1_upload_at", datetime.now().strftime("%d.%m.%Y %H:%M"))
+    save_upload_meta("c1_upload_n", str(len(unit)))
     flash(f"1C faylı: {len(unit)} barkod və maya dəyəri saxlanıldı. Məhsula barkod yazanda maya avtomatik gələcək. Heç bir məhsul dəyişdirilmədi.")
     return back
 

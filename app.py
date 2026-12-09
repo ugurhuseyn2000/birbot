@@ -2901,7 +2901,7 @@ def product_identify():
                               headers={"x-goog-api-key": key, "Content-Type": "application/json"}, json=body, timeout=30)
         except Exception as e:
             return jsonify({"ok": False, "msg": f"AI əlaqəsi xətası ({type(e).__name__})"})
-        if r.status_code != 404:  # 404 = bu model bu açarda yoxdur, növbətinə keç
+        if r.status_code not in (404, 429, 503):  # 404: model yoxdur, 429: limit, 503: müvəqqəti yüklənmə → növbətinə keç
             break
     if r.status_code != 200:
         return jsonify({"ok": False, "msg": f"AI xətası HTTP {r.status_code} ({model})"})

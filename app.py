@@ -2238,6 +2238,7 @@ def ensure_supplier_table():
     c = get_db()
     c.execute("CREATE TABLE IF NOT EXISTS supplier_items (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, supplier TEXT NOT NULL, product_name TEXT NOT NULL, barcode TEXT DEFAULT '', price REAL NOT NULL, created_at TEXT)")
     c.execute("ALTER TABLE supplier_items ADD COLUMN IF NOT EXISTS bought_on TEXT DEFAULT ''")
+    c.execute("ALTER TABLE supplier_items ADD COLUMN IF NOT EXISTS doc_no TEXT DEFAULT ''")
     c.execute("CREATE TABLE IF NOT EXISTS onec_items (user_id INTEGER NOT NULL, barcode TEXT NOT NULL, product_name TEXT DEFAULT '', unit_cost REAL, PRIMARY KEY (user_id, barcode))")
     c.commit()
     c.close()
@@ -2306,6 +2307,90 @@ def suppliers_page():
     conn.close()
     return render_template("suppliers.html", site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"),
                            suppliers=suppliers, active="suppliers")
+
+@app.route('/suppliers/import-movements', methods=['POST'])
+@login_required
+def suppliers_import_movements():
+    """1C "Mallın hərəkət cədvəli (geniş)" Excel-i: tədarükçü → məhsul → "Mallın alınması" sənədi."""
+    import openpyxl, zipfile
+    ensure_supplier_table()
+    back = redirect(url_for('suppliers_page'))
+    f = request.files.get('file')
+    if not f or not f.filename.lower().endswith('.xlsx'):
+        flash("Yalnız .xlsx faylı yükləyin.")
+        return back
+    raw = f.read()
+    if len(raw) > 15_000_000:
+        flash("Fayl çox böyükdür.")
+        return back
+    try:
+        src = zipfile.ZipFile(io.BytesIO(raw))
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as out:
+            for info in src.infolist():
+                out.writestr(info.filename.replace('SharedStrings.xml', 'sharedStrings.xml'), src.read(info.filename))
+        buf.seek(0)
+        ws = openpyxl.load_workbook(buf, data_only=True).worksheets[0]
+    except Exception as e:
+        flash(f"Fayl oxunmadı ({type(e).__name__}: {str(e)[:160]})")
+        return back
+
+    def num(v):
+        try:
+            return float(str(v).replace(',', '.')) if v not in (None, '') else 0.0
+        except (ValueError, TypeError):
+            return 0.0
+
+    doc_re = re.compile(r'^mallin alinmasi', re.I)
+    date_re = re.compile(r'(\d{2})\.(\d{2})\.(\d{4})')
+    stack = []  # (səviyyə, ad) — tədarükçü və məhsul sətirləri
+    recs = []
+    for r in range(1, ws.max_row + 1):
+        name = str(ws.cell(r, 1).value or '').replace('\n', ' ').strip()
+        if not name:
+            continue
+        nn = _sup_norm(name)
+        if nn.startswith('mallin alinmasi'):
+            if len(stack) < 2:
+                continue
+            product = stack[-1][1]
+            supplier = stack[-2][1]
+            barcode = str(ws.cell(stack[-1][2], 2).value or '').strip() if stack[-1][2] else ''
+            if barcode.endswith('.0'):
+                barcode = barcode[:-2]
+            qty = num(ws.cell(r, 7).value)
+            total = num(ws.cell(r, 8).value)
+            dm = date_re.search(name)
+            if qty <= 0 or total <= 0 or not dm:
+                continue
+            nm = re.search(r'alınması\s+(\d+)', name) or re.search(r'(\d{6,})', name)
+            recs.append({"supplier": supplier, "product": product, "barcode": barcode,
+                         "price": round(total / qty, 2), "date": f"{dm.group(3)}-{dm.group(2)}-{dm.group(1)}",
+                         "doc": nm.group(1) if nm else ''})
+            continue
+        # sənəd sətirləri (çek, mallın silinməsi və s.) struktur deyil
+        if date_re.search(name) or nn.startswith('cek') or nn.startswith('mallin'):
+            continue
+        lvl = ws.row_dimensions[r].outline_level or 0
+        while stack and stack[-1][0] >= lvl:
+            stack.pop()
+        stack.append((lvl, name, r))
+    # məhsul sətirinin barkodu üçün qısa yol: stack-də 3-cü element sətir nömrəsidir
+    if not recs:
+        flash("Faylda 'Mallın alınması' sənədləri tapılmadı. Hesabatı tədarükçü və məhsul qrupları ilə ixrac etdiyinizə əmin olun.")
+        return back
+    uid = session['user_id']
+    conn = get_db()
+    conn.execute("DELETE FROM supplier_items WHERE user_id=? AND doc_no<>''", (uid,))
+    now = datetime.now().isoformat(timespec='seconds')
+    for x in recs:
+        conn.execute("INSERT INTO supplier_items (user_id, supplier, product_name, barcode, price, created_at, bought_on, doc_no) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                     (uid, x["supplier"], x["product"], x["barcode"], x["price"], now, x["date"], x["doc"]))
+    conn.commit()
+    conn.close()
+    sups = len({x["supplier"] for x in recs})
+    flash(f"1C hərəkət faylı: {len(recs)} alış sətri, {sups} tədarükçü yükləndi. Köhnə 1C alışları əvəz olundu, əl ilə əlavə etdikləriniz qalıb.")
+    return back
 
 @app.route('/suppliers/search')
 @login_required

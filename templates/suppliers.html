@@ -31,6 +31,15 @@
    <input name="bought_on" type="date">
    <button type="submit">Əlavə et</button>
   </form>
+  <div style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">
+   <div style="font-weight:700;margin-bottom:6px">1C Excel-dən alışları yüklə</div>
+   <form method="POST" action="/suppliers/import-movements" enctype="multipart/form-data" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <input type="file" name="file" accept=".xlsx" required>
+    <button type="submit">Yüklə</button>
+   </form>
+   <div class="muted" style="font-size:13px;margin-top:6px">"Mallın hərəkət cədvəli (geniş)" hesabatı, .xlsx. Yenidən yükləsəniz köhnə Excel alışları əvəz olunur, əl ilə əlavə etdiklərinizə toxunulmur.</div>
+  </div>
  </div>
 </div>
 <div id="res" style="margin-top:12px"></div>

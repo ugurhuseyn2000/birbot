@@ -2308,90 +2308,6 @@ def suppliers_page():
     return render_template("suppliers.html", site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"),
                            suppliers=suppliers, active="suppliers")
 
-@app.route('/suppliers/import-movements', methods=['POST'])
-@login_required
-def suppliers_import_movements():
-    """1C "Mallın hərəkət cədvəli (geniş)" Excel-i: tədarükçü → məhsul → "Mallın alınması" sənədi."""
-    import openpyxl, zipfile
-    ensure_supplier_table()
-    back = redirect(url_for('suppliers_page'))
-    f = request.files.get('file')
-    if not f or not f.filename.lower().endswith('.xlsx'):
-        flash("Yalnız .xlsx faylı yükləyin.")
-        return back
-    raw = f.read()
-    if len(raw) > 15_000_000:
-        flash("Fayl çox böyükdür.")
-        return back
-    try:
-        src = zipfile.ZipFile(io.BytesIO(raw))
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as out:
-            for info in src.infolist():
-                out.writestr(info.filename.replace('SharedStrings.xml', 'sharedStrings.xml'), src.read(info.filename))
-        buf.seek(0)
-        ws = openpyxl.load_workbook(buf, data_only=True).worksheets[0]
-    except Exception as e:
-        flash(f"Fayl oxunmadı ({type(e).__name__}: {str(e)[:160]})")
-        return back
-
-    def num(v):
-        try:
-            return float(str(v).replace(',', '.')) if v not in (None, '') else 0.0
-        except (ValueError, TypeError):
-            return 0.0
-
-    doc_re = re.compile(r'^mallin alinmasi', re.I)
-    date_re = re.compile(r'(\d{2})\.(\d{2})\.(\d{4})')
-    stack = []  # (səviyyə, ad) — tədarükçü və məhsul sətirləri
-    recs = []
-    for r in range(1, ws.max_row + 1):
-        name = str(ws.cell(r, 1).value or '').replace('\n', ' ').strip()
-        if not name:
-            continue
-        nn = _sup_norm(name)
-        if nn.startswith('mallin alinmasi'):
-            if len(stack) < 2:
-                continue
-            product = stack[-1][1]
-            supplier = stack[-2][1]
-            barcode = str(ws.cell(stack[-1][2], 2).value or '').strip() if stack[-1][2] else ''
-            if barcode.endswith('.0'):
-                barcode = barcode[:-2]
-            qty = num(ws.cell(r, 7).value)
-            total = num(ws.cell(r, 8).value)
-            dm = date_re.search(name)
-            if qty <= 0 or total <= 0 or not dm:
-                continue
-            nm = re.search(r'alınması\s+(\d+)', name) or re.search(r'(\d{6,})', name)
-            recs.append({"supplier": supplier, "product": product, "barcode": barcode,
-                         "price": round(total / qty, 2), "date": f"{dm.group(3)}-{dm.group(2)}-{dm.group(1)}",
-                         "doc": nm.group(1) if nm else ''})
-            continue
-        # sənəd sətirləri (çek, mallın silinməsi və s.) struktur deyil
-        if date_re.search(name) or nn.startswith('cek') or nn.startswith('mallin'):
-            continue
-        lvl = ws.row_dimensions[r].outline_level or 0
-        while stack and stack[-1][0] >= lvl:
-            stack.pop()
-        stack.append((lvl, name, r))
-    # məhsul sətirinin barkodu üçün qısa yol: stack-də 3-cü element sətir nömrəsidir
-    if not recs:
-        flash("Faylda 'Mallın alınması' sənədləri tapılmadı. Hesabatı tədarükçü və məhsul qrupları ilə ixrac etdiyinizə əmin olun.")
-        return back
-    uid = session['user_id']
-    conn = get_db()
-    conn.execute("DELETE FROM supplier_items WHERE user_id=? AND doc_no<>''", (uid,))
-    now = datetime.now().isoformat(timespec='seconds')
-    for x in recs:
-        conn.execute("INSERT INTO supplier_items (user_id, supplier, product_name, barcode, price, created_at, bought_on, doc_no) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                     (uid, x["supplier"], x["product"], x["barcode"], x["price"], now, x["date"], x["doc"]))
-    conn.commit()
-    conn.close()
-    sups = len({x["supplier"] for x in recs})
-    flash(f"1C hərəkət faylı: {len(recs)} alış sətri, {sups} tədarükçü yükləndi. Köhnə 1C alışları əvəz olundu, əl ilə əlavə etdikləriniz qalıb.")
-    return back
-
 @app.route('/suppliers/search')
 @login_required
 def suppliers_search():
@@ -3414,6 +3330,78 @@ def copy_source_products(src, dst, conn, limit=10):
             break
     return made
 
+def _parse_movement_ws(ws):
+    """1C "Mallın hərəkət cədvəli (geniş)": tədarükçü → məhsul → "Mallın alınması" sənədi. Alış sətirlərinin siyahısını qaytarır."""
+    def num(v):
+        try:
+            return float(str(v).replace(',', '.')) if v not in (None, '') else 0.0
+        except (ValueError, TypeError):
+            return 0.0
+    date_re = re.compile(r'(\d{2})\.(\d{2})\.(\d{4})')
+    stack = []  # (səviyyə, ad, sətir nömrəsi)
+    recs = []
+    for r in range(1, ws.max_row + 1):
+        name = str(ws.cell(r, 1).value or '').replace('\n', ' ').strip()
+        if not name:
+            continue
+        nn = _sup_norm(name)
+        if nn.startswith('mallin alinmasi'):
+            if len(stack) < 2:
+                continue
+            _, product, prow = stack[-1]
+            supplier = stack[-2][1]
+            barcode = str(ws.cell(prow, 2).value or '').strip()
+            if barcode.endswith('.0'):
+                barcode = barcode[:-2]
+            qty = num(ws.cell(r, 7).value)
+            total = num(ws.cell(r, 8).value)
+            dm = date_re.search(name)
+            if qty <= 0 or total <= 0 or not dm:
+                continue
+            nm = re.search(r'alınması\s+(\d+)', name) or re.search(r'(\d{6,})', name)
+            recs.append({"supplier": supplier, "product": product, "barcode": barcode, "qty": qty, "total": total,
+                         "date": f"{dm.group(3)}-{dm.group(2)}-{dm.group(1)}", "doc": nm.group(1) if nm else ''})
+            continue
+        # çek (satış), mallın silinməsi və s. sətirlər struktur deyil
+        if date_re.search(name) or nn.startswith('cek') or nn.startswith('mallin'):
+            continue
+        lvl = ws.row_dimensions[r].outline_level or 0
+        while stack and stack[-1][0] >= lvl:
+            stack.pop()
+        stack.append((lvl, name, r))
+    return recs
+
+def _save_movements(recs, back):
+    """Alış sətirlərini tədarükçü tarixçəsinə, barkod maya dəyərinə və adlara yazır."""
+    ensure_supplier_table()
+    ensure_barcode_tables()
+    uid = session['user_id']
+    per_bc = {}
+    for x in recs:
+        if x["barcode"].isdigit():
+            t = per_bc.setdefault(x["barcode"], {"qty": 0.0, "total": 0.0, "name": x["product"]})
+            t["qty"] += x["qty"]
+            t["total"] += x["total"]
+    conn = get_db()
+    conn.execute("DELETE FROM supplier_items WHERE user_id=? AND doc_no<>''", (uid,))
+    now = datetime.now().isoformat(timespec='seconds')
+    for x in recs:
+        conn.execute("INSERT INTO supplier_items (user_id, supplier, product_name, barcode, price, created_at, bought_on, doc_no) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                     (uid, x["supplier"], x["product"], x["barcode"], round(x["total"] / x["qty"], 2), now, x["date"], x["doc"]))
+    for bc, t in per_bc.items():
+        unit = round(t["total"] / t["qty"], 2)
+        conn.execute("INSERT INTO barcode_costs (user_id, barcode, cost) VALUES (?, ?, ?) ON CONFLICT (user_id, barcode) DO UPDATE SET cost=EXCLUDED.cost", (uid, bc, unit))
+        conn.execute("INSERT INTO onec_items (user_id, barcode, product_name, unit_cost) VALUES (?, ?, ?, ?) ON CONFLICT (user_id, barcode) DO UPDATE SET product_name=EXCLUDED.product_name, unit_cost=EXCLUDED.unit_cost",
+                     (uid, bc, t["name"], unit))
+    conn.commit()
+    conn.close()
+    save_upload_meta("c1_upload_at", datetime.now().strftime("%d.%m.%Y %H:%M"))
+    save_upload_meta("c1_upload_n", str(len(per_bc)))
+    sups = len({x["supplier"] for x in recs})
+    flash(f"1C hərəkət faylı: {len(recs)} alış sətri, {sups} tədarükçü, {len(per_bc)} barkod üçün maya dəyəri yükləndi.")
+    return back
+
+
 @app.route('/import-1c-costs', methods=['POST'])
 @login_required
 def import_1c_costs():
@@ -3442,6 +3430,7 @@ def _import_1c_costs():
         with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as out:
             for info in src.infolist():  # 1C "SharedStrings.xml" yazır, openpyxl "sharedStrings.xml" gözləyir
                 out.writestr(info.filename.replace('SharedStrings.xml', 'sharedStrings.xml'), src.read(info.filename))
+        fixed_bytes = buf.getvalue()
         buf.seek(0)
         wb = openpyxl.load_workbook(buf, data_only=True, read_only=True)
         rows = list(wb.worksheets[0].iter_rows(values_only=True))
@@ -3451,7 +3440,13 @@ def _import_1c_costs():
     norm = lambda v: str(v or '').lower().replace('ı', 'i').replace('ə', 'e').replace('ş', 's').strip()
     hdr = next((i for i, r in enumerate(rows[:30]) if any('strixkod' in norm(c) for c in r)), None)
     if hdr is None:
-        flash("Faylda Ştrixkod sütunu tapılmadı.")
+        try:
+            recs = _parse_movement_ws(openpyxl.load_workbook(io.BytesIO(fixed_bytes), data_only=True).worksheets[0])
+        except Exception:
+            recs = []
+        if recs:
+            return _save_movements(recs, back)
+        flash("Faylda Ştrixkod sütunu tapılmadı, bu hərəkət cədvəli də tanınmadı.")
         return back
     bc_i = next(j for j, c in enumerate(rows[hdr]) if 'strixkod' in norm(c))
     val_i = None

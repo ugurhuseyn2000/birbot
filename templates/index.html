@@ -475,6 +475,8 @@ async function textSearch(){
   box.textContent='';
   if(q.length<2){alert('Məhsul adı yazın');return;}
   plreset();
+  box.textContent='Birmarket-də axtarılır…';
+  box.scrollIntoView({behavior:'smooth',block:'start'});
   let d;
   try{const r=await fetch('/product-search?q='+encodeURIComponent(q),{credentials:'same-origin'});d=await r.json();}
   catch(e){box.textContent='Axtarış alınmadı';return;}

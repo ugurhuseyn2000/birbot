@@ -121,7 +121,7 @@
    <td data-label="Rəqib" class="price">{% if p['competitor_price'] %}{{ p['competitor_price'] }} ₼{% else %}<span class="muted">—</span>{% endif %}</td>
    <td data-label="Qalıq" class="price"><span class="qtyctl" style="display:inline-flex;align-items:center;gap:6px"><button type="button" class="small ghost" style="min-width:34px;padding:4px 8px" onclick="chgQty({{ p['id'] }},-1)">−</button><input class="qv" type="number" step="0.1" min="0" inputmode="decimal" value="{% if p['qty'] is not none %}{{ p['qty']|int }}{% endif %}" style="width:76px;text-align:center;padding:5px 6px" onchange="qtyTyped({{ p['id'] }},this.value)"><button type="button" class="small ghost" style="min-width:34px;padding:4px 8px" onclick="chgQty({{ p['id'] }},1)">+</button></span></td>
    <td data-label="Vəziyyət"><span class="badge {% if st == 'Xəta' or st == 'Oxunmadı' %}bad{% elif st == '1-ci yerdədir' %}ok{% elif st == 'Maya daxil edin' or st == 'Alt limitdədir' %}wait{% endif %}">{{ st }}</span></td>
-   <td data-label="Əməliyyat"><span class="actions" style="flex-wrap:nowrap;gap:6px;margin:0"><button type="button" class="small ghost" onclick="openBc('{{ (p['product_url'] or '').rstrip('/').split('/')[-1] }}')">Barkod</button><button type="button" class="small ghost" onclick="offSale({{ p['id'] }})">Satışdan çıxar</button><form id="p{{ p['id'] }}" method="POST" action="/update-product/{{ p['id'] }}" style="margin:0"><button class="small">Saxla</button></form></span></td>
+   <td data-label="Əməliyyat"><span class="actions" style="flex-wrap:nowrap;gap:6px;margin:0"><button type="button" class="small ghost" onclick="openBc('{{ (p['product_url'] or '').rstrip('/').split('/')[-1] }}',this)">Barkod</button><button type="button" class="small ghost" onclick="offSale({{ p['id'] }})">Satışdan çıxar</button><form id="p{{ p['id'] }}" method="POST" action="/update-product/{{ p['id'] }}" style="margin:0"><button class="small">Saxla</button></form></span></td>
   </tr>
   {% endfor %}
   </tbody>
@@ -294,8 +294,19 @@ function qtyTyped(pid, v){
 function chgQty(pid,d){ qtyCall(pid,{delta:d}); }
 function offSale(pid){ if(confirm('Məhsul satışdan çıxarılsın? Qalıq 0 olacaq, sonra + ilə geri qaytara bilərsiniz.')) qtyCall(pid,{off:true}); }
 
-async function openBc(code){
+// barkod skan olunanda (və ya yazılanda) 1C-dən maya dərhal məhsul sətrinə gəlsin (sahə 0 və ya boşdursa)
+async function costFromScan(v, prodRow){
+  if(!v||!prodRow) return;
+  try{
+    const r=await fetch('/barcode-cost?b='+encodeURIComponent(v),{credentials:'same-origin'});
+    const j=await r.json();
+    const ci=prodRow.querySelector('input[name=cost_price]');
+    if(j.cost!=null && ci && !(parseFloat(String(ci.value).replace(',','.'))>0)){ ci.value=j.cost; toast('1C-dən maya '+j.cost+' ₼ gəldi, Saxla basın'); }
+  }catch(e){}
+}
+async function openBc(code, btn){
   if(!code){alert('Məhsul kodu tapılmadı');return;}
+  const prodRow = btn ? btn.closest('tr') : null;
   let d=document.getElementById('bcdlg');
   if(!d){d=document.createElement('dialog');d.id='bcdlg';d.style.cssText='max-width:420px;width:92%;border-radius:14px;background:var(--card);color:var(--text);border:1px solid var(--line);padding:16px';document.body.appendChild(d);}
   d.innerHTML='';
@@ -303,10 +314,11 @@ async function openBc(code){
   const f=document.createElement('form');f.method='POST';f.action='/product-barcodes';
   f.innerHTML='<input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="code" value="'+code+'">';
   const list=document.createElement('div');list.style.cssText='display:flex;flex-direction:column;gap:6px;margin-bottom:8px';
+  list.addEventListener('change',e=>{ if(e.target&&e.target.name==='barcode'&&e.target.value.trim()) costFromScan(e.target.value.trim(), prodRow); });
   f.appendChild(list);
   const row=document.createElement('div');row.className='row';row.style.cssText='margin:0 0 8px';
   const add=document.createElement('button');add.type='button';add.className='small ghost';add.textContent='+ barkod';add.onclick=()=>addBcIn(list);
-  const cam=document.createElement('button');cam.type='button';cam.className='small ghost';cam.textContent='📷';cam.title='Kamera ilə skan';cam.onclick=()=>{ d.close(); scanBarcode(v=>{ const e=[...list.querySelectorAll('input[name=barcode]')].find(i=>!i.value.trim()); if(e){ e.value=v; } else { addBcIn(list,v); } d.showModal(); }, ()=>d.showModal()); };
+  const cam=document.createElement('button');cam.type='button';cam.className='small ghost';cam.textContent='📷';cam.title='Kamera ilə skan';cam.onclick=()=>{ d.close(); scanBarcode(v=>{ const e=[...list.querySelectorAll('input[name=barcode]')].find(i=>!i.value.trim()); if(e){ e.value=v; } else { addBcIn(list,v); } costFromScan(v, prodRow); d.showModal(); }, ()=>d.showModal()); };
   const sv=document.createElement('button');sv.type='submit';sv.textContent='Yadda saxla';
   row.append(add,cam,sv);f.appendChild(row);
   const cl=document.createElement('button');cl.type='button';cl.className='ghost small';cl.textContent='Bağla';cl.onclick=()=>d.close();

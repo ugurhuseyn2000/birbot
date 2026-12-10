@@ -314,7 +314,7 @@ async function openBc(code, btn){
   const f=document.createElement('form');f.method='POST';f.action='/product-barcodes';
   f.innerHTML='<input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="code" value="'+code+'">';
   const list=document.createElement('div');list.style.cssText='display:flex;flex-direction:column;gap:6px;margin-bottom:8px';
-  list.addEventListener('change',e=>{ if(e.target&&e.target.name==='barcode'&&e.target.value.trim()) costFromScan(e.target.value.trim(), prodRow); });
+  list.addEventListener('input',e=>{ const v=e.target&&e.target.name==='barcode'?e.target.value.trim():''; if(v.length>=8) costFromScan(v, prodRow); });
   f.appendChild(list);
   const row=document.createElement('div');row.className='row';row.style.cssText='margin:0 0 8px';
   const add=document.createElement('button');add.type='button';add.className='small ghost';add.textContent='+ barkod';add.onclick=()=>addBcIn(list);

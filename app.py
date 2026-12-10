@@ -3567,6 +3567,16 @@ def _import_1c_costs():
     flash(f"1C faylı: {len(unit)} barkod və maya dəyəri saxlanıldı. Məhsula barkod yazanda maya avtomatik gələcək. Heç bir məhsul dəyişdirilmədi.")
     return back
 
+def _cost_for_barcode(conn, uid, b):
+    """Barkodun maya dəyəri: əvvəl 1C siyahısından, yoxdursa eyni barkodlu başqa mağazadakı məhsulun mayası."""
+    row = conn.execute("SELECT cost FROM barcode_costs WHERE user_id=? AND barcode=?", (uid, b)).fetchone()
+    if row and float(row['cost'] or 0) > 0:
+        return float(row['cost'])
+    row = conn.execute("SELECT cost_price FROM products_v2 WHERE user_id=? AND barcode=? AND cost_price>0 ORDER BY id LIMIT 1", (uid, b)).fetchone()
+    if row:
+        return float(row['cost_price'])
+    return None
+
 @app.route('/barcode-cost')
 @login_required
 def barcode_cost():
@@ -3576,9 +3586,9 @@ def barcode_cost():
         return jsonify({"cost": None})
     ensure_barcode_tables()
     conn = get_db()
-    row = conn.execute("SELECT cost FROM barcode_costs WHERE user_id=? AND barcode=?", (session['user_id'], b)).fetchone()
+    cost = _cost_for_barcode(conn, session['user_id'], b)
     conn.close()
-    return jsonify({"cost": float(row['cost']) if row else None})
+    return jsonify({"cost": cost})
 
 @app.route('/product-barcodes', methods=['GET', 'POST'])
 @login_required
@@ -3604,9 +3614,8 @@ def product_barcodes():
         conn.execute("INSERT INTO product_barcodes (user_id, product_code, barcode) VALUES (?, ?, ?) ON CONFLICT (user_id, barcode) DO UPDATE SET product_code=EXCLUDED.product_code", (uid, code, b))
     cost = None
     for b in bcs:
-        row = conn.execute("SELECT cost FROM barcode_costs WHERE user_id=? AND barcode=?", (uid, b)).fetchone()
-        if row:
-            cost = float(row['cost'])
+        cost = _cost_for_barcode(conn, uid, b)
+        if cost:
             break
     like = '%/product/' + code
     first = bcs[0] if bcs else ''

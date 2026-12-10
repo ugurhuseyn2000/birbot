@@ -3330,31 +3330,52 @@ def copy_source_products(src, dst, conn, limit=10):
             break
     return made
 
-def _parse_movement_ws(ws):
+def _sheet_outline_levels(data):
+    """Sətirlərin qrup səviyyəsini (outlineLevel) sheet XML-dən oxuyur — tam workbook yükləmədən."""
+    import zipfile
+    levels = {}
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            names = [n for n in z.namelist() if re.match(r'xl/worksheets/sheet\d+\.xml$', n, re.I)]
+            if not names:
+                return levels
+            name = 'xl/worksheets/sheet1.xml' if 'xl/worksheets/sheet1.xml' in names else sorted(names)[0]
+            xml = z.read(name)
+    except Exception:
+        return levels
+    for m in re.finditer(rb'<row\b[^>]*>', xml):
+        tag = m.group(0)
+        r = re.search(rb'\br="(\d+)"', tag)
+        l = re.search(rb'outlineLevel="(\d+)"', tag)
+        if r and l:
+            levels[int(r.group(1))] = int(l.group(1))
+    return levels
+
+def _parse_movement_rows(rows, levels):
     """1C "Mallın hərəkət cədvəli (geniş)": tədarükçü → məhsul → "Mallın alınması" sənədi. Alış sətirlərinin siyahısını qaytarır."""
     def num(v):
         try:
             return float(str(v).replace(',', '.')) if v not in (None, '') else 0.0
         except (ValueError, TypeError):
             return 0.0
+    def cellv(row, j):
+        return row[j] if j < len(row) else None
     date_re = re.compile(r'(\d{2})\.(\d{2})\.(\d{4})')
-    stack = []  # (səviyyə, ad, sətir nömrəsi)
+    stack = []  # (səviyyə, ad, barkod)
     recs = []
-    for r in range(1, ws.max_row + 1):
-        name = str(ws.cell(r, 1).value or '').replace('\n', ' ').strip()
+    for idx, row in enumerate(rows):
+        r = idx + 1
+        name = str(cellv(row, 0) or '').replace('\n', ' ').strip()
         if not name:
             continue
         nn = _sup_norm(name)
         if nn.startswith('mallin alinmasi'):
             if len(stack) < 2:
                 continue
-            _, product, prow = stack[-1]
+            _, product, barcode = stack[-1]
             supplier = stack[-2][1]
-            barcode = str(ws.cell(prow, 2).value or '').strip()
-            if barcode.endswith('.0'):
-                barcode = barcode[:-2]
-            qty = num(ws.cell(r, 7).value)
-            total = num(ws.cell(r, 8).value)
+            qty = num(cellv(row, 6))
+            total = num(cellv(row, 7))
             dm = date_re.search(name)
             if qty <= 0 or total <= 0 or not dm:
                 continue
@@ -3365,10 +3386,13 @@ def _parse_movement_ws(ws):
         # çek (satış), mallın silinməsi və s. sətirlər struktur deyil
         if date_re.search(name) or nn.startswith('cek') or nn.startswith('mallin'):
             continue
-        lvl = ws.row_dimensions[r].outline_level or 0
+        lvl = levels.get(r, 0)
+        bc = str(cellv(row, 1) or '').strip()
+        if bc.endswith('.0'):
+            bc = bc[:-2]
         while stack and stack[-1][0] >= lvl:
             stack.pop()
-        stack.append((lvl, name, r))
+        stack.append((lvl, name, bc))
     return recs
 
 def _save_movements(recs, back):
@@ -3441,7 +3465,7 @@ def _import_1c_costs():
     hdr = next((i for i, r in enumerate(rows[:30]) if any('strixkod' in norm(c) for c in r)), None)
     if hdr is None:
         try:
-            recs = _parse_movement_ws(openpyxl.load_workbook(io.BytesIO(fixed_bytes), data_only=True).worksheets[0])
+            recs = _parse_movement_rows(rows, _sheet_outline_levels(fixed_bytes))
         except Exception:
             recs = []
         if recs:

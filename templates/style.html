@@ -190,6 +190,8 @@ td input{width:84px;padding:7px 9px}td select{padding:7px 4px}
  .products td[data-label="Əməliyyat"]{width:150px;min-width:150px;padding-right:12px}
  .products td[data-label="Qalıq"]{width:175px;min-width:175px;white-space:nowrap}
  .products td[data-label="Vəziyyət"]{min-width:120px}
+ .scroll:has(> table.products){overflow:visible}
+ .products thead th{position:sticky;top:0;z-index:5;background:var(--card);box-shadow:0 1px 0 var(--line)}
  .products td[data-label="Qalıq"] .qtyctl{flex-wrap:nowrap}
  .products td[data-label="Qalıq"] .qv{width:72px!important}
  .products th{padding:8px 6px;font-size:11.5px;white-space:normal}

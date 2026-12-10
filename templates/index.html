@@ -112,11 +112,11 @@
   <tbody>
   {% for p in products %}
   {% set st = p['last_status'] or '' %}
-  <tr id="prow{{ p['id'] }}" data-search="{{ (p['name'] ~ ' ' ~ p['store_name'])|lower }}">
+  <tr id="prow{{ p['id'] }}" data-search="{{ (p['name'] ~ ' ' ~ p['store_name'])|lower }}" data-sub="{{ p['sub_category'] or '' }}" data-l="{{ p['length_cm'] }}" data-w="{{ p['width_cm'] }}" data-h="{{ p['height_cm'] }}" data-kg="{{ p['weight_kg'] }}">
    <td class="name">{% if p['product_url'] %}<a href="{{ p['product_url'] }}" target="_blank" rel="noopener" title="Birmarket-də bax">{{ p['name'] }}</a>{% else %}{{ p['name'] }}{% endif %}<div class="muted">{{ p['store_name'] }}</div></td>
    <td data-label="Maya ₼"><input form="p{{ p['id'] }}" type="number" step="0.01" min="0" name="cost_price" value="{{ p['cost_price'] }}"></td>
    <td data-label="Marja"><span class="actions" style="flex-wrap:nowrap"><input form="p{{ p['id'] }}" type="number" step="0.01" name="margin_val" value="{{ p['margin_val'] }}"><select form="p{{ p['id'] }}" name="margin_type"><option value="azn" {% if p['margin_type']=='azn' %}selected{% endif %}>₼</option><option value="pct" {% if p['margin_type']=='pct' %}selected{% endif %}>%</option></select></span></td>
-   <td data-label="Alt limit" class="price">{{ p['min_allowed_price'] }} ₼</td>
+   <td data-label="Alt limit" class="price"><span id="alt{{ p['id'] }}">{{ p['min_allowed_price'] }}</span> ₼</td>
    <td data-label="Sizin qiymət" class="price ok">{{ p['current_price'] }} ₼</td>
    <td data-label="Rəqib" class="price">{% if p['competitor_price'] %}{{ p['competitor_price'] }} ₼{% else %}<span class="muted">—</span>{% endif %}</td>
    <td data-label="Qalıq" class="price"><span class="qtyctl" style="display:inline-flex;align-items:center;gap:6px"><button type="button" class="small ghost" style="min-width:34px;padding:4px 8px" onclick="chgQty({{ p['id'] }},-1)">−</button><input class="qv" type="number" step="0.1" min="0" inputmode="decimal" value="{% if p['qty'] is not none %}{{ p['qty']|int }}{% endif %}" style="width:76px;text-align:center;padding:5px 6px" onchange="qtyTyped({{ p['id'] }},this.value)"><button type="button" class="small ghost" style="min-width:34px;padding:4px 8px" onclick="chgQty({{ p['id'] }},1)">+</button></span></td>
@@ -255,6 +255,29 @@ function updAltLim(){
   }).catch(()=>{});
 }
 document.getElementById('addbox').addEventListener('input',e=>{ if(e.target.name==='cost'||e.target.name==='margin') updAltLim(); });
+// məhsul sətrində maya/marja dəyişəndə alt limit dərhal yenilənsin (saxlamadan)
+const rowAltTimers={};
+function rowAltUpdate(tr){
+  const id=(tr.id||'').replace('prow','');
+  const ci=tr.querySelector('input[name=cost_price]'), mi=tr.querySelector('input[name=margin_val]');
+  const ms=tr.querySelector('select[name=margin_type]'), out=document.getElementById('alt'+id);
+  if(!ci||!out) return;
+  const num=s=>parseFloat(String(s||'').replace(',','.'))||0;
+  const cost=num(ci.value); if(cost<=0) return;
+  const q=new URLSearchParams({cost:cost,margin:mi?num(mi.value):0,mtype:ms?ms.value:'azn',sub:tr.dataset.sub||'',l:tr.dataset.l,w:tr.dataset.w,h:tr.dataset.h,kg:tr.dataset.kg});
+  fetch('/min-price?'+q.toString(),{credentials:'same-origin'}).then(r=>r.json()).then(j=>{
+    if(j.min!=null) out.textContent=Number(j.min).toFixed(2);
+  }).catch(()=>{});
+}
+document.addEventListener('input',e=>{
+  const n=e.target.name; if(n!=='cost_price'&&n!=='margin_val') return;
+  const tr=e.target.closest('tr[id^=prow]'); if(!tr) return;
+  clearTimeout(rowAltTimers[tr.id]); rowAltTimers[tr.id]=setTimeout(()=>rowAltUpdate(tr),300);
+});
+document.addEventListener('change',e=>{
+  if(e.target.name!=='margin_type') return;
+  const tr=e.target.closest('tr[id^=prow]'); if(tr) rowAltUpdate(tr);
+});
 document.getElementById('addbox').addEventListener('change',e=>{ if(e.target.name==='cost'||e.target.name==='margin'||e.target.name==='margin_type') updAltLim(); });
 // barkodu əl ilə yazıb başqa yerə keçəndə (change) maya dəyəri gətirilsin
 document.addEventListener('change',e=>{

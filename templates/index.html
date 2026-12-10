@@ -269,13 +269,20 @@ function scanBarcode(onDone, onCancel){
       // bütün formatlar (EAN, UPC, Code128, Code39, QR, DataMatrix, PDF417 və s.), kiçik kodlar üçün TRY_HARDER
       const hints=new Map();hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
       const reader=new ZXing.BrowserMultiFormatReader(hints);
-      msg.textContent='Barkodu 10–15 sm məsafədə tutun, düz saxlayın';
+      msg.textContent='Telefonu barkoddan 20–25 sm uzaqda tutun, sonra yavaş-yavaş yaxınlaşdırın. Bulanıqdırsa ekrana toxunun';
       reader.decodeFromConstraints({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1920},focusMode:{ideal:'continuous'}}},v,(res)=>{
         if(res && !done){ const code=res.getText(); stop(); if(navigator.vibrate) navigator.vibrate(80); onDone(code); }
       }).then(c=>{ ctrl=c; if(done){ try{c.stop()}catch(e){} }
-        // kamera fokusu davamlı olsun (yaxınlaşanda bulanıqlaşmasın)
+        // fokus davamlı, telefon dəstəkləyirsə bir az yaxınlaşdırma (zoom) — barkod daha uzaqdan da aydın olur
         const tr=v.srcObject&&v.srcObject.getVideoTracks&&v.srcObject.getVideoTracks()[0];
-        if(tr&&tr.applyConstraints){ tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{}); }
+        if(tr&&tr.getCapabilities){
+          const caps=tr.getCapabilities()||{}; const adv={};
+          if(caps.focusMode&&caps.focusMode.indexOf('continuous')>=0) adv.focusMode='continuous';
+          if(caps.zoom) adv.zoom=Math.min(caps.zoom.max,Math.max(caps.zoom.min,2));
+          if(Object.keys(adv).length) tr.applyConstraints({advanced:[adv]}).catch(()=>{});
+          // ekrana toxunanda fokus yenilənsin
+          v.onclick=()=>{ if(tr.applyConstraints&&caps.focusMode&&caps.focusMode.indexOf('single-shot')>=0){ tr.applyConstraints({advanced:[{focusMode:'single-shot'}]}).then(()=>setTimeout(()=>{ if(!done) tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{}); },1200)).catch(()=>{}); } };
+        }
       })
         .catch(()=>fallback(camHelp));
     }catch(e){ fallback('Skan bu brauzerdə işləmir. Şəkil çəkin.'); }

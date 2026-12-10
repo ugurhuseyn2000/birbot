@@ -12,41 +12,148 @@
 <body>
 <div class="wrap">
 {% include "topbar.html" %}
-<div class="hello"><div><h1>Tədarükçülər</h1><p class="muted">Kimdən məhsul neçəyə alırıq</p></div></div>
 {% with msgs = get_flashed_messages() %}{% for m in msgs %}<div class="card" style="margin-bottom:12px;color:#c0392b">{{ m }}</div>{% endfor %}{% endwith %}
+<div class="hello"><div><h1>Tədarükçülər</h1></div></div>
 <div class="card">
- <input id="sq" type="search" placeholder="Məhsul adı, barkod və ya tədarükçü ilə axtar" style="width:100%">
- <form method="POST" action="/suppliers/add" class="row" style="margin-top:12px;flex-direction:column;align-items:stretch">
-  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-  <input name="supplier" list="supdl" placeholder="Tədarükçü" required>
-  <datalist id="supdl">{% for s in suppliers %}<option value="{{ s }}">{% endfor %}</datalist>
-  <input name="product_name" placeholder="Məhsul adı" required>
-  <input name="barcode" inputmode="numeric" placeholder="Barkod (istəsəniz)">
-  <input name="price" type="number" step="0.01" min="0.01" placeholder="Alış qiyməti ₼" required>
-  <button type="submit">Əlavə et</button>
- </form>
+ <div class="row" style="align-items:center;margin:0;gap:8px">
+  <button type="button" class="ghost small" title="Əlavə et" style="font-size:20px;line-height:1;padding:4px 14px" onclick="var b=document.getElementById('addbox');b.hidden=!b.hidden">+</button>
+  <input id="sq" type="search" placeholder="Barkod və ya məhsul adı" style="flex:1;min-width:0">
+ </div>
+ <div id="addbox" hidden style="margin-top:12px;display:flex;flex-direction:column;gap:8px">
+  <form method="POST" action="/suppliers/add" style="display:flex;flex-direction:column;gap:8px">
+   <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+   <input name="supplier" list="supdl" placeholder="Tədarükçü" required>
+   <datalist id="supdl">{% for s in suppliers %}<option value="{{ s }}">{% endfor %}</datalist>
+   <input name="product_name" placeholder="Məhsul adı" required>
+   <input name="barcode" inputmode="numeric" placeholder="Barkod">
+   <input name="price" type="number" step="0.01" min="0.01" placeholder="Alış qiyməti ₼" required>
+   <input name="bought_on" type="date">
+   <button type="submit">Əlavə et</button>
+  </form>
+  <form method="POST" action="/suppliers/import" enctype="multipart/form-data" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+   <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+   <input type="file" name="file" accept=".xlsx" required>
+   <button type="submit" class="small">Excel yüklə</button>
+  </form>
+ </div>
 </div>
-{% if items %}
-<div class="scroll" style="margin-top:12px"><table class="products">
- <thead><tr><th>Tədarükçü</th><th>Məhsul</th><th>Barkod</th><th>Alış qiyməti</th><th>Əlavə edilib</th><th></th></tr></thead>
- <tbody>{% for r in items %}<tr data-s="{{ (r['product_name'] ~ ' ' ~ (r['barcode'] or '') ~ ' ' ~ r['supplier'])|lower }}">
-  <td data-label="Tədarükçü"><b>{{ r['supplier'] }}</b></td>
-  <td data-label="Məhsul" class="name">{{ r['product_name'] }}</td>
-  <td data-label="Barkod">{{ r['barcode'] or '—' }}</td>
-  <td data-label="Alış qiyməti" class="price">{{ '%.2f'|format(r['price']) }} ₼</td>
-  <td data-label="Əlavə edilib" class="muted">{{ r['created_at'] or '' }}</td>
-  <td data-label="">
-   <form method="POST" action="/suppliers/{{ r['id'] }}/delete" onsubmit="return confirm('Silinsin?')">
-    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-    <button type="submit" class="ghost small">Sil</button>
-   </form>
-  </td>
- </tr>{% endfor %}</tbody>
-</table></div>
-{% else %}<div class="empty" style="margin-top:12px">Hələ tədarükçü məhsulu yoxdur. Yuxarıdan əlavə edin.</div>{% endif %}
+<div id="res" style="margin-top:12px"></div>
+<div id="fpop" class="card" hidden style="position:fixed;z-index:60;width:270px;max-height:60vh;overflow:auto;padding:12px;box-shadow:0 8px 24px rgba(0,0,0,.35)"></div>
 </div>
 <script>
-document.getElementById('sq').addEventListener('input',e=>{const q=e.target.value.trim().toLowerCase();document.querySelectorAll('tr[data-s]').forEach(r=>{r.hidden=!r.dataset.s.includes(q);});});
+const sq=document.getElementById('sq'), res=document.getElementById('res'), fpop=document.getElementById('fpop');
+let S={rows:[],card:null,bc:'',name:'',f:{months:null,sups:null,pmin:'',pmax:'',sort:''}};
+const money=v=>Number(v).toFixed(2)+' ₼';
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const dmy=d=>d?d.split('-').reverse().join('.'):'';
+let tmr=null;
+sq.addEventListener('input',()=>{clearTimeout(tmr);tmr=setTimeout(search,300);});
+async function search(){
+  const q=sq.value.trim(); res.innerHTML='';
+  if(q.length<2) return;
+  const j=await (await fetch('/suppliers/search?q='+encodeURIComponent(q),{credentials:'same-origin'})).json();
+  if(j.items.length===1 || j.items.some(i=>i.barcode===q)){
+    const it=j.items.find(i=>i.barcode===q)||j.items[0];
+    return openProduct(it.barcode,it.name);
+  }
+  if(!j.items.length){ res.innerHTML='<div class="empty">Tapılmadı</div>'; return; }
+  j.items.forEach(it=>{
+    const d=document.createElement('div'); d.className='card'; d.style.cssText='margin-bottom:8px;cursor:pointer';
+    d.innerHTML='<b>'+esc(it.name)+'</b><div class="muted" style="font-size:13px">'+(it.barcode?'Barkod: '+esc(it.barcode):'Barkodsuz')+(it.last?' · son alış: '+dmy(it.last):'')+'</div>';
+    d.onclick=()=>openProduct(it.barcode,it.name);
+    res.appendChild(d);
+  });
+}
+async function openProduct(bc,name){
+  const j=await (await fetch('/suppliers/product?barcode='+encodeURIComponent(bc)+'&name='+encodeURIComponent(name),{credentials:'same-origin'})).json();
+  S.rows=j.rows; S.card=j.card; S.bc=bc; S.name=name;
+  S.f={months:null,sups:null,pmin:'',pmax:'',sort:''};
+  renderCard();
+}
+function renderCard(){
+  const c=S.card, last=S.rows[0];
+  res.innerHTML='';
+  const top=document.createElement('div'); top.className='card';
+  top.innerHTML='<div style="display:flex;gap:12px;align-items:center">'+
+    (c.image?'<img src="'+esc(c.image)+'" alt="" style="width:72px;height:72px;object-fit:contain;background:#fff;border-radius:10px">':'')+
+    '<div style="min-width:0"><b style="font-size:16px">'+esc(c.title||S.name)+'</b>'+
+    '<div class="muted" style="font-size:13px">'+(S.bc?'Barkod: '+esc(S.bc):'')+'</div>'+
+    '<div style="margin-top:6px">Satış: <b>'+(c.sale!=null?money(c.sale):'—')+'</b></div>'+
+    '<div>Son alış: <b>'+(last?money(last.price):'—')+'</b></div></div></div>';
+  res.appendChild(top);
+  const card=document.createElement('div'); card.className='card'; card.style.marginTop='12px';
+  card.innerHTML='<div class="scroll"><table class="products" id="stbl"><thead><tr>'+
+    '<th>Tarix <button type="button" class="ghost small" data-col="date" style="padding:0 6px">▾</button></th>'+
+    '<th>Tədarükçü <button type="button" class="ghost small" data-col="sup" style="padding:0 6px">▾</button></th>'+
+    '<th>Alış qiyməti <button type="button" class="ghost small" data-col="price" style="padding:0 6px">▾</button></th><th></th>'+
+    '</tr></thead><tbody id="stb"></tbody></table></div><div class="muted" id="scnt" style="margin-top:8px;font-size:13px"></div>';
+  res.appendChild(card);
+  card.querySelectorAll('[data-col]').forEach(b=>b.onclick=e=>{e.stopPropagation();openFilter(b.dataset.col,b);});
+  renderTable();
+}
+function filtered(){
+  const f=S.f; let r=S.rows.slice();
+  if(f.months) r=r.filter(x=>f.months.includes((x.date||'').slice(0,7)));
+  if(f.sups) r=r.filter(x=>f.sups.includes(x.supplier));
+  if(f.pmin!=='') r=r.filter(x=>x.price>=parseFloat(f.pmin));
+  if(f.pmax!=='') r=r.filter(x=>x.price<=parseFloat(f.pmax));
+  if(f.sort==='asc') r.sort((a,b)=>a.price-b.price);
+  if(f.sort==='desc') r.sort((a,b)=>b.price-a.price);
+  return r;
+}
+function renderTable(){
+  const tb=document.getElementById('stb'); if(!tb) return;
+  const r=filtered(); tb.innerHTML='';
+  r.forEach(x=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML='<td data-label="Tarix">'+dmy(x.date)+'</td><td data-label="Tədarükçü"><b>'+esc(x.supplier)+'</b></td><td data-label="Alış qiyməti" class="price">'+money(x.price)+'</td><td><button type="button" class="ghost small" title="Sil" data-id="'+x.id+'">✕</button></td>';
+    tr.querySelector('[data-id]').onclick=()=>delRow(x.id);
+    tb.appendChild(tr);
+  });
+  const cnt=document.getElementById('scnt'); if(cnt) cnt.textContent='Sətir: '+r.length+' / '+S.rows.length;
+}
+async function delRow(id){
+  if(!confirm('Silinsin?')) return;
+  await fetch('/suppliers/'+id+'/delete',{method:'POST',credentials:'same-origin',headers:{'X-CSRF':TOKEN,'X-Requested-With':'fetch'}});
+  openProduct(S.bc,S.name);
+}
+function openFilter(col,btn){
+  const f=S.f; let h='';
+  if(col==='date'){
+    const ms=[...new Set(S.rows.map(x=>(x.date||'').slice(0,7)).filter(Boolean))].sort().reverse();
+    h='<div style="font-weight:700;margin-bottom:8px">Aylara görə</div>'+ms.map(m=>'<label style="display:flex;gap:8px;align-items:center;padding:4px 0"><input type="checkbox" data-v="'+m+'" '+(!f.months||f.months.includes(m)?'checked':'')+'> '+m.split('-').reverse().join('.')+'</label>').join('');
+  } else if(col==='sup'){
+    const ss=[...new Set(S.rows.map(x=>x.supplier))].sort();
+    h='<div style="font-weight:700;margin-bottom:8px">Tədarükçüyə görə</div>'+ss.map(s=>'<label style="display:flex;gap:8px;align-items:center;padding:4px 0"><input type="checkbox" data-v="'+esc(s)+'" '+(!f.sups||f.sups.includes(s)?'checked':'')+'> '+esc(s)+'</label>').join('');
+  } else {
+    h='<div style="font-weight:700;margin-bottom:8px">Qiymətə görə</div>'+
+      '<div class="row" style="gap:8px;margin:0"><input id="fmin" type="number" step="0.01" placeholder="Min ₼" value="'+f.pmin+'"><input id="fmax" type="number" step="0.01" placeholder="Max ₼" value="'+f.pmax+'"></div>'+
+      '<select id="fsort" style="margin-top:8px;width:100%"><option value="">Sıralama yoxdur</option><option value="asc"'+(f.sort==='asc'?' selected':'')+'>Ən ucuzdan bahaya</option><option value="desc"'+(f.sort==='desc'?' selected':'')+'>Ən bahadan ucuza</option></select>';
+  }
+  h+='<div class="row" style="gap:8px;margin-top:12px"><button type="button" class="ghost small" id="fclr">Təmizlə</button><button type="button" class="small" id="fok">Tətbiq et</button></div>';
+  fpop.innerHTML=h; fpop.hidden=false;
+  const r=btn.getBoundingClientRect();
+  fpop.style.left=Math.max(8,Math.min(window.innerWidth-282,r.left))+'px';
+  fpop.style.top=Math.min(window.innerHeight-200,r.bottom+6)+'px';
+  document.getElementById('fclr').onclick=()=>{
+    if(col==='date') S.f.months=null; if(col==='sup') S.f.sups=null;
+    if(col==='price'){S.f.pmin='';S.f.pmax='';S.f.sort='';}
+    renderTable(); closeFilter();
+  };
+  document.getElementById('fok').onclick=()=>{
+    if(col==='date' || col==='sup'){
+      const vals=[...fpop.querySelectorAll('input[type=checkbox]')].filter(c=>c.checked).map(c=>c.dataset.v);
+      const all=fpop.querySelectorAll('input[type=checkbox]').length;
+      const v=vals.length===all?null:vals;
+      if(col==='date') S.f.months=v; else S.f.sups=v;
+    } else {
+      S.f.pmin=document.getElementById('fmin').value; S.f.pmax=document.getElementById('fmax').value; S.f.sort=document.getElementById('fsort').value;
+    }
+    renderTable(); closeFilter();
+  };
+}
+function closeFilter(){ fpop.hidden=true; }
+document.addEventListener('click',e=>{ if(!fpop.hidden && !fpop.contains(e.target) && !e.target.closest('[data-col]')) closeFilter(); });
 </script>
 </body>
 </html>

@@ -2209,22 +2209,100 @@ def ensure_supplier_table():
         return
     c = get_db()
     c.execute("CREATE TABLE IF NOT EXISTS supplier_items (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, supplier TEXT NOT NULL, product_name TEXT NOT NULL, barcode TEXT DEFAULT '', price REAL NOT NULL, created_at TEXT)")
+    c.execute("ALTER TABLE supplier_items ADD COLUMN IF NOT EXISTS bought_on TEXT DEFAULT ''")
     c.commit()
     c.close()
     _sup_table_ok = True
 
+def _sup_norm(v):
+    return str(v or '').lower().replace('ı', 'i').replace('ə', 'e').replace('ş', 's').replace('ö', 'o').replace('ü', 'u').replace('ğ', 'g').replace('ç', 'c').strip()
+
+def _sup_date(v):
+    """Tarixi YYYY-MM-DD formatına salır (DD.MM.YYYY, DD/MM/YYYY və ya Excel tarixi)."""
+    if v is None or v == '':
+        return ''
+    if hasattr(v, 'strftime'):
+        return v.strftime('%Y-%m-%d')
+    s = str(v).strip()
+    m = re.match(r'(\d{1,2})[./-](\d{1,2})[./-](\d{4})', s)
+    if m:
+        return f"{m.group(3)}-{int(m.group(2)):02d}-{int(m.group(1)):02d}"
+    m = re.match(r'(\d{4})-(\d{2})-(\d{2})', s)
+    if m:
+        return s[:10]
+    return s[:20]
+
+def _supplier_card(uid, barcode, name):
+    """Məhsul kartı: şəkil, ad və satış qiyməti (mağazadakı cari qiymət)."""
+    card = {"title": name, "image": None, "sale": None}
+    if not barcode:
+        return card
+    conn = get_db()
+    p = conn.execute("SELECT current_price, product_url FROM products_v2 WHERE user_id=? AND barcode=? ORDER BY id LIMIT 1", (uid, barcode)).fetchone()
+    code = None
+    if p:
+        card["sale"] = float(p['current_price'] or 0) or None
+        code = product_id_from_url(p['product_url'])
+    if not code:
+        b = conn.execute("SELECT product_code FROM product_barcodes WHERE user_id=? AND barcode=? LIMIT 1", (uid, barcode)).fetchone()
+        code = b['product_code'] if b else None
+    stores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=? AND approved=1 AND bearer_token<>''", (uid,)).fetchall()
+    conn.close()
+    if code and stores:
+        try:
+            attr = find_product_row(stores[0]['bearer_token'].replace("Bearer ", "", 1), code)
+        except Exception:
+            attr = None
+        if attr:
+            card["title"] = attr.get("name_az") or attr.get("name_ru") or name
+            for im in attr.get("new_images") or []:
+                u = ((im.get("small") or im.get("medium") or im.get("big") or {}).get("url"))
+                if u:
+                    card["image"] = u
+                    break
+            if not card["image"]:
+                ph = attr.get("photos") or {}
+                card["image"] = ph.get("img_url_thumbnail") or ph.get("img_url_standard")
+    return card
+
 @app.route('/suppliers')
 @login_required
 def suppliers_page():
-    """Tədarükçülər: kimdən məhsul neçəyə alınır."""
+    """Tədarükçülər: məhsulu barkodla və ya adla axtar, kimdən neçəyə alındığını gör."""
     ensure_supplier_table()
     uid = session['user_id']
     conn = get_db()
-    items = conn.execute("SELECT * FROM supplier_items WHERE user_id=? ORDER BY supplier, product_name", (uid,)).fetchall()
+    suppliers = [r['supplier'] for r in conn.execute("SELECT DISTINCT supplier FROM supplier_items WHERE user_id=? ORDER BY supplier", (uid,)).fetchall()]
     conn.close()
-    suppliers = sorted({r['supplier'] for r in items})
     return render_template("suppliers.html", site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"),
-                           items=items, suppliers=suppliers, active="suppliers")
+                           suppliers=suppliers, active="suppliers")
+
+@app.route('/suppliers/search')
+@login_required
+def suppliers_search():
+    ensure_supplier_table()
+    q = (request.args.get('q') or '').strip()[:120]
+    if len(q) < 2:
+        return jsonify({"items": []})
+    conn = get_db()
+    rows = conn.execute("SELECT barcode, product_name, MAX(bought_on) AS last FROM supplier_items WHERE user_id=? AND (barcode ILIKE ? OR product_name ILIKE ?) GROUP BY barcode, product_name ORDER BY product_name LIMIT 30",
+                        (session['user_id'], '%' + q + '%', '%' + q + '%')).fetchall()
+    conn.close()
+    return jsonify({"items": [{"barcode": r['barcode'] or '', "name": r['product_name'], "last": r['last'] or ''} for r in rows]})
+
+@app.route('/suppliers/product')
+@login_required
+def suppliers_product():
+    ensure_supplier_table()
+    uid = session['user_id']
+    barcode = (request.args.get('barcode') or '').strip()[:32]
+    name = (request.args.get('name') or '').strip()[:200]
+    conn = get_db()
+    rows = conn.execute("SELECT id, bought_on, supplier, price FROM supplier_items WHERE user_id=? AND barcode=? AND product_name=? ORDER BY bought_on DESC, id DESC",
+                        (uid, barcode, name)).fetchall()
+    conn.close()
+    card = _supplier_card(uid, barcode, name)
+    return jsonify({"card": card, "rows": [{"id": r['id'], "date": r['bought_on'] or '', "supplier": r['supplier'], "price": float(r['price'])} for r in rows]})
 
 @app.route('/suppliers/add', methods=['POST'])
 @login_required
@@ -2233,6 +2311,7 @@ def suppliers_add():
     supplier = (request.form.get('supplier') or '').strip()[:120]
     name = (request.form.get('product_name') or '').strip()[:200]
     barcode = (request.form.get('barcode') or '').strip()[:32]
+    bought = _sup_date(request.form.get('bought_on')) or datetime.now().strftime('%Y-%m-%d')
     try:
         price = float(str(request.form.get('price') or '0').replace(',', '.'))
     except ValueError:
@@ -2241,11 +2320,82 @@ def suppliers_add():
         flash("Tədarükçü, məhsul adı və alış qiyməti (0-dan böyük) yazın.")
         return redirect(url_for('suppliers_page'))
     conn = get_db()
-    conn.execute("INSERT INTO supplier_items (user_id, supplier, product_name, barcode, price, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                 (session['user_id'], supplier, name, barcode, price, datetime.now().strftime("%Y-%m-%d %H:%M")))
+    conn.execute("INSERT INTO supplier_items (user_id, supplier, product_name, barcode, price, bought_on, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                 (session['user_id'], supplier, name, barcode, price, bought, datetime.now().strftime("%Y-%m-%d %H:%M")))
     conn.commit()
     conn.close()
     return redirect(url_for('suppliers_page'))
+
+@app.route('/suppliers/import', methods=['POST'])
+@login_required
+def suppliers_import():
+    """Excel (.xlsx) faylından alış tarixçəsi: tarix, tədarükçü, barkod, məhsul adı, qiymət."""
+    import zipfile
+    ensure_supplier_table()
+    back = redirect(url_for('suppliers_page'))
+    f = request.files.get('file')
+    if not f or not f.filename.lower().endswith('.xlsx'):
+        flash("Yalnız .xlsx faylı yükləyin.")
+        return back
+    raw = f.read()
+    if len(raw) > 15_000_000:
+        flash("Fayl çox böyükdür.")
+        return back
+    try:
+        src = zipfile.ZipFile(io.BytesIO(raw))
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as out:
+            for info in src.infolist():
+                out.writestr(info.filename.replace('SharedStrings.xml', 'sharedStrings.xml'), src.read(info.filename))
+        buf.seek(0)
+        rows = list(openpyxl.load_workbook(buf, data_only=True, read_only=True).worksheets[0].iter_rows(values_only=True))
+    except Exception as e:
+        flash(f"Fayl oxunmadı ({type(e).__name__}: {str(e)[:160]})")
+        return back
+    KEYS = {'date': ('tarix', 'date'), 'supplier': ('tedarukcu', 'teminatc', 'satici', 'supplier', 'kimden'),
+            'barcode': ('barkod', 'strixkod'), 'name': ('mehsul', 'mal', 'ad'), 'price': ('qiymet', 'alis', 'maya', 'price')}
+    hdr, cols = None, {}
+    for i, r in enumerate(rows[:30]):
+        found = {}
+        for j, c in enumerate(r):
+            n = _sup_norm(c)
+            if not n:
+                continue
+            for key, words in KEYS.items():
+                if key not in found and any(w in n for w in words):
+                    found[key] = j
+        if 'supplier' in found and 'price' in found:
+            hdr, cols = i, found
+            break
+    if hdr is None:
+        flash("Faylda 'Tədarükçü' və 'Qiymət' sütunları tapılmadı. Başlıq sətirində bu sözlər olmalıdır.")
+        return back
+    def cell(r, k):
+        j = cols.get(k)
+        return r[j] if j is not None and j < len(r) else None
+    uid = session['user_id']
+    now = datetime.now().strftime("%Y-%m-%d %H:%M")
+    added = 0
+    conn = get_db()
+    for r in rows[hdr + 1:]:
+        sup = str(cell(r, 'supplier') or '').strip()[:120]
+        try:
+            price = float(str(cell(r, 'price') or 0).replace(',', '.'))
+        except ValueError:
+            continue
+        bc = cell(r, 'barcode')
+        bc = str(int(bc)) if isinstance(bc, float) else str(bc or '').strip()
+        bc = bc[:32]
+        name = str(cell(r, 'name') or '').strip()[:200]
+        if not sup or price <= 0 or not (name or bc):
+            continue
+        conn.execute("INSERT INTO supplier_items (user_id, supplier, product_name, barcode, price, bought_on, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                     (uid, sup, name or bc, bc, price, _sup_date(cell(r, 'date')), now))
+        added += 1
+    conn.commit()
+    conn.close()
+    flash(f"{added} sətir yükləndi.")
+    return back
 
 @app.route('/suppliers/<int:sid>/delete', methods=['POST'])
 @login_required
@@ -2255,6 +2405,8 @@ def suppliers_delete(sid):
     conn.execute("DELETE FROM supplier_items WHERE user_id=? AND id=?", (session['user_id'], sid))
     conn.commit()
     conn.close()
+    if request.headers.get('X-Requested-With') == 'fetch':
+        return jsonify({"ok": True})
     return redirect(url_for('suppliers_page'))
 
 @app.route('/market')

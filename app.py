@@ -3366,14 +3366,15 @@ def _parse_movement_rows(rows, levels):
     for idx, row in enumerate(rows):
         r = idx + 1
         name = str(cellv(row, 0) or '').replace('\n', ' ').strip()
-        if not name:
-            continue
         nn = _sup_norm(name)
-        if nn.startswith('mallin alinmasi'):
+        # "Malların alınması" (1C-də "Mallın" yox, "Malların" yazılır)
+        if nn.startswith('mall') and 'alinmasi' in nn and 'qaytar' not in nn:
             if len(stack) < 2:
                 continue
             _, product, barcode = stack[-1]
             supplier = stack[-2][1]
+            if not supplier:
+                continue
             qty = num(cellv(row, 6))
             total = num(cellv(row, 7))
             dm = date_re.search(name)
@@ -3384,7 +3385,9 @@ def _parse_movement_rows(rows, levels):
                          "date": f"{dm.group(3)}-{dm.group(2)}-{dm.group(1)}", "doc": nm.group(1) if nm else ''})
             continue
         # çek (satış), mallın silinməsi və s. sətirlər struktur deyil
-        if date_re.search(name) or nn.startswith('cek') or nn.startswith('mallin'):
+        if not name and not levels.get(r):
+            continue
+        if date_re.search(name) or nn.startswith('cek') or nn.startswith('mall'):
             continue
         lvl = levels.get(r, 0)
         bc = str(cellv(row, 1) or '').strip()

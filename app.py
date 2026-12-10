@@ -1567,6 +1567,22 @@ def default_warehouse(st, oid):
         pass
     return None
 
+def _shipment_msg(st, oid, r):
+    """Qutu yaratma cavabına görə mesaj. 409 — qutu artıq var ola bilər: yoxlanılır, səbəb göstərilir."""
+    if r.status_code in (200, 201, 204):
+        return "Təsdiqləndi, qutu yaradıldı"
+    if r.status_code == 409:
+        try:
+            g = order_api(st, "GET", f"orders/{oid}/shipments")
+            body = g.json() if g.status_code == 200 else None
+            data = body.get("data", body) if isinstance(body, dict) else body
+            if data:
+                return "Təsdiqləndi, qutu artıq yaradılıb"
+        except Exception:
+            pass
+        return f"Təsdiqləndi, qutu yaradılmadı (HTTP 409: {(r.text or '')[:120]})"
+    return f"Təsdiqləndi, qutu yaradılmadı (HTTP {r.status_code})"
+
 @app.route('/orders/<int:sid>/<oid>/confirm', methods=['POST'])
 @login_required
 def order_confirm(sid, oid):
@@ -1577,7 +1593,7 @@ def order_confirm(sid, oid):
         if wid:
             try:
                 r = order_api(st, "POST", f"orders/{oid}/shipments", json={"warehouse_id": wid})
-                msg = "Təsdiqləndi, qutu yaradıldı" if r.status_code in (200, 201, 204) else f"Təsdiqləndi, qutu yaradılmadı (HTTP {r.status_code})"
+                msg = _shipment_msg(st, oid, r)
             except Exception:
                 msg = "Təsdiqləndi, qutu yaradılmadı"
         else:
@@ -4107,7 +4123,7 @@ def tg_order_confirm(conn, uid, chat_id, mid, sid, oid):
         if wid:
             try:
                 r = order_api(st, "POST", f"orders/{oid}/shipments", json={"warehouse_id": wid})
-                msg = "Təsdiqləndi, qutu yaradıldı" if r.status_code in (200, 201, 204) else f"Təsdiqləndi, qutu yaradılmadı (HTTP {r.status_code})"
+                msg = _shipment_msg(st, oid, r)
             except Exception:
                 msg = "Təsdiqləndi, qutu yaradılmadı"
         else:

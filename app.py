@@ -2695,27 +2695,33 @@ def delete_store(sid):
 @app.route('/product-qty/<int:pid>', methods=['POST'])
 @login_required
 def product_qty(pid):
-    """Qalığı artırır/azaldır (delta) və ya satışdan çıxarır (off → qalıq 0). Birmarketə yazır."""
+    """Qalığı dərhal yerli bazada yeniləyir, Birmarket-ə yazmanı arxa planda edir (səhifə gözləmir)."""
     data = request.get_json(silent=True) or {}
     conn = get_db()
-    p = conn.execute("SELECT p.id, p.offer_id, s.merchant_uuid, s.bearer_token FROM products_v2 p JOIN stores_v2 s ON s.id=p.store_id WHERE p.id=? AND p.user_id=?", (pid, session['user_id'])).fetchone()
+    p = conn.execute("SELECT p.id, p.qty, p.offer_id, s.merchant_uuid, s.bearer_token FROM products_v2 p JOIN stores_v2 s ON s.id=p.store_id WHERE p.id=? AND p.user_id=?", (pid, session['user_id'])).fetchone()
     conn.close()
     if not p or not p['bearer_token']:
         return jsonify({"ok": False, "msg": "Məhsul və ya mağaza tapılmadı"}), 404
     try:
+        cur = float(p['qty'] or 0)
         if data.get("off"):
-            ok, msg, new = update_offer_api(p['bearer_token'], p['merchant_uuid'], p['offer_id'], qty=0)
+            new, delta, qty_abs = 0.0, None, 0.0
         elif "qty" in data:
-            ok, msg, new = update_offer_api(p['bearer_token'], p['merchant_uuid'], p['offer_id'], qty=max(0, float(data["qty"])))
+            new = max(0.0, float(data["qty"])); delta, qty_abs = None, new
         else:
-            ok, msg, new = update_offer_api(p['bearer_token'], p['merchant_uuid'], p['offer_id'], delta=float(data.get("delta") or 0))
+            d = float(data.get("delta") or 0)
+            new = max(0.0, cur + d); delta, qty_abs = d, None
     except (TypeError, ValueError):
         return jsonify({"ok": False, "msg": "Yanlış say"}), 400
-    if not ok:
-        return jsonify({"ok": False, "msg": f"Birmarketə yazılmadı ({msg})"}), 502
     conn = get_db()
     conn.execute("UPDATE products_v2 SET qty=? WHERE id=?", (new, pid))
     conn.commit(); conn.close()
+    token, uuid, offer_id = p['bearer_token'], p['merchant_uuid'], p['offer_id']
+    def _bg():
+        ok, msg, _ = update_offer_api(token, uuid, offer_id, delta=delta, qty=(0 if data.get("off") else qty_abs))
+        if not ok:
+            app.logger.warning("qty yazılmadı pid=%s: %s", pid, msg)
+    threading.Thread(target=_bg, daemon=True).start()
     shown = int(new) if float(new).is_integer() else new
     return jsonify({"ok": True, "qty": shown})
 

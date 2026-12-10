@@ -172,7 +172,7 @@ td input{width:84px;padding:7px 9px}td select{padding:7px 4px}
 }
 
 /* ---- məhsul cədvəli: kiçik ekran = kart, böyük ekran = sığan cədvəl ---- */
-@media (max-width:1100px){
+@media (max-width:1527px){
  .products thead{display:none}
  .products,.products tbody,.products tr,.products td{display:block;width:100%}
  .products tr{border:1px solid var(--line);border-radius:14px;margin-bottom:10px;padding:6px 4px}
@@ -185,25 +185,25 @@ td input{width:84px;padding:7px 9px}td select{padding:7px 4px}
  .products td input,.products td select{width:auto;flex:0 1 110px;min-width:0}
  .products td[data-label="Marja"] select{width:58px!important;min-width:58px;flex:0 0 58px!important;padding:6px 4px;font-size:13px}
 }
-@media (min-width:1101px){
+@media (min-width:1528px){
  .products{table-layout:auto;width:100%}
- .products td[data-label="Əməliyyat"]{width:340px;min-width:340px;padding-right:12px}
- .products td[data-label="Qalıq"]{width:175px;min-width:175px;white-space:nowrap}
- .products td[data-label="Vəziyyət"]{min-width:120px}
- .scroll:has(> table.products){overflow:visible}
+ .products td[data-label="Əməliyyat"]{width:300px;min-width:300px;padding-right:10px}
+ .products td[data-label="Qalıq"]{width:150px;min-width:150px;white-space:nowrap}
+ .products td[data-label="Vəziyyət"]{min-width:110px}
+ .scroll:has(> table.products){overflow-x:clip;overflow-y:visible}
  .products thead th{position:sticky;top:0;z-index:5;background:var(--card);box-shadow:0 1px 0 var(--line)}
  .products td[data-label="Qalıq"] .qtyctl{flex-wrap:nowrap}
- .products td[data-label="Qalıq"] .qv{width:72px!important}
+ .products td[data-label="Qalıq"] .qv{width:60px!important}
  .products th{padding:8px 6px;font-size:11.5px;white-space:normal}
  .products td{padding:10px 6px}
  .products td.name{min-width:0;max-width:none;width:auto;white-space:normal}
- .products td input{width:76px;padding:7px 6px}
+ .products td input{width:70px;padding:7px 5px}
  .products td select{padding:7px 4px}
  .products td[data-label="Marja"] select{width:58px!important;min-width:58px;flex:0 0 58px!important;padding:6px 4px;font-size:13px}
  .products td .actions{flex-wrap:nowrap!important;margin:0}
  .products td[data-label="Marja"] .actions{flex-wrap:nowrap!important}
  .products td[data-label="Əməliyyat"] .actions{flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:flex-end;gap:6px!important}
- .products td[data-label="Əməliyyat"] button{width:auto;padding:6px 10px;min-height:32px;white-space:nowrap}
+ .products td[data-label="Əməliyyat"] button{width:auto;padding:6px 8px;min-height:32px;font-size:12.5px;white-space:nowrap}
  .products td[data-label="Əməliyyat"] form{width:auto;display:inline-block}
  .products td[data-label="Vəziyyət"] .badge{white-space:normal;line-height:1.25;display:inline-block}
  .products .price{white-space:normal}

@@ -474,6 +474,7 @@ async function textSearch(){
   const box=document.getElementById('pcands');
   box.textContent='';
   if(q.length<2){alert('Məhsul adı yazın');return;}
+  plreset();
   let d;
   try{const r=await fetch('/product-search?q='+encodeURIComponent(q),{credentials:'same-origin'});d=await r.json();}
   catch(e){box.textContent='Axtarış alınmadı';return;}
@@ -500,6 +501,7 @@ async function textSearch(){
     row.appendChild(ad);
     box.appendChild(row);
   });
+  if(d.items.length) box.scrollIntoView({behavior:'smooth',block:'start'});
 }
 const search=document.getElementById('search');
 function filter(){

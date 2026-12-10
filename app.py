@@ -1316,6 +1316,10 @@ def put_order_state(st, oid, state):
             if r.status_code not in (401, 403):
                 break
         if r.status_code in (200, 201, 204):
+            # sifariş siyahısı keşdən çıxarılır ki, status dərhal yenilənsin (köhnə "Yeni" qalmasın)
+            for k in list(_ttl_cache.keys()):
+                if not (isinstance(k, tuple) and k and k[0] == 'wh'):
+                    _ttl_cache.pop(k, None)
             return True, "Əməliyyat yerinə yetirildi"
         return False, f"Birmarket qəbul etmədi (HTTP {r.status_code})"
     except Exception as e:

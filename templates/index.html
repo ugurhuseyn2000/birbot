@@ -239,7 +239,7 @@ function fillBarcode(v){
   all[all.length-1].value=v;
 }
 // telefonun kamerası ilə barkod skan: tapdıqda onDone(kod) çağırılır
-function scanBarcode(onDone){
+function scanBarcode(onDone, onCancel){
   ensureZx(()=>{
     const ov=document.createElement('div');
     ov.style.cssText='position:fixed;inset:0;background:#000;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:12px';
@@ -254,8 +254,8 @@ function scanBarcode(onDone){
     const bottom=document.createElement('div');bottom.append(cl);
     ov.append(v,msg,btns,fi);document.body.appendChild(ov);
     let ctrl=null,done=false;
-    const stop=()=>{ if(done) return; done=true; try{ctrl&&ctrl.stop()}catch(e){} ov.remove(); };
-    cl.onclick=stop;
+    const stop=(cancelled)=>{ if(done) return; done=true; try{ctrl&&ctrl.stop()}catch(e){} ov.remove(); if(cancelled&&onCancel) onCancel(); };
+    cl.onclick=()=>stop(true);
     const fallback=(text)=>{ msg.textContent=text; btns.style.display='flex'; cl.style.display='inline-block'; };
     fi.onchange=()=>{
       const f=fi.files&&fi.files[0]; if(!f) return;
@@ -312,7 +312,7 @@ async function openBc(code){
   f.appendChild(list);
   const row=document.createElement('div');row.className='row';row.style.cssText='margin:0 0 8px';
   const add=document.createElement('button');add.type='button';add.className='small ghost';add.textContent='+ barkod';add.onclick=()=>addBcIn(list);
-  const cam=document.createElement('button');cam.type='button';cam.className='small ghost';cam.textContent='📷';cam.title='Kamera ilə skan';cam.onclick=()=>scanBarcode(v=>addBcIn(list,v));
+  const cam=document.createElement('button');cam.type='button';cam.className='small ghost';cam.textContent='📷';cam.title='Kamera ilə skan';cam.onclick=()=>{ d.close(); scanBarcode(v=>{ addBcIn(list,v); d.showModal(); }, ()=>d.showModal()); };
   const sv=document.createElement('button');sv.type='submit';sv.textContent='Yadda saxla';
   row.append(add,cam,sv);f.appendChild(row);
   const cl=document.createElement('button');cl.type='button';cl.className='ghost small';cl.textContent='Bağla';cl.onclick=()=>d.close();

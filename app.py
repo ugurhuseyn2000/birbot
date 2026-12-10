@@ -3128,6 +3128,19 @@ def _import_1c_costs():
     flash(f"1C faylı: {len(unit)} barkod və maya dəyəri saxlanıldı. Məhsula barkod yazanda maya avtomatik gələcək. Heç bir məhsul dəyişdirilmədi.")
     return back
 
+@app.route('/barcode-cost')
+@login_required
+def barcode_cost():
+    """Barkoda görə 1C maya dəyəri (skan olunan kod üçün dərhal forma doldurulsun)."""
+    b = request.args.get('b', '').strip()[:32]
+    if not b:
+        return jsonify({"cost": None})
+    ensure_barcode_tables()
+    conn = get_db()
+    row = conn.execute("SELECT cost FROM barcode_costs WHERE user_id=? AND barcode=?", (session['user_id'], b)).fetchone()
+    conn.close()
+    return jsonify({"cost": float(row['cost']) if row else None})
+
 @app.route('/product-barcodes', methods=['GET', 'POST'])
 @login_required
 def product_barcodes():

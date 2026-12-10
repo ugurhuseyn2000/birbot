@@ -230,13 +230,21 @@ function ensureZx(cb){
   sc.onload=cb;sc.onerror=()=>alert('Skan kitabxanası yüklənmədi');
   document.head.appendChild(sc);
 }
+async function fillCost(b){
+  // skan olunan barkodun 1C maya dəyəri dərhal forma sahəsinə gəlsin (sahə boşdursa)
+  const ci=document.querySelector('#addbox [name=cost]'); if(!ci||!b) return;
+  try{
+    const r=await fetch('/barcode-cost?b='+encodeURIComponent(b),{credentials:'same-origin'});
+    const j=await r.json();
+    if(j.cost!=null && !(parseFloat(String(ci.value).replace(',','.'))>0)) ci.value=j.cost;
+  }catch(e){}
+}
 function fillBarcode(v){
   const ins=[...document.querySelectorAll('#bcs input[name=barcode]')];
   const empty=ins.find(i=>!i.value.trim());
-  if(empty){empty.value=v;return;}
-  addBc();
-  const all=document.querySelectorAll('#bcs input[name=barcode]');
-  all[all.length-1].value=v;
+  if(empty){ empty.value=v; }
+  else { addBc(); const all=document.querySelectorAll('#bcs input[name=barcode]'); all[all.length-1].value=v; }
+  fillCost(v);
 }
 // telefonun kamerası ilə barkod skan: tapdıqda onDone(kod) çağırılır
 function scanBarcode(onDone, onCancel){

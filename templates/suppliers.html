@@ -30,11 +30,6 @@
    <input name="bought_on" type="date">
    <button type="submit">Əlavə et</button>
   </form>
-  <form method="POST" action="/suppliers/import" enctype="multipart/form-data" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-   <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-   <input type="file" name="file" accept=".xlsx" required>
-   <button type="submit" class="small">Excel yüklə</button>
-  </form>
  </div>
 </div>
 <div id="res" style="margin-top:12px"></div>

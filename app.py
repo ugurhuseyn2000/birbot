@@ -3330,8 +3330,22 @@ def product_search():
         score = sum(1 for t in toks if t in name_full)
         scored.append((score, row, pid))
     scored.sort(key=lambda x: -x[0])
+    top = scored[:8]
+    def _pub(pid):
+        # Birmarket məhsul səhifəsi — satıcılar və qiymətlər (mövcud rəqib oxuyan funksiya ilə)
+        info = parse_competitors(f"https://birmarket.az/product/{pid}", set(), "", "")
+        prices = info.get("competitors") or []
+        if prices:
+            return min(prices), True
+        if info.get("error") and "oxunmadı" in info["error"]:
+            return None, None
+        if info.get("error") and "açılmadı" in info["error"]:
+            return None, None
+        return None, False
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        pub = dict(zip([pid for _, _, pid in top], pool.map(_pub, [pid for _, _, pid in top])))
     items = []
-    for score, row, pid in scored[:8]:
+    for score, row, pid in top:
         a = row.get("attributes") or {}
         img = None
         for im in a.get("new_images") or []:
@@ -3341,7 +3355,7 @@ def product_search():
                 break
         if not img:
             img = (a.get("photos") or {}).get("img_url_thumbnail")
-        sp, stock = _stock_price(a)
+        sp, stock = pub.get(pid, (None, None))
         items.append({"id": pid, "name": a.get("name_az") or a.get("name_ru") or "", "image": img, "price": sp, "in_stock": stock})
     return jsonify({"ok": bool(items), "items": items, "msg": "" if items else "Heç nə tapılmadı"})
 

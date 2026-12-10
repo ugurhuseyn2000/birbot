@@ -269,10 +269,14 @@ function scanBarcode(onDone, onCancel){
       // bütün formatlar (EAN, UPC, Code128, Code39, QR, DataMatrix, PDF417 və s.), kiçik kodlar üçün TRY_HARDER
       const hints=new Map();hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
       const reader=new ZXing.BrowserMultiFormatReader(hints);
-      msg.textContent='Barkodu kameraya tutun';
-      reader.decodeFromConstraints({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:1280}}},v,(res)=>{
+      msg.textContent='Barkodu 10–15 sm məsafədə tutun, düz saxlayın';
+      reader.decodeFromConstraints({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1920},focusMode:{ideal:'continuous'}}},v,(res)=>{
         if(res && !done){ const code=res.getText(); stop(); if(navigator.vibrate) navigator.vibrate(80); onDone(code); }
-      }).then(c=>{ ctrl=c; if(done){ try{c.stop()}catch(e){} } })
+      }).then(c=>{ ctrl=c; if(done){ try{c.stop()}catch(e){} }
+        // kamera fokusu davamlı olsun (yaxınlaşanda bulanıqlaşmasın)
+        const tr=v.srcObject&&v.srcObject.getVideoTracks&&v.srcObject.getVideoTracks()[0];
+        if(tr&&tr.applyConstraints){ tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{}); }
+      })
         .catch(()=>fallback(camHelp));
     }catch(e){ fallback('Skan bu brauzerdə işləmir. Şəkil çəkin.'); }
   };

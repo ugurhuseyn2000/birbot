@@ -2202,6 +2202,61 @@ def analytics_page():
     items = [{"id": p["id"], "name": p["name"] or "", "store": p["store"] or "", "code": product_id_from_url(p["product_url"]) or ""} for p in prods]
     return render_template("analytics.html", items=items, active="analytics", site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"))
 
+_sup_table_ok = False
+def ensure_supplier_table():
+    global _sup_table_ok
+    if _sup_table_ok:
+        return
+    c = get_db()
+    c.execute("CREATE TABLE IF NOT EXISTS supplier_items (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, supplier TEXT NOT NULL, product_name TEXT NOT NULL, barcode TEXT DEFAULT '', price REAL NOT NULL, created_at TEXT)")
+    c.commit()
+    c.close()
+    _sup_table_ok = True
+
+@app.route('/suppliers')
+@login_required
+def suppliers_page():
+    """Tədarükçülər: kimdən məhsul neçəyə alınır."""
+    ensure_supplier_table()
+    uid = session['user_id']
+    conn = get_db()
+    items = conn.execute("SELECT * FROM supplier_items WHERE user_id=? ORDER BY supplier, product_name", (uid,)).fetchall()
+    conn.close()
+    suppliers = sorted({r['supplier'] for r in items})
+    return render_template("suppliers.html", site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"),
+                           items=items, suppliers=suppliers, active="suppliers")
+
+@app.route('/suppliers/add', methods=['POST'])
+@login_required
+def suppliers_add():
+    ensure_supplier_table()
+    supplier = (request.form.get('supplier') or '').strip()[:120]
+    name = (request.form.get('product_name') or '').strip()[:200]
+    barcode = (request.form.get('barcode') or '').strip()[:32]
+    try:
+        price = float(str(request.form.get('price') or '0').replace(',', '.'))
+    except ValueError:
+        price = 0
+    if not supplier or not name or price <= 0:
+        flash("Tədarükçü, məhsul adı və alış qiyməti (0-dan böyük) yazın.")
+        return redirect(url_for('suppliers_page'))
+    conn = get_db()
+    conn.execute("INSERT INTO supplier_items (user_id, supplier, product_name, barcode, price, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                 (session['user_id'], supplier, name, barcode, price, datetime.now().strftime("%Y-%m-%d %H:%M")))
+    conn.commit()
+    conn.close()
+    return redirect(url_for('suppliers_page'))
+
+@app.route('/suppliers/<int:sid>/delete', methods=['POST'])
+@login_required
+def suppliers_delete(sid):
+    ensure_supplier_table()
+    conn = get_db()
+    conn.execute("DELETE FROM supplier_items WHERE user_id=? AND id=?", (session['user_id'], sid))
+    conn.commit()
+    conn.close()
+    return redirect(url_for('suppliers_page'))
+
 @app.route('/market')
 @login_required
 def market_page():

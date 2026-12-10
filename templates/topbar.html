@@ -14,14 +14,12 @@
   <a href="/orders?view=new" data-tab="orders" class="{% if active=='orders' %}on{% endif %}"><i>🛍</i><span>Sifarişlər</span><span class="count" data-newcount hidden>0</span></a>
   <a href="/analytics" data-tab="analytics" class="{% if active=='analytics' %}on{% endif %}"><i>↗</i><span>Analitika</span></a>
   <a href="/market" data-tab="market" class="{% if active=='market' %}on{% endif %}"><i>📊</i><span>Bazar araşdırması</span></a>
+  <a href="/suppliers" data-tab="suppliers" class="{% if active=='suppliers' %}on{% endif %}"><i>🏭</i><span>Tədarükçülər</span></a>
   <a href="/reports" data-tab="reports" class="{% if active=='reports' %}on{% endif %}"><i>▥</i><span>Hesabat</span></a>
   <a href="/#stores" data-tab="stores"><i>⌂</i><span>Mağazalar</span></a>
   {% if nav_user and nav_user['role']=='admin' %}<a href="/#clients" data-tab="clients"><i>☺</i><span>Müştərilər</span></a><a href="/#settings" data-tab="settings"><i>⚙</i><span>Ayarlar</span></a>{% endif %}
  </nav>
  <div class="foot">
-  <div class="fbar">
-   <a class="bell" href="https://business.umico.az" target="_blank" rel="noopener" aria-label="Birmarket dəstək xətti"><i>💬</i><span>Birmarket dəstək xətti</span></a>
-  </div>
   <div class="fbar">
    <a class="bell" href="{{ url_for('notifications_page') }}" aria-label="Bildirişlər"><i>🔔</i><span>Bildirişlər</span><i class="dot2" data-newcount-dot hidden></i></a>
    <button type="button" class="ghost icon" id="theme" aria-label="İşıqlı və tünd rejim" title="İşıqlı / tünd rejim">🌓</button>

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Tədarükçülər · {{ site_name }}</title>
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+{% include "style.html" %}
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2394d672'/%3E%3Cpath d='M32 12 52 32 32 52 12 32Z' fill='%2310200a'/%3E%3C/svg%3E">
+</head>
+<body>
+<div class="wrap">
+{% include "topbar.html" %}
+<div class="hello"><div><h1>Tədarükçülər</h1><p class="muted">Kimdən məhsul neçəyə alırıq</p></div></div>
+<div class="card">
+ <input id="sq" type="search" placeholder="Məhsul adı, barkod və ya tədarükçü ilə axtar" style="width:100%">
+ <form method="POST" action="/suppliers/add" class="row" style="margin-top:12px;flex-direction:column;align-items:stretch">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <input name="supplier" list="supdl" placeholder="Tədarükçü" required>
+  <datalist id="supdl">{% for s in suppliers %}<option value="{{ s }}">{% endfor %}</datalist>
+  <input name="product_name" placeholder="Məhsul adı" required>
+  <input name="barcode" inputmode="numeric" placeholder="Barkod (istəsəniz)">
+  <input name="price" type="number" step="0.01" min="0.01" placeholder="Alış qiyməti ₼" required>
+  <button type="submit">Əlavə et</button>
+ </form>
+</div>
+{% if items %}
+<div class="scroll" style="margin-top:12px"><table class="products">
+ <thead><tr><th>Tədarükçü</th><th>Məhsul</th><th>Barkod</th><th>Alış qiyməti</th><th>Əlavə edilib</th><th></th></tr></thead>
+ <tbody>{% for r in items %}<tr data-s="{{ (r['product_name'] ~ ' ' ~ (r['barcode'] or '') ~ ' ' ~ r['supplier'])|lower }}">
+  <td data-label="Tədarükçü"><b>{{ r['supplier'] }}</b></td>
+  <td data-label="Məhsul" class="name">{{ r['product_name'] }}</td>
+  <td data-label="Barkod">{{ r['barcode'] or '—' }}</td>
+  <td data-label="Alış qiyməti" class="price">{{ '%.2f'|format(r['price']) }} ₼</td>
+  <td data-label="Əlavə edilib" class="muted">{{ r['created_at'] or '' }}</td>
+  <td data-label="">
+   <form method="POST" action="/suppliers/{{ r['id'] }}/delete" onsubmit="return confirm('Silinsin?')">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <button type="submit" class="ghost small">Sil</button>
+   </form>
+  </td>
+ </tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<div class="empty" style="margin-top:12px">Hələ tədarükçü məhsulu yoxdur. Yuxarıdan əlavə edin.</div>{% endif %}
+</div>
+<script>
+document.getElementById('sq').addEventListener('input',e=>{const q=e.target.value.trim().toLowerCase();document.querySelectorAll('tr[data-s]').forEach(r=>{r.hidden=!r.dataset.s.includes(q);});});
+</script>
+</body>
+</html>

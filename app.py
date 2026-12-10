@@ -3363,6 +3363,7 @@ def _parse_movement_rows(rows, levels):
     date_re = re.compile(r'(\d{2})\.(\d{2})\.(\d{4})')
     stack = []  # (səviyyə, ad, barkod)
     recs = []
+    catalog = {}  # barkod -> məhsul adı (alış olmasa da)
     for idx, row in enumerate(rows):
         r = idx + 1
         name = str(cellv(row, 0) or '').replace('\n', ' ').strip()
@@ -3393,12 +3394,14 @@ def _parse_movement_rows(rows, levels):
         bc = str(cellv(row, 1) or '').strip()
         if bc.endswith('.0'):
             bc = bc[:-2]
+        if bc and name:
+            catalog.setdefault(bc, name)
         while stack and stack[-1][0] >= lvl:
             stack.pop()
         stack.append((lvl, name, bc))
-    return recs
+    return recs, catalog
 
-def _save_movements(recs, back):
+def _save_movements(recs, catalog, back):
     """Alış sətirlərini tədarükçü tarixçəsinə, barkod maya dəyərinə və adlara yazır."""
     ensure_supplier_table()
     ensure_barcode_tables()
@@ -3415,17 +3418,20 @@ def _save_movements(recs, back):
     for x in recs:
         conn.execute("INSERT INTO supplier_items (user_id, supplier, product_name, barcode, price, created_at, bought_on, doc_no) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                      (uid, x["supplier"], x["product"], x["barcode"], round(x["total"] / x["qty"], 2), now, x["date"], x["doc"]))
+    for bc, name in catalog.items():
+        # bütün barkodlu məhsullar axtarışda olsun; maya yalnız alışı olanlarda dəyişir
+        conn.execute("INSERT INTO onec_items (user_id, barcode, product_name, unit_cost) VALUES (?, ?, ?, NULL) ON CONFLICT (user_id, barcode) DO UPDATE SET product_name=EXCLUDED.product_name",
+                     (uid, bc, name))
     for bc, t in per_bc.items():
         unit = round(t["total"] / t["qty"], 2)
         conn.execute("INSERT INTO barcode_costs (user_id, barcode, cost) VALUES (?, ?, ?) ON CONFLICT (user_id, barcode) DO UPDATE SET cost=EXCLUDED.cost", (uid, bc, unit))
-        conn.execute("INSERT INTO onec_items (user_id, barcode, product_name, unit_cost) VALUES (?, ?, ?, ?) ON CONFLICT (user_id, barcode) DO UPDATE SET product_name=EXCLUDED.product_name, unit_cost=EXCLUDED.unit_cost",
-                     (uid, bc, t["name"], unit))
+        conn.execute("UPDATE onec_items SET unit_cost=? WHERE user_id=? AND barcode=?", (unit, uid, bc))
     conn.commit()
     conn.close()
     save_upload_meta("c1_upload_at", datetime.now().strftime("%d.%m.%Y %H:%M"))
     save_upload_meta("c1_upload_n", str(len(per_bc)))
     sups = len({x["supplier"] for x in recs})
-    flash(f"1C hərəkət faylı: {len(recs)} alış sətri, {sups} tədarükçü, {len(per_bc)} barkod üçün maya dəyəri yükləndi.")
+    flash(f"1C hərəkət faylı: {len(recs)} alış sətri, {sups} tədarükçü, {len(catalog)} barkodlu məhsul yükləndi ({len(per_bc)} məhsulun maya dəyəri alışdan hesablandı).")
     return back
 
 
@@ -3468,11 +3474,11 @@ def _import_1c_costs():
     hdr = next((i for i, r in enumerate(rows[:30]) if any('strixkod' in norm(c) for c in r)), None)
     if hdr is None:
         try:
-            recs = _parse_movement_rows(rows, _sheet_outline_levels(fixed_bytes))
+            recs, catalog = _parse_movement_rows(rows, _sheet_outline_levels(fixed_bytes))
         except Exception:
-            recs = []
-        if recs:
-            return _save_movements(recs, back)
+            recs, catalog = [], {}
+        if recs or catalog:
+            return _save_movements(recs, catalog, back)
         flash("Faylda Ştrixkod sütunu tapılmadı, bu hərəkət cədvəli də tanınmadı.")
         return back
     bc_i = next(j for j, c in enumerate(rows[hdr]) if 'strixkod' in norm(c))

@@ -1666,6 +1666,14 @@ def raw_line_items(st, oid):
             return data["line_items"], str(data.get("number") or "")
     return None, ""
 
+@app.route('/orders/<int:sid>/<oid>/cancel', methods=['POST'])
+@login_required
+def order_cancel(sid, oid):
+    """Satıcı tərəfindən sifarişin ləğvi (Birmarket-ə status göndərilir)."""
+    st = get_store_or_404(sid)
+    ok, msg = put_order_state(st, oid, "CANCELLED_BY_MARKETPLACE")
+    return redirect(url_for('order_card', sid=sid, oid=oid, msg="Sifariş ləğv edildi" if ok else msg, ok=1 if ok else 0))
+
 @app.route('/orders/<int:sid>/<oid>/finish', methods=['POST'])
 @login_required
 def order_finish(sid, oid):
@@ -4114,8 +4122,22 @@ def tg_order_detail(conn, uid, chat_id, mid, sid, oid):
     kb = []
     if o["is_new"]:
         kb.append([("✅ Təsdiq et", f"oc:{sid}:{oid}")])
+    if o["is_new"] or o.get("code") == "ON_PACKING":
+        kb.append([("❌ Sifarişi ləğv et", f"ox:{sid}:{oid}")])
     kb.append([("⬅️ Siyahı", "ov:new"), ("🏠 Menyu", "menu")])
     tg_show(chat_id, "\n".join(lines), kb, mid)
+
+def tg_order_cancel_ask(conn, uid, chat_id, mid, sid, oid):
+    kb = [[("✅ Bəli, ləğv et", f"oxy:{sid}:{oid}")], [("⬅️ Geri", f"od:{sid}:{oid}")]]
+    tg_show(chat_id, "Bu sifariş ləğv olunacaq. Əminsiniz?", kb, mid)
+
+def tg_order_cancel_do(conn, uid, chat_id, mid, sid, oid):
+    st = conn.execute("SELECT * FROM stores_v2 WHERE id=? AND user_id=?", (sid, uid)).fetchone()
+    if not st:
+        return tg_show(chat_id, "Mağaza tapılmadı", [[("🏠 Menyu", "menu")]], mid)
+    ok, msg = put_order_state(st, oid, "CANCELLED_BY_MARKETPLACE")
+    tg_send(chat_id, ("✅ Sifariş ləğv edildi" if ok else "❌ " + msg))
+    tg_order_detail(conn, uid, chat_id, None, sid, oid)
 
 def tg_order_confirm(conn, uid, chat_id, mid, sid, oid):
     st = conn.execute("SELECT * FROM stores_v2 WHERE id=? AND user_id=?", (sid, uid)).fetchone()
@@ -4280,6 +4302,10 @@ def tg_callback(cq):
             return tg_order_detail(conn, uid, chat_id, mid, int(parts[1]), parts[2])
         if parts[0] == "oc":
             return tg_order_confirm(conn, uid, chat_id, mid, int(parts[1]), parts[2])
+        if parts[0] == "ox":
+            return tg_order_cancel_ask(conn, uid, chat_id, mid, int(parts[1]), parts[2])
+        if parts[0] == "oxy":
+            return tg_order_cancel_do(conn, uid, chat_id, mid, int(parts[1]), parts[2])
         if data == "notif":
             return tg_notifications(conn, uid, chat_id, mid)
         if data == "chats":

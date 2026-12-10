@@ -188,7 +188,7 @@
  </div>
  <div class="card"><h2>1C maya faylı</h2>
   <form method="POST" action="/import-1c-costs" enctype="multipart/form-data" class="row"><input type="file" name="file" accept=".xlsx" required><button>1C faylını yüklə</button></form>
-  <div class="muted">Son yüklənmə: {{ c1_up or '—' }} · Fayldakı barkod sayı: {{ c1_up_n or '—' }}</div>
+  <div class="muted">Son yüklənmə: {{ c1_up or '—' }} · Fayldakı barkod sayı: {{ c1_up_n or '—' }} · Bazada maya olan barkod: {{ c1_db_n }}</div>
  </div>
 </section>
 {% endif %}

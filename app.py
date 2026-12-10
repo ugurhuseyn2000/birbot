@@ -123,6 +123,16 @@ init_db_safe()
 
 _barcode_ok = False
 _bc_tables_ok = False
+def _barcode_cost_count(uid):
+    """Bazada bu istifadəçinin neçə barkod-maya cütü var (diaqnostika üçün)."""
+    try:
+        c = get_db()
+        n = c.execute("SELECT COUNT(*) AS n FROM barcode_costs WHERE user_id=?", (uid,)).fetchone()["n"]
+        c.close()
+        return n
+    except Exception:
+        return "—"
+
 def ensure_barcode_tables():
     """barcode_costs və product_barcodes cədvəllərinin mövcud olmasını təmin edir (init_db yarımçıq qalsa belə)."""
     global _bc_tables_ok
@@ -1019,7 +1029,7 @@ def index():
             sc["err"] += 1
         else:
             sc["wait"] += 1  # rəqib tapılmadı, mağaza siyahıda yoxdur və s. — xəta deyil
-    return render_template("index.html", status_counts=sc, store_requests=store_requests, today=datetime.now().strftime("%Y-%m-%d"), days_left=days_left, loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, cat_up=get_setting("cat_upload_at", ""), cat_up_n=get_setting("cat_upload_n", ""), c1_up=get_setting("c1_upload_at", ""), c1_up_n=get_setting("c1_upload_n", ""), site_name=sn, admin_email=get_setting("admin_email"), has_smtp=bool(get_setting("smtp_pass")), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
+    return render_template("index.html", status_counts=sc, store_requests=store_requests, today=datetime.now().strftime("%Y-%m-%d"), days_left=days_left, loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, cat_up=get_setting("cat_upload_at", ""), cat_up_n=get_setting("cat_upload_n", ""), c1_up=get_setting("c1_upload_at", ""), c1_db_n=_barcode_cost_count(session["user_id"]), c1_up_n=get_setting("c1_upload_n", ""), site_name=sn, admin_email=get_setting("admin_email"), has_smtp=bool(get_setting("smtp_pass")), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
 
 # Sifarişlər yalnız oxunur və bazada saxlanılmır (alıcı məlumatları toplanmır)
 NEW_ORDER_STATES = ["PARTNER_CONFIRMATION", "CLARIFICATION_WITH_CUSTOMER", "CUSTOMER_CLARIFICATION_OBTAINED"]

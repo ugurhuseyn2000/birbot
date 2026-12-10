@@ -1064,7 +1064,7 @@ def index():
             sc["err"] += 1
         else:
             sc["wait"] += 1  # rəqib tapılmadı, mağaza siyahıda yoxdur və s. — xəta deyil
-    return render_template("index.html", status_counts=sc, store_requests=store_requests, today=datetime.now().strftime("%Y-%m-%d"), days_left=days_left, loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, cat_up=get_setting("cat_upload_at", ""), cat_up_n=get_setting("cat_upload_n", ""), c1_up=get_setting("c1_upload_at", ""), c1_db_n=_barcode_cost_count(session["user_id"]), c1_up_n=get_setting("c1_upload_n", ""), site_name=sn, admin_email=get_setting("admin_email"), has_smtp=bool(get_setting("smtp_pass")), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
+    return render_template("index.html", status_counts=sc, store_requests=store_requests, today=datetime.now().strftime("%Y-%m-%d"), days_left=days_left, loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, cat_up=get_setting("cat_upload_at", ""), cat_up_n=get_setting("cat_upload_n", ""), c1_up=get_setting("c1_upload_at", ""), c1_db_n=_barcode_cost_count(session["user_id"]), c1_up_n=get_setting("c1_upload_n", ""), c1_msg=get_setting("c1_msg", ""), site_name=sn, admin_email=get_setting("admin_email"), has_smtp=bool(get_setting("smtp_pass")), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
 
 # Sifarişlər yalnız oxunur və bazada saxlanılmır (alıcı məlumatları toplanmır)
 NEW_ORDER_STATES = ["PARTNER_CONFIRMATION", "CLARIFICATION_WITH_CUSTOMER", "CUSTOMER_CLARIFICATION_OBTAINED"]
@@ -3435,14 +3435,37 @@ def _save_movements(recs, catalog, back):
     return back
 
 
+def _bg_1c_import(raw, filename, uid):
+    """Böyük Excel-i arxa fonda emal edir (Cloudflare 100 saniyə limiti üçün). Nəticəni c1_msg-ə yazır."""
+    msgs = []
+    try:
+        with app.test_request_context('/import-1c-costs', method='POST',
+                                      data={'file': (io.BytesIO(raw), filename)}, content_type='multipart/form-data'):
+            session['user_id'] = uid
+            _import_1c_costs()
+            msgs = [m for _, m in session.get('_flashes', [])]
+    except Exception as e:
+        msgs = [f"1C yükləmə xətası: {type(e).__name__}: {str(e)[:200]}"]
+    try:
+        save_upload_meta("c1_msg", (" ".join(msgs) or "Tamamlandı") + f" ({datetime.now().strftime('%d.%m.%Y %H:%M')})")
+    except Exception:
+        pass
+
 @app.route('/import-1c-costs', methods=['POST'])
 @login_required
 def import_1c_costs():
-    try:
-        return _import_1c_costs()
-    except Exception as e:
-        flash(f"1C yükləmə xətası: {type(e).__name__}: {str(e)[:200]}")
-        return redirect(url_for('index') + "#settings")
+    f = request.files.get('file')
+    if not f or not f.filename.lower().endswith('.xlsx'):
+        flash("Yalnız .xlsx faylı yükləyin.")
+        return redirect(url_for('index') + "#products")
+    raw = f.read()
+    if len(raw) > 15_000_000:
+        flash("Fayl çox böyükdür.")
+        return redirect(url_for('index') + "#products")
+    save_upload_meta("c1_msg", "Arxa fonda yüklənir… bir neçə dəqiqə sonra səhifəni yeniləyin")
+    threading.Thread(target=_bg_1c_import, args=(raw, f.filename, session['user_id']), daemon=True).start()
+    flash("Fayl qəbul edildi, arxa fonda yüklənir. 1–3 dəqiqə sonra səhifəni yeniləyin, nəticə Ayarlarda görünəcək.")
+    return redirect(url_for('index') + "#settings")
 
 def _import_1c_costs():
     """1C "Malların anbarlardakı qalığı" xlsx faylından barkod üzrə vahid maya (F ÷ E) yeniləyir."""

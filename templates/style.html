@@ -264,7 +264,7 @@ td input{width:84px;padding:7px 9px}td select{padding:7px 4px}
 (function(){
  // yalnız öz domenində işləyir: köçürülmüş surət boş qalır
  if(location.host!=={{ request.host|tojson }}){document.documentElement.innerHTML="";return}
- var TOKEN={{ csrf_token()|tojson }};
+ var TOKEN=window.TOKEN={{ csrf_token()|tojson }};
  // bütün POST formalarına CSRF nişanı əlavə et
  document.addEventListener("submit",function(e){
   var f=e.target; if(!f||(f.method||"").toLowerCase()!=="post"||f.querySelector("[name=_csrf]"))return;

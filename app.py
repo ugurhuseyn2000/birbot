@@ -2320,11 +2320,19 @@ def suppliers_search():
     items = [{"barcode": r['barcode'] or '', "name": r['product_name'], "last": r['last'] or ''} for r in rows]
     seen = {i['barcode'] for i in items if i['barcode']}
     # 1) mağazadakı məhsullar — adı mağazadakı kimi gəlir
-    for r in conn.execute("SELECT barcode, name FROM products_v2 WHERE user_id=? AND barcode<>'' AND (barcode ILIKE ? OR name ILIKE ?) ORDER BY name LIMIT 30",
+    seen_names = set()
+    for r in conn.execute("SELECT barcode, name FROM products_v2 WHERE user_id=? AND (barcode ILIKE ? OR name ILIKE ?) ORDER BY name LIMIT 30",
                           (session['user_id'], '%' + q + '%', '%' + q + '%')).fetchall():
-        if r['barcode'] and r['barcode'] not in seen:
+        if r['barcode']:
+            if r['barcode'] in seen:
+                continue
             seen.add(r['barcode'])
-            items.append({"barcode": r['barcode'], "name": r['name'], "last": ""})
+        else:
+            # barkodu olmayan mağaza məhsulu — adına görə bir dəfə göstərilir
+            if r['name'] in seen_names:
+                continue
+            seen_names.add(r['name'])
+        items.append({"barcode": r['barcode'] or '', "name": r['name'], "last": ""})
     # 2) mağazada yoxdursa — 1C Excel-dəki ad
     onec = conn.execute("SELECT barcode, product_name FROM onec_items WHERE user_id=? AND (barcode ILIKE ? OR product_name ILIKE ?) ORDER BY product_name LIMIT 30",
                         (session['user_id'], '%' + q + '%', '%' + q + '%')).fetchall()

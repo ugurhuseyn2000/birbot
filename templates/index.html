@@ -355,7 +355,7 @@ async function openBc(code){
   f.appendChild(list);
   const row=document.createElement('div');row.className='row';row.style.cssText='margin:0 0 8px';
   const add=document.createElement('button');add.type='button';add.className='small ghost';add.textContent='+ barkod';add.onclick=()=>addBcIn(list);
-  const cam=document.createElement('button');cam.type='button';cam.className='small ghost';cam.textContent='📷';cam.title='Kamera ilə skan';cam.onclick=()=>{ d.close(); scanBarcode(v=>{ addBcIn(list,v); d.showModal(); }, ()=>d.showModal()); };
+  const cam=document.createElement('button');cam.type='button';cam.className='small ghost';cam.textContent='📷';cam.title='Kamera ilə skan';cam.onclick=()=>{ d.close(); scanBarcode(v=>{ const e=[...list.querySelectorAll('input[name=barcode]')].find(i=>!i.value.trim()); if(e){ e.value=v; } else { addBcIn(list,v); } d.showModal(); }, ()=>d.showModal()); };
   const sv=document.createElement('button');sv.type='submit';sv.textContent='Yadda saxla';
   row.append(add,cam,sv);f.appendChild(row);
   const cl=document.createElement('button');cl.type='button';cl.className='ghost small';cl.textContent='Bağla';cl.onclick=()=>d.close();

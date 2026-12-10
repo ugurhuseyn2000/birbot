@@ -3249,6 +3249,12 @@ def product_identify():
         return jsonify({"ok": False, "msg": "Məhsul tanınmadı, adı əl ilə yazın"})
     return jsonify({"ok": True, "name": name})
 
+def _stock_price(a):
+    """Məhsulun stokda olan təkliflərinin ən aşağı satış qiyməti (ilk yer). Stokda yoxdursa None."""
+    prices = [float(o.get("retail_price") or 0) for o in a.get("product_offers") or []
+              if not o.get("deleted") and float(o.get("qty") or 0) > 0 and float(o.get("retail_price") or 0) > 0]
+    return min(prices) if prices else None
+
 @app.route('/product-search')
 @login_required
 def product_search():
@@ -3326,7 +3332,8 @@ def product_search():
                 break
         if not img:
             img = (a.get("photos") or {}).get("img_url_thumbnail")
-        items.append({"id": pid, "name": a.get("name_az") or a.get("name_ru") or "", "image": img})
+        sp = _stock_price(a)
+        items.append({"id": pid, "name": a.get("name_az") or a.get("name_ru") or "", "image": img, "price": sp, "in_stock": sp is not None})
     return jsonify({"ok": bool(items), "items": items, "msg": "" if items else "Heç nə tapılmadı"})
 
 def db_stores_with_code(uid, code):
@@ -3368,9 +3375,33 @@ def product_lookup():
         img = ph.get("img_url_thumbnail") or ph.get("img_url_standard") or ph.get("img_url_zoom")
     if not img:
         img = next((u for u in attr.get("image_urls") or [] if isinstance(u, str) and u), None)
+    cats = attr.get("categories") or [{}]
+    dims = {"l": float(attr.get("l_length") or 150) / 10, "w": float(attr.get("l_width") or 150) / 10,
+            "h": float(attr.get("l_height") or 150) / 10, "kg": float(attr.get("l_brutto_weight") or 0.5)}
     return jsonify({"ok": True, "id": code, "name": attr.get("name_az") or attr.get("name_ru") or "", "image": img,
+                    "sub": cats[0].get("name_az") or cats[0].get("name") or "", "dims": dims,
                     "url": f"https://birmarket.az/product/{code}", "barcode": str(attr.get("gtin") or ""),
                     "stores": [{"id": st['id'], "name": st['name'], "has": (st['merchant_uuid'] in have) or (st['id'] in db_has)} for st in stores]})
+
+@app.route('/min-price')
+@login_required
+def min_price_calc():
+    """Forma üçün alt limit: maya, marja, kateqoriya və ölçülərə görə."""
+    try:
+        cost = float(request.args.get('cost', 0) or 0)
+        mval = float(request.args.get('margin', 0) or 0)
+        mtype = request.args.get('mtype') if request.args.get('mtype') in ('azn', 'pct') else 'azn'
+        l, w, h, kg = (float(request.args.get(k, d) or d) for k, d in (('l', 15), ('w', 15), ('h', 15), ('kg', 0.5)))
+    except ValueError:
+        return jsonify({"min": None})
+    if cost <= 0:
+        return jsonify({"min": None})
+    sub = request.args.get('sub', '')
+    conn = get_db()
+    crow = conn.execute("SELECT commission_pct FROM categories WHERE sub_category=?", (sub,)).fetchone()
+    conn.close()
+    cpct = crow['commission_pct'] if crow else 15.0
+    return jsonify({"min": calc_min_price(cost, mval, mtype, cpct, l, w, h, kg, load_logistics(), 0, load_payment())})
 
 @app.route('/add-product-by-code', methods=['POST'])
 @login_required

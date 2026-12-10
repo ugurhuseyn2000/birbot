@@ -222,7 +222,7 @@ function fromHash(){
 window.addEventListener('hashchange',fromHash);
 fromHash();
 
-function plreset(){document.getElementById('plook').hidden=true;document.getElementById('pfields').hidden=true;}
+function plreset(){document.getElementById('plook').hidden=true;document.getElementById('pfields').hidden=true;window.plData=null;const al=document.getElementById('altlim');if(al){al.hidden=true;al.textContent='';}}
 function addBcIn(list,val){const w=document.createElement('div');w.style.cssText='display:flex;gap:6px;align-items:center';const i=document.createElement('input');i.name='barcode';i.inputMode='numeric';i.placeholder='Barkod (Štrixkod)';i.style.flex='1';if(val)i.value=val;const x=document.createElement('button');x.type='button';x.className='ghost small';x.textContent='✕';x.title='Sil';x.onclick=()=>w.remove();w.append(i,x);list.appendChild(w);}
 function ensureZx(cb){
   if(window.ZXing) return cb();
@@ -236,9 +236,30 @@ async function fillCost(b, force){
   try{
     const r=await fetch('/barcode-cost?b='+encodeURIComponent(b),{credentials:'same-origin'});
     const j=await r.json();
-    if(j.cost!=null && (force || !(parseFloat(String(ci.value).replace(',','.'))>0))) ci.value=j.cost;
+    if(j.cost!=null && (force || !(parseFloat(String(ci.value).replace(',','.'))>0))) { ci.value=j.cost; updAltLim(); }
   }catch(e){}
 }
+// forma: maya və marja yazılan kimi alt limit (boz rəngdə) göstərilsin
+function updAltLim(){
+  let el=document.getElementById('altlim');
+  if(!el){
+    el=document.createElement('div');el.id='altlim';el.className='muted';el.style.cssText='font-size:13px;padding:2px 4px';
+    const m=document.querySelector('#addbox [name=margin]');
+    if(m&&m.parentElement) m.parentElement.insertAdjacentElement('afterend',el);
+  }
+  const num=s=>parseFloat(String(s||'').replace(',','.'))||0;
+  const cost=num((document.querySelector('#addbox [name=cost]')||{}).value);
+  const mv=num((document.querySelector('#addbox [name=margin]')||{}).value);
+  const mt=(document.querySelector('#addbox [name=margin_type]')||{}).value||'azn';
+  if(!window.plData||cost<=0){ el.hidden=true; el.textContent=''; return; }
+  const d=window.plData;
+  const q=new URLSearchParams({cost:cost,margin:mv,mtype:mt,sub:d.sub,l:d.l,w:d.w,h:d.h,kg:d.kg});
+  fetch('/min-price?'+q.toString(),{credentials:'same-origin'}).then(r=>r.json()).then(j=>{
+    if(j.min!=null){ el.hidden=false; el.textContent='Alt limit: '+Number(j.min).toFixed(2)+' ₼'; } else { el.hidden=true; el.textContent=''; }
+  }).catch(()=>{});
+}
+document.getElementById('addbox').addEventListener('input',e=>{ if(e.target.name==='cost'||e.target.name==='margin') updAltLim(); });
+document.getElementById('addbox').addEventListener('change',e=>{ if(e.target.name==='cost'||e.target.name==='margin'||e.target.name==='margin_type') updAltLim(); });
 // barkodu əl ilə yazıb başqa yerə keçəndə (change) maya dəyəri gətirilsin
 document.addEventListener('change',e=>{
   if(e.target && e.target.name==='barcode' && e.target.closest && e.target.closest('#addbox')){ fillCost(e.target.value.trim(), true); }
@@ -412,6 +433,7 @@ async function plookup(){
   const kd=document.createElement('div');kd.className='muted';kd.textContent='Kod: '+d.id;t.appendChild(kd);
   const lk=document.createElement('a');lk.href=d.url;lk.target='_blank';lk.rel='noopener';lk.textContent='Ətraflı (Birmarket-də bax)';lk.style.cssText='font-size:13px;display:inline-block;margin-top:4px';t.appendChild(lk);
   box.appendChild(t);box.hidden=false;
+  window.plData=d.dims?{sub:d.sub||'',l:d.dims.l,w:d.dims.w,h:d.dims.h,kg:d.dims.kg}:null; updAltLim();
   document.querySelectorAll('#pfields input[name=store_ids]').forEach(cb=>{
     const st=d.stores.find(x=>String(x.id)===cb.value);
     if(!st) return;
@@ -478,6 +500,9 @@ async function textSearch(){
     const tx=document.createElement('div');tx.style.flex='1';
     const nm=document.createElement('div');nm.style.fontSize='13px';nm.textContent=it.name;tx.appendChild(nm);
     const kd=document.createElement('div');kd.className='muted';kd.style.fontSize='12px';kd.textContent='Kod: '+it.id;tx.appendChild(kd);
+    const pr=document.createElement('div');pr.style.cssText='font-size:13px;font-weight:700;margin-top:2px';
+    if(it.in_stock){ pr.textContent='Satış: '+Number(it.price).toFixed(2)+' ₼'; } else { pr.textContent='Stokda yoxdur'; pr.style.color='#c0392b'; }
+    tx.appendChild(pr);
     row.appendChild(tx);
     const bt=document.createElement('button');bt.type='button';bt.className='small';bt.textContent='Seç';
     bt.onclick=()=>{document.querySelector('#addbox [name=code]').value=it.id;box.textContent='';plookup();};

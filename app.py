@@ -2267,9 +2267,10 @@ def _supplier_card(uid, barcode, name):
     if not barcode:
         return card
     conn = get_db()
-    p = conn.execute("SELECT current_price, product_url FROM products_v2 WHERE user_id=? AND barcode=? ORDER BY id LIMIT 1", (uid, barcode)).fetchone()
+    p = conn.execute("SELECT name, current_price, product_url FROM products_v2 WHERE user_id=? AND barcode=? ORDER BY id LIMIT 1", (uid, barcode)).fetchone()
     code = None
     if p:
+        card["title"] = p['name'] or name
         card["sale"] = float(p['current_price'] or 0) or None
         code = product_id_from_url(p['product_url'])
     if not code:
@@ -2316,10 +2317,17 @@ def suppliers_search():
     conn = get_db()
     rows = conn.execute("SELECT barcode, product_name, MAX(bought_on) AS last FROM supplier_items WHERE user_id=? AND (barcode ILIKE ? OR product_name ILIKE ?) GROUP BY barcode, product_name ORDER BY product_name LIMIT 30",
                         (session['user_id'], '%' + q + '%', '%' + q + '%')).fetchall()
-    onec = conn.execute("SELECT barcode, product_name FROM onec_items WHERE user_id=? AND (barcode ILIKE ? OR product_name ILIKE ?) ORDER BY product_name LIMIT 30",
-                        (session['user_id'], '%' + q + '%', '%' + q + '%')).fetchall()
     items = [{"barcode": r['barcode'] or '', "name": r['product_name'], "last": r['last'] or ''} for r in rows]
     seen = {i['barcode'] for i in items if i['barcode']}
+    # 1) mağazadakı məhsullar — adı mağazadakı kimi gəlir
+    for r in conn.execute("SELECT barcode, name FROM products_v2 WHERE user_id=? AND barcode<>'' AND (barcode ILIKE ? OR name ILIKE ?) ORDER BY name LIMIT 30",
+                          (session['user_id'], '%' + q + '%', '%' + q + '%')).fetchall():
+        if r['barcode'] and r['barcode'] not in seen:
+            seen.add(r['barcode'])
+            items.append({"barcode": r['barcode'], "name": r['name'], "last": ""})
+    # 2) mağazada yoxdursa — 1C Excel-dəki ad
+    onec = conn.execute("SELECT barcode, product_name FROM onec_items WHERE user_id=? AND (barcode ILIKE ? OR product_name ILIKE ?) ORDER BY product_name LIMIT 30",
+                        (session['user_id'], '%' + q + '%', '%' + q + '%')).fetchall()
     for r in onec:
         if r['barcode'] and r['barcode'] not in seen:
             seen.add(r['barcode'])

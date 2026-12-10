@@ -3100,6 +3100,12 @@ def _import_1c_costs():
     if val_i is None:
         flash("Maya dəyərinə görə sütunu tapılmadı.")
         return back
+    # "Maya dəyərinə görə" sütunu bütün qalığın cəmidir — vahid qiymət = cəm ÷ anbar sayı
+    qty_i = None
+    for i in range(hdr, min(hdr + 3, len(rows))):
+        for j, c in enumerate(rows[i]):
+            if qty_i is None and ('anbar' in norm(c) or 'miqdar' in norm(c)):
+                qty_i = j
     unit = {}
     for r in rows[hdr + 1:]:
         bc = r[bc_i] if bc_i < len(r) else None
@@ -3109,11 +3115,12 @@ def _import_1c_costs():
             bc = str(int(bc))
         bc = str(bc).strip()
         try:
-            cost = float(str(r[val_i] or 0).replace(',', '.')) if val_i < len(r) else 0.0
+            total = float(str(r[val_i] or 0).replace(',', '.')) if val_i < len(r) else 0.0
+            qty = float(str(r[qty_i] or 0).replace(',', '.')) if (qty_i is not None and qty_i < len(r)) else 0.0
         except (ValueError, TypeError):
             continue
-        if bc.isdigit() and cost > 0:
-            unit[bc] = round(cost, 2)
+        if bc.isdigit() and total > 0 and qty > 0:
+            unit[bc] = round(total / qty, 2)
     if not unit:
         flash("Faylda maya dəyəri olan (müsbət) barkod tapılmadı. Fayl düzgün 1C hesabatıdır?")
         return back

@@ -102,7 +102,7 @@
 
 <section class="tab card" id="tab-products">
  <div class="row pfix"><button type="button" class="ghost small" title="Məhsul əlavə et" style="font-size:20px;line-height:1;padding:4px 14px" onclick="var b=document.getElementById('addbox');b.hidden=!b.hidden">+</button><input type="search" id="search" placeholder="Məhsul və ya mağaza axtar"></div><form id="addbox" method="POST" action="/add-product-by-code" hidden class="row" style="flex-direction:column;align-items:stretch;margin-bottom:14px"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><div class="row" style="align-items:center;margin:0"><input name="code" inputmode="numeric" placeholder="Məhsul kodu (məs. 2561146)" style="flex:1;min-width:180px" oninput="plreset()"><button type="button" class="small" onclick="plookup()">Axtar</button></div><div class="row" style="align-items:center;margin:0"><input id="qtext" placeholder="Məhsul adı və ya şəkildən oxunan mətn" style="flex:1;min-width:180px"><button type="button" class="small ghost" onclick="textSearch()">Adla axtar</button><label class="small ghost" style="cursor:pointer;padding:8px 12px;border-radius:10px;border:1px solid var(--line)">📷<input type="file" accept="image/*" capture="environment" hidden onchange="ocrPick(this.files[0])"></label></div><div id="ocrst" class="muted" style="font-size:12px"></div><div id="pcands" style="display:flex;flex-direction:column;gap:8px"></div><div id="plook" hidden style="display:flex;gap:12px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:12px"></div><div id="pfields" hidden class="row" style="flex-direction:column;align-items:stretch;margin:0"><input name="qty" type="number" step="1" min="0" placeholder="Anbar qalığı" required><input name="price" type="number" step="0.01" min="0.01" placeholder="Satış qiyməti ₼" required>
- <div class="row" style="align-items:center;margin:0"><div id="bcs" style="flex:1;display:flex;flex-direction:column;gap:6px;min-width:0"><input name="barcode" inputmode="numeric" placeholder="Barkod (Štrixkod)"></div><button type="button" class="small ghost" onclick="addBc()">+ barkod</button></div><input name="cost" type="number" step="0.01" min="0" placeholder="Maya ₼ (alış qiyməti)">
+ <div class="row" style="align-items:center;margin:0"><div id="bcs" style="flex:1;display:flex;flex-direction:column;gap:6px;min-width:0"><input name="barcode" inputmode="numeric" placeholder="Barkod (Štrixkod)"></div><button type="button" class="small ghost" onclick="addBc()">+ barkod</button> <button type="button" class="small ghost" title="Kamera ilə skan" onclick="scanBarcode(fillBarcode)">📷</button></div><input name="cost" type="number" step="0.01" min="0" placeholder="Maya ₼ (alış qiyməti)">
  <div style="display:flex;gap:8px;align-items:center"><input name="margin" type="number" step="0.01" min="0" placeholder="Marja" style="flex:1"><select name="margin_type" style="width:90px"><option value="azn">₼</option><option value="pct">%</option></select></div><div style="display:flex;gap:14px;flex-wrap:wrap">{% for s in stores if s['approved'] %}<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="store_ids" value="{{ s['id'] }}" checked> <span>{{ s['name'] }}</span></label>{% endfor %}</div><button class="small" style="align-self:flex-start">Yadda saxla</button><div class="muted" style="font-size:12px">Üstü xətli qiymət satış qiymətindən 1.20 ₼ çox yazılacaq.</div></div></form>
  <div class="muted" data-live="bot" style="margin-bottom:10px">Bot: {% if auto_on %}{{ loop_status }}{% else %}avtomatik rejim söndürülüb (AUTO_RUN=0){% endif %}</div>
  <div class="scroll" data-live="products">
@@ -224,6 +224,42 @@ fromHash();
 
 function plreset(){document.getElementById('plook').hidden=true;document.getElementById('pfields').hidden=true;}
 function addBcIn(list,val){const w=document.createElement('div');w.style.cssText='display:flex;gap:6px;align-items:center';const i=document.createElement('input');i.name='barcode';i.inputMode='numeric';i.placeholder='Barkod (Štrixkod)';i.style.flex='1';if(val)i.value=val;const x=document.createElement('button');x.type='button';x.className='ghost small';x.textContent='✕';x.title='Sil';x.onclick=()=>w.remove();w.append(i,x);list.appendChild(w);}
+function ensureZx(cb){
+  if(window.ZXing) return cb();
+  const sc=document.createElement('script');sc.src='/static/zxing.min.js';
+  sc.onload=cb;sc.onerror=()=>alert('Skan kitabxanası yüklənmədi');
+  document.head.appendChild(sc);
+}
+function fillBarcode(v){
+  const ins=[...document.querySelectorAll('#bcs input[name=barcode]')];
+  const empty=ins.find(i=>!i.value.trim());
+  if(empty){empty.value=v;return;}
+  addBc();
+  const all=document.querySelectorAll('#bcs input[name=barcode]');
+  all[all.length-1].value=v;
+}
+// telefonun kamerası ilə barkod skan: tapdıqda onDone(kod) çağırılır
+function scanBarcode(onDone){
+  ensureZx(()=>{
+    const ov=document.createElement('div');
+    ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px';
+    const v=document.createElement('video');v.setAttribute('playsinline','');v.muted=true;v.autoplay=true;
+    v.style.cssText='width:100%;max-width:520px;border-radius:12px;background:#000';
+    const msg=document.createElement('div');msg.style.cssText='color:#fff;font-size:14px;text-align:center';msg.textContent='Barkodu kadrın ortasına tutun';
+    const cl=document.createElement('button');cl.type='button';cl.className='ghost';cl.textContent='Bağla';
+    ov.append(v,msg,cl);document.body.appendChild(ov);
+    let ctrl=null,done=false;
+    const stop=()=>{ if(done) return; done=true; try{ctrl&&ctrl.stop()}catch(e){} ov.remove(); };
+    cl.onclick=stop;
+    try{
+      const reader=new ZXing.BrowserMultiFormatReader();
+      reader.decodeFromConstraints({video:{facingMode:{ideal:'environment'}}},v,(res)=>{
+        if(res && !done){ const code=res.getText(); stop(); if(navigator.vibrate) navigator.vibrate(80); onDone(code); }
+      }).then(c=>{ ctrl=c; if(done){ try{c.stop()}catch(e){} } })
+        .catch(e=>{ msg.textContent='Kamera açılmadı ('+((e&&e.name)||'xəta')+'). Brauzerdə kameraya icazə verin və sayt HTTPS-dədir.'; });
+    }catch(e){ msg.textContent='Skan bu brauzerdə işləmir'; }
+  });
+}
 function toast(msg){
   let t=document.getElementById('toastbox');
   if(!t){t=document.createElement('div');t.id='toastbox';t.style.cssText='position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px 14px;z-index:999;max-width:92%;font-size:14px';document.body.appendChild(t)}
@@ -262,8 +298,9 @@ async function openBc(code){
   f.appendChild(list);
   const row=document.createElement('div');row.className='row';row.style.cssText='margin:0 0 8px';
   const add=document.createElement('button');add.type='button';add.className='small ghost';add.textContent='+ barkod';add.onclick=()=>addBcIn(list);
+  const cam=document.createElement('button');cam.type='button';cam.className='small ghost';cam.textContent='📷';cam.title='Kamera ilə skan';cam.onclick=()=>scanBarcode(v=>addBcIn(list,v));
   const sv=document.createElement('button');sv.type='submit';sv.textContent='Yadda saxla';
-  row.append(add,sv);f.appendChild(row);
+  row.append(add,cam,sv);f.appendChild(row);
   const cl=document.createElement('button');cl.type='button';cl.className='ghost small';cl.textContent='Bağla';cl.onclick=()=>d.close();
   f.appendChild(cl);
   d.appendChild(h);d.appendChild(f);

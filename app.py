@@ -3364,6 +3364,7 @@ def _parse_movement_rows(rows, levels):
     stack = []  # (səviyyə, ad, barkod)
     recs = []
     catalog = {}  # barkod -> məhsul adı (alış olmasa da)
+    stock = {}    # barkod -> [son qalıq miqdar, son qalıq dəyər] (maya üçün ehtiyat mənbə)
     for idx, row in enumerate(rows):
         r = idx + 1
         name = str(cellv(row, 0) or '').replace('\n', ' ').strip()
@@ -3396,12 +3397,17 @@ def _parse_movement_rows(rows, levels):
             bc = bc[:-2]
         if bc and name:
             catalog.setdefault(bc, name)
+            sq, sv = num(cellv(row, 10)), num(cellv(row, 11))
+            if sq > 0 and sv > 0:
+                t = stock.setdefault(bc, [0.0, 0.0])
+                t[0] += sq
+                t[1] += sv
         while stack and stack[-1][0] >= lvl:
             stack.pop()
         stack.append((lvl, name, bc))
-    return recs, catalog
+    return recs, catalog, stock
 
-def _save_movements(recs, catalog, back):
+def _save_movements(recs, catalog, stock, back):
     """Alış sətirlərini tədarükçü tarixçəsinə, barkod maya dəyərinə və adlara yazır."""
     ensure_supplier_table()
     ensure_barcode_tables()
@@ -3422,6 +3428,10 @@ def _save_movements(recs, catalog, back):
         # bütün barkodlu məhsullar axtarışda olsun; maya yalnız alışı olanlarda dəyişir
         conn.execute("INSERT INTO onec_items (user_id, barcode, product_name, unit_cost) VALUES (?, ?, ?, NULL) ON CONFLICT (user_id, barcode) DO UPDATE SET product_name=EXCLUDED.product_name",
                      (uid, bc, name))
+    # alışı olmayan, lakin qalığı olan məhsullar: maya = son qalıq dəyəri ÷ son qalıq miqdarı
+    for bc, (sq, sv) in stock.items():
+        if bc.isdigit() and bc not in per_bc:
+            per_bc[bc] = {"qty": sq, "total": sv, "name": catalog.get(bc, bc)}
     for bc, t in per_bc.items():
         unit = round(t["total"] / t["qty"], 2)
         conn.execute("INSERT INTO barcode_costs (user_id, barcode, cost) VALUES (?, ?, ?) ON CONFLICT (user_id, barcode) DO UPDATE SET cost=EXCLUDED.cost", (uid, bc, unit))
@@ -3497,11 +3507,11 @@ def _import_1c_costs():
     hdr = next((i for i, r in enumerate(rows[:30]) if any('strixkod' in norm(c) for c in r)), None)
     if hdr is None:
         try:
-            recs, catalog = _parse_movement_rows(rows, _sheet_outline_levels(fixed_bytes))
+            recs, catalog, stock = _parse_movement_rows(rows, _sheet_outline_levels(fixed_bytes))
         except Exception:
-            recs, catalog = [], {}
+            recs, catalog, stock = [], {}, {}
         if recs or catalog:
-            return _save_movements(recs, catalog, back)
+            return _save_movements(recs, catalog, stock, back)
         flash("Faylda Ştrixkod sütunu tapılmadı, bu hərəkət cədvəli də tanınmadı.")
         return back
     bc_i = next(j for j, c in enumerate(rows[hdr]) if 'strixkod' in norm(c))

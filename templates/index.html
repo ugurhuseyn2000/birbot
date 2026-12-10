@@ -230,18 +230,18 @@ function ensureZx(cb){
   sc.onload=cb;sc.onerror=()=>alert('Skan kitabxanası yüklənmədi');
   document.head.appendChild(sc);
 }
-async function fillCost(b){
+async function fillCost(b, force){
   // skan olunan barkodun 1C maya dəyəri dərhal forma sahəsinə gəlsin (sahə boşdursa)
   const ci=document.querySelector('#addbox [name=cost]'); if(!ci||!b) return;
   try{
     const r=await fetch('/barcode-cost?b='+encodeURIComponent(b),{credentials:'same-origin'});
     const j=await r.json();
-    if(j.cost!=null && !(parseFloat(String(ci.value).replace(',','.'))>0)) ci.value=j.cost;
+    if(j.cost!=null && (force || !(parseFloat(String(ci.value).replace(',','.'))>0))) ci.value=j.cost;
   }catch(e){}
 }
 // barkodu əl ilə yazıb başqa yerə keçəndə (change) maya dəyəri gətirilsin
 document.addEventListener('change',e=>{
-  if(e.target && e.target.name==='barcode' && e.target.closest && e.target.closest('#addbox')){ fillCost(e.target.value.trim()); }
+  if(e.target && e.target.name==='barcode' && e.target.closest && e.target.closest('#addbox')){ fillCost(e.target.value.trim(), true); }
 });
 function fillBarcode(v){
   const ins=[...document.querySelectorAll('#bcs input[name=barcode]')];

@@ -3309,8 +3309,6 @@ def product_search():
         items.append({"id": pid, "name": a.get("name_az") or a.get("name_ru") or "", "image": img})
     return jsonify({"ok": bool(items), "items": items, "msg": "" if items else "Heç nə tapılmadı"})
 
-@app.route('/product-lookup')
-@login_required
 def db_stores_with_code(uid, code):
     """Bu istifadəçinin hansı mağazalarında (store_id) bu məhsul kodu var — API-dən asılı olmayaraq bazadan."""
     c = get_db()
@@ -3318,6 +3316,8 @@ def db_stores_with_code(uid, code):
     c.close()
     return {r['store_id'] for r in rows}
 
+@app.route('/product-lookup')
+@login_required
 def product_lookup():
     """Kodla Birmarket məhsulunu tapır (əlavə etməzdən əvvəl kartı göstərmək üçün)."""
     code = re.sub(r'\D', '', request.args.get('code', ''))

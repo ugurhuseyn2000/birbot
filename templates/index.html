@@ -306,7 +306,9 @@ async function costFromScan(v, prodRow){
 }
 async function openBc(code, btn){
   if(!code){alert('Məhsul kodu tapılmadı');return;}
-  const prodRow = btn ? btn.closest('tr') : null;
+  // məhsul kartı: düymənin yuxarısında maya xanası olan ən yaxın blok (mobil kart və ya cədvəl sətri)
+  let prodRow = btn;
+  while(prodRow && !prodRow.querySelector('input[name=cost_price]')) prodRow = prodRow.parentElement;
   let d=document.getElementById('bcdlg');
   if(!d){d=document.createElement('dialog');d.id='bcdlg';d.style.cssText='max-width:420px;width:92%;border-radius:14px;background:var(--card);color:var(--text);border:1px solid var(--line);padding:16px';document.body.appendChild(d);}
   d.innerHTML='';

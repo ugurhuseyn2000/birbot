@@ -3724,9 +3724,15 @@ def product_search():
     toks = [t for t in _re.split(r"[^\w]+", _norm(q)) if len(t) >= 2]
     # sorğu uzundursa Birmarket heç nə tapmır: tam ad → ilk 2 söz → yalnız brend ilə cəhd et
     variants = []
-    for v in [q, " ".join(q.split()[:2]), q.split()[0] if q.split() else ""]:
+    _w = [x for x in q.split() if len(x) >= 2]
+    _cands = [q, " ".join(q.split()[:2]), " ".join(q.split()[-2:])]
+    if len(_w) >= 2:
+        # brend + hər söz (məs. "Dalin spring", "Dalin freshness") — tam ad tapılmırsa
+        _cands += [f"{_w[0]} {x}" for x in _w[1:]]
+    _cands.append(q.split()[0] if q.split() else "")
+    for v in _cands:
         v = v.strip()
-        if len(v) >= 2 and v not in variants:
+        if len(v) >= 2 and v not in variants and len(variants) < 6:
             variants.append(v)
     od = {"data": []}
     for v in variants:

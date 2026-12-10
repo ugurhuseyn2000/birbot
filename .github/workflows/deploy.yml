@@ -1,0 +1,28 @@
+name: Deploy to Oracle
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Serverdə kodu yenilə və restart et
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.OCI_HOST }}
+          username: ${{ secrets.OCI_USER }}
+          key: ${{ secrets.OCI_SSH_KEY }}
+          script: |
+            set -e
+            cd ~/birbot
+            git fetch origin main
+            git reset --hard origin/main
+            git log -1 --oneline
+            if [ -n "${{ secrets.SERVICE_NAME }}" ]; then
+              sudo systemctl restart "${{ secrets.SERVICE_NAME }}"
+              sleep 3
+              systemctl is-active "${{ secrets.SERVICE_NAME }}"
+            fi

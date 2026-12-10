@@ -2318,13 +2318,21 @@ def suppliers_search():
                         (session['user_id'], '%' + q + '%', '%' + q + '%')).fetchall()
     onec = conn.execute("SELECT barcode, product_name FROM onec_items WHERE user_id=? AND (barcode ILIKE ? OR product_name ILIKE ?) ORDER BY product_name LIMIT 30",
                         (session['user_id'], '%' + q + '%', '%' + q + '%')).fetchall()
-    conn.close()
     items = [{"barcode": r['barcode'] or '', "name": r['product_name'], "last": r['last'] or ''} for r in rows]
     seen = {i['barcode'] for i in items if i['barcode']}
     for r in onec:
         if r['barcode'] and r['barcode'] not in seen:
             seen.add(r['barcode'])
             items.append({"barcode": r['barcode'], "name": r['product_name'] or r['barcode'], "last": ""})
+    # köhnə 1C yükləmələri (ad yox idi, yalnız barkod və maya) — məhsul adı mağazadan götürülür
+    for r in conn.execute("SELECT barcode FROM barcode_costs WHERE user_id=? AND barcode ILIKE ? LIMIT 30", (session['user_id'], '%' + q + '%')).fetchall():
+        b = r['barcode']
+        if b in seen:
+            continue
+        seen.add(b)
+        p = conn.execute("SELECT name FROM products_v2 WHERE user_id=? AND barcode=? LIMIT 1", (session['user_id'], b)).fetchone()
+        items.append({"barcode": b, "name": (p['name'] if p else b), "last": ""})
+    conn.close()
     return jsonify({"items": items})
 
 @app.route('/suppliers/product')
@@ -2340,8 +2348,12 @@ def suppliers_product():
     out = [{"id": r['id'], "date": r['bought_on'] or '', "supplier": r['supplier'], "price": float(r['price'])} for r in rows]
     if not out and barcode:
         o = conn.execute("SELECT unit_cost FROM onec_items WHERE user_id=? AND barcode=?", (uid, barcode)).fetchone()
-        if o and o['unit_cost'] is not None:
-            out = [{"id": None, "date": "", "supplier": "1C faylı", "price": float(o['unit_cost'])}]
+        cost = o['unit_cost'] if o else None
+        if cost is None:
+            bc = conn.execute("SELECT cost FROM barcode_costs WHERE user_id=? AND barcode=?", (uid, barcode)).fetchone()
+            cost = bc['cost'] if bc else None
+        if cost is not None:
+            out = [{"id": None, "date": "", "supplier": "1C faylı", "price": float(cost)}]
     conn.close()
     card = _supplier_card(uid, barcode, name)
     return jsonify({"card": card, "rows": out})

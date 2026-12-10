@@ -501,7 +501,10 @@ async function textSearch(){
     const nm=document.createElement('a');nm.href='https://birmarket.az/product/'+it.id;nm.target='_blank';nm.rel='noopener';nm.style.cssText='font-size:13px;display:block;color:inherit;text-decoration:underline';nm.textContent=it.name;tx.appendChild(nm);
     const kd=document.createElement('div');kd.className='muted';kd.style.fontSize='12px';kd.textContent='Kod: '+it.id;tx.appendChild(kd);
     const pr=document.createElement('div');pr.style.cssText='font-size:13px;font-weight:700;margin-top:2px';
-    if(it.in_stock===true){ pr.textContent='Satış: '+Number(it.price).toFixed(2)+' ₼'; } else if(it.in_stock===false){ pr.textContent='Stokda yoxdur'; pr.style.color='#c0392b'; } else { pr.textContent='Stok məlumatı yoxdur'; pr.style.color='var(--muted)'; pr.style.fontWeight='400'; }
+    if(it.in_stock===true){ pr.textContent='Satış: '+Number(it.price).toFixed(2)+' ₼'; }
+    else if(it.in_stock===false){ pr.textContent='Stokda yoxdur'; pr.style.color='#c0392b'; }
+    else if(it.price!=null){ pr.textContent='Satış: '+Number(it.price).toFixed(2)+' ₼ (stok məlumatı yoxdur)'; pr.style.color='var(--muted)'; pr.style.fontWeight='400'; }
+    else { pr.textContent='Qiymət məlumatı gəlmir'; pr.style.color='var(--muted)'; pr.style.fontWeight='400'; }
     tx.appendChild(pr);
     row.appendChild(tx);
     const bt=document.createElement('button');bt.type='button';bt.className='small';bt.textContent='Seç';

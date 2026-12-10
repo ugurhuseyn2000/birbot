@@ -3250,15 +3250,19 @@ def product_identify():
     return jsonify({"ok": True, "name": name})
 
 def _stock_price(a):
-    """(qiymət, stok) — ilk yerdəki (ən ucuz) təklifin qiyməti. stok: True / False / None.
-    Təklifin miqdarı açıq 0 olanlar çıxarılır; miqdar gəlməyən təkliflər satışda sayılır."""
-    offers = [o for o in (a.get("product_offers") or []) if not o.get("deleted") and float(o.get("retail_price") or 0) > 0]
-    if not offers:
-        return None, False
-    live = [float(o["retail_price"]) for o in offers if o.get("qty") is None or float(o.get("qty") or 0) > 0]
-    if live:
-        return min(live), True
-    return None, False
+    """(qiymət, stok). stok: True = satışda, False = stokda yoxdur (təklif miqdarı açıq 0),
+    None = stok məlumatı gəlmir. Qiymət də gəlməsə (None, None)."""
+    priced = [o for o in (a.get("product_offers") or []) if not o.get("deleted") and float(o.get("retail_price") or 0) > 0]
+    if priced:
+        live = [float(o["retail_price"]) for o in priced if o.get("qty") is None or float(o.get("qty") or 0) > 0]
+        if live:
+            return min(live), True
+        if all(o.get("qty") is not None for o in priced):
+            return None, False
+        return min(float(o["retail_price"]) for o in priced), None
+    if float(a.get("retail_price") or 0) > 0:
+        return float(a["retail_price"]), None
+    return None, None
 
 @app.route('/product-search')
 @login_required

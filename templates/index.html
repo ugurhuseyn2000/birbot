@@ -483,6 +483,7 @@ let dirty=false;
 document.addEventListener('input',e=>{if(e.target.closest('[data-live]')) dirty=true});
 setInterval(async()=>{
   if(document.hidden) return;
+  const ae=document.activeElement; if(ae && ae.matches && ae.matches('input,select,textarea')) return;
   try{
     const html=await (await fetch('/',{cache:'no-store'})).text();
     const doc=new DOMParser().parseFromString(html,'text/html');
@@ -495,7 +496,7 @@ setInterval(async()=>{
     });
     filter(); if(window.applyCount) window.applyCount();
   }catch(e){}
-},15000);
+},30000);
 </script>
 {% endif %}
 </body>

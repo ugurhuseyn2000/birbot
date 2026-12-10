@@ -14,9 +14,22 @@ app = Flask(__name__)
 app.config.update(PERMANENT_SESSION_LIFETIME=timedelta(days=30), SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SECURE=bool(os.environ.get("RENDER")))
 DB_URL = os.environ.get("DATABASE_URL")
 
+_pool = None
+def _get_pool():
+    """Bağlantı hovuzu: hər sorğuda yeni DB bağlantısı (TLS əl sıxma) açılmır."""
+    global _pool
+    if _pool is None:
+        try:
+            from psycopg2.pool import ThreadedConnectionPool
+            _pool = ThreadedConnectionPool(2, 10, DB_URL)
+        except Exception:
+            _pool = False
+    return _pool or None
+
 class DBWrap:
-    def __init__(self, conn):
+    def __init__(self, conn, pooled=False):
         self.conn = conn
+        self._pooled = pooled
     def execute(self, sql, params=()):
         cur = self.conn.cursor(cursor_factory=RealDictCursor)
         cur.execute(sql.replace("?", "%s"), params)
@@ -28,9 +41,31 @@ class DBWrap:
     def rollback(self):
         self.conn.rollback()
     def close(self):
+        if self._pooled:
+            self._pooled = False
+            p = _get_pool()
+            try:
+                if not self.conn.closed:
+                    self.conn.rollback()
+                    self.conn.cursor().execute("RESET ALL")
+                    self.conn.commit()
+                p.putconn(self.conn)
+                return
+            except Exception:
+                try:
+                    p.putconn(self.conn, close=True)
+                except Exception:
+                    pass
+                return
         self.conn.close()
 
 def get_db():
+    p = _get_pool()
+    if p:
+        try:
+            return DBWrap(p.getconn(), pooled=True)
+        except Exception:
+            pass  # hovuz doludursa adi bağlantı
     return DBWrap(psycopg2.connect(DB_URL))
 
 # Birmarket şifrələri ENCRYPT_KEY ilə şifrəli saxlanılır (açar bazada yox, serverin mühitindədir)

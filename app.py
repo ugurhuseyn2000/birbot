@@ -122,6 +122,22 @@ def init_db_safe():
 init_db_safe()
 
 _barcode_ok = False
+_bc_tables_ok = False
+def ensure_barcode_tables():
+    """barcode_costs və product_barcodes cədvəllərinin mövcud olmasını təmin edir (init_db yarımçıq qalsa belə)."""
+    global _bc_tables_ok
+    if _bc_tables_ok:
+        return
+    c = get_db()
+    try:
+        c.execute("SET lock_timeout = '30s'")
+        c.execute("CREATE TABLE IF NOT EXISTS barcode_costs (user_id INTEGER NOT NULL, barcode TEXT NOT NULL, cost REAL NOT NULL, PRIMARY KEY (user_id, barcode))")
+        c.execute("CREATE TABLE IF NOT EXISTS product_barcodes (user_id INTEGER NOT NULL, product_code TEXT NOT NULL, barcode TEXT NOT NULL, PRIMARY KEY (user_id, barcode))")
+        c.commit()
+        _bc_tables_ok = True
+    finally:
+        c.close()
+
 def ensure_barcode_col():
     """products_v2.barcode sütunu: arxa plan sorğuları kilidə görə init_db-nin 3s limitində uğursuz olur, ona görə burada 30s gözlənilir."""
     global _barcode_ok
@@ -2981,6 +2997,7 @@ def _import_1c_costs():
     """1C "Malların anbarlardakı qalığı" xlsx faylından barkod üzrə vahid maya (F ÷ E) yeniləyir."""
     import openpyxl, zipfile
     back = redirect(url_for('index') + "#products")
+    ensure_barcode_tables()
     f = request.files.get('file')
     if not f or not f.filename.lower().endswith('.xlsx'):
         flash("Yalnız .xlsx faylı yükləyin.")
@@ -2999,7 +3016,7 @@ def _import_1c_costs():
         wb = openpyxl.load_workbook(buf, data_only=True, read_only=True)
         rows = list(wb.worksheets[0].iter_rows(values_only=True))
     except Exception as e:
-        flash(f"Fayl oxunmadı ({type(e).__name__})")
+        flash(f"Fayl oxunmadı ({type(e).__name__}: {str(e)[:160]})")
         return back
     norm = lambda v: str(v or '').lower().replace('ı', 'i').replace('ə', 'e').replace('ş', 's').strip()
     hdr = next((i for i, r in enumerate(rows[:30]) if any('strixkod' in norm(c) for c in r)), None)
@@ -3029,6 +3046,9 @@ def _import_1c_costs():
             continue
         if bc.isdigit() and cost > 0:
             unit[bc] = round(cost, 2)
+    if not unit:
+        flash("Faylda maya dəyəri olan (müsbət) barkod tapılmadı. Fayl düzgün 1C hesabatıdır?")
+        return back
     conn = get_db()
     for bc, cost in unit.items():
         conn.execute("INSERT INTO barcode_costs (user_id, barcode, cost) VALUES (?, ?, ?) ON CONFLICT (user_id, barcode) DO UPDATE SET cost=EXCLUDED.cost",
@@ -3057,6 +3077,7 @@ def product_barcodes():
         flash("Məhsul kodu tapılmadı.")
         return redirect(url_for('index') + "#products")
     ensure_barcode_col()
+    ensure_barcode_tables()
     conn = get_db()
     conn.execute("DELETE FROM product_barcodes WHERE user_id=? AND product_code=?", (uid, code))
     for b in bcs:
@@ -3275,6 +3296,7 @@ def add_product_by_code():
         barcode = bcs[0] if bcs else ''
         cost = float(str(request.form.get('cost') or '0').replace(',', '.'))
         if bcs:
+            ensure_barcode_tables()
             cdb = get_db()
             if cost <= 0:
                 for b in bcs:
@@ -3333,7 +3355,8 @@ def add_product_by_code():
         except RuntimeError as e:
             skipped.append(f"{dst['name']} ({e})")
         except Exception as e:
-            skipped.append(f"{dst['name']} ({type(e).__name__})")
+            app.logger.exception("add_product_by_code")
+            skipped.append(f"{dst['name']} ({type(e).__name__}: {str(e)[:120]})")
     msg = ""
     if done:
         msg += f"{code} kodlu məhsul əlavə olundu: {', '.join(done)} (say {qty:g}, qiymət {price:.2f} ₼). "

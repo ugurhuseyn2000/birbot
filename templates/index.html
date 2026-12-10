@@ -119,7 +119,7 @@
    <td data-label="Alt limit" class="price">{{ p['min_allowed_price'] }} ₼</td>
    <td data-label="Sizin qiymət" class="price ok">{{ p['current_price'] }} ₼</td>
    <td data-label="Rəqib" class="price">{% if p['competitor_price'] %}{{ p['competitor_price'] }} ₼{% else %}<span class="muted">—</span>{% endif %}</td>
-   <td data-label="Qalıq" class="price"><span class="qtyctl" style="display:inline-flex;align-items:center;gap:6px"><button type="button" class="small ghost" style="min-width:34px;padding:4px 8px" onclick="chgQty({{ p['id'] }},-1)">−</button><b class="qv" style="min-width:2.5em;text-align:center">{% if p['qty'] is none %}—{% else %}{{ p['qty']|int }}{% endif %}</b><button type="button" class="small ghost" style="min-width:34px;padding:4px 8px" onclick="chgQty({{ p['id'] }},1)">+</button></span></td>
+   <td data-label="Qalıq" class="price"><span class="qtyctl" style="display:inline-flex;align-items:center;gap:6px"><button type="button" class="small ghost" style="min-width:34px;padding:4px 8px" onclick="chgQty({{ p['id'] }},-1)">−</button><input class="qv" type="number" step="0.1" min="0" inputmode="decimal" value="{% if p['qty'] is not none %}{{ p['qty']|int }}{% endif %}" style="width:76px;text-align:center;padding:5px 6px" onchange="qtyTyped({{ p['id'] }},this.value)"><button type="button" class="small ghost" style="min-width:34px;padding:4px 8px" onclick="chgQty({{ p['id'] }},1)">+</button></span></td>
    <td data-label="Vəziyyət"><span class="badge {% if st == 'Xəta' or st == 'Oxunmadı' %}bad{% elif st == '1-ci yerdədir' %}ok{% elif st == 'Maya daxil edin' or st == 'Alt limitdədir' %}wait{% endif %}">{{ st }}</span></td>
    <td data-label="Əməliyyat"><span class="actions" style="flex-wrap:nowrap;gap:6px;margin:0"><button type="button" class="small ghost" onclick="openBc('{{ (p['product_url'] or '').rstrip('/').split('/')[-1] }}')">Barkod</button><button type="button" class="small ghost" onclick="offSale({{ p['id'] }})">Satışdan çıxar</button><form id="p{{ p['id'] }}" method="POST" action="/update-product/{{ p['id'] }}" style="margin:0"><button class="small">Saxla</button></form></span></td>
   </tr>
@@ -231,14 +231,21 @@ function toast(msg){
 }
 async function qtyCall(pid, body){
   const row=document.getElementById('prow'+pid); const qv=row?row.querySelector('.qv'):null;
-  const prev=qv?qv.textContent:'';
-  if(qv) qv.textContent='…';
+  const get=()=>qv?(qv.tagName==='INPUT'?qv.value:qv.textContent):'';
+  const set=v=>{ if(qv){ if(qv.tagName==='INPUT') qv.value=v; else qv.textContent=v; } };
+  const prev=get();
+  set('…');
   try{
     const r=await fetch('/product-qty/'+pid,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF':TOKEN,'X-Requested-With':'fetch'},body:JSON.stringify(body)});
     const j=await r.json().catch(()=>({ok:false,msg:'Cavab oxunmadı'}));
-    if(j.ok){ if(qv) qv.textContent=j.qty; toast('Qalıq: '+j.qty); }
-    else { if(qv) qv.textContent=prev; alert(j.msg||'Xəta'); }
-  }catch(e){ if(qv) qv.textContent=prev; alert('Şəbəkə xətası, yenidən cəhd edin'); }
+    if(j.ok){ set(j.qty); toast('Qalıq: '+j.qty); }
+    else { set(prev); alert(j.msg||'Xəta'); }
+  }catch(e){ set(prev); alert('Şəbəkə xətası, yenidən cəhd edin'); }
+}
+function qtyTyped(pid, v){
+  const n=parseFloat(String(v).replace(',','.'));
+  if(isNaN(n)||n<0){ alert('Qalıq 0 və ya daha böyük rəqəm olmalıdır'); return; }
+  qtyCall(pid,{qty:n});
 }
 function chgQty(pid,d){ qtyCall(pid,{delta:d}); }
 function offSale(pid){ if(confirm('Məhsul satışdan çıxarılsın? Qalıq 0 olacaq, sonra + ilə geri qaytara bilərsiniz.')) qtyCall(pid,{off:true}); }

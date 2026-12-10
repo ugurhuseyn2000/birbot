@@ -13,6 +13,7 @@
 <div class="wrap">
 {% include "topbar.html" %}
 <div class="hello"><div><h1>Tədarükçülər</h1><p class="muted">Kimdən məhsul neçəyə alırıq</p></div></div>
+{% with msgs = get_flashed_messages() %}{% for m in msgs %}<div class="card" style="margin-bottom:12px;color:#c0392b">{{ m }}</div>{% endfor %}{% endwith %}
 <div class="card">
  <input id="sq" type="search" placeholder="Məhsul adı, barkod və ya tədarükçü ilə axtar" style="width:100%">
  <form method="POST" action="/suppliers/add" class="row" style="margin-top:12px;flex-direction:column;align-items:stretch">

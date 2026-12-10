@@ -242,9 +242,10 @@ function fillBarcode(v){
 function scanBarcode(onDone, onCancel){
   ensureZx(()=>{
     const ov=document.createElement('div');
-    ov.style.cssText='position:fixed;inset:0;background:#000;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:12px';
+    ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:14px';
+    const box=document.createElement('div');box.style.cssText='background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;width:100%;max-width:380px;display:flex;flex-direction:column;align-items:center;gap:10px';
     const v=document.createElement('video');v.setAttribute('playsinline','');v.muted=true;v.autoplay=true;
-    v.style.cssText='width:100%;max-width:600px;max-height:70vh;object-fit:cover;border-radius:12px;background:#000';
+    v.style.cssText='width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:12px;background:#000';
     const msg=document.createElement('div');msg.style.cssText='color:#fff;font-size:14px;text-align:center';msg.textContent='Barkodu kameraya tutun';
     const cl=document.createElement('button');cl.type='button';cl.className='ghost';cl.textContent='Bağla';
     // yalnız kamera açılmasa görünən ehtiyat düyməsi
@@ -252,7 +253,7 @@ function scanBarcode(onDone, onCancel){
     const ph=document.createElement('button');ph.type='button';ph.textContent='📸 Şəkil çək';ph.onclick=()=>fi.click();
     const btns=document.createElement('div');btns.style.cssText='display:none;gap:10px';btns.append(ph,cl);
     const bottom=document.createElement('div');bottom.append(cl);
-    ov.append(v,msg,btns,fi);document.body.appendChild(ov);
+    box.append(v,msg,btns,fi);ov.appendChild(box);document.body.appendChild(ov);
     let ctrl=null,done=false;
     const stop=(cancelled)=>{ if(done) return; done=true; try{ctrl&&ctrl.stop()}catch(e){} ov.remove(); if(cancelled&&onCancel) onCancel(); };
     cl.onclick=()=>stop(true);
@@ -266,8 +267,10 @@ function scanBarcode(onDone, onCancel){
         .catch(()=>{ URL.revokeObjectURL(url); msg.textContent='Barkod tapılmadı. Daha yaxın və düz tutub yenidən çəkin.'; fi.value=''; });
     };
     try{
-      const reader=new ZXing.BrowserMultiFormatReader();
-      reader.decodeFromConstraints({video:{facingMode:{ideal:'environment'}}},v,(res)=>{
+      // bütün formatlar (EAN, UPC, Code128, Code39, QR, DataMatrix, PDF417 və s.), kiçik kodlar üçün TRY_HARDER
+      const hints=new Map();hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
+      const reader=new ZXing.BrowserMultiFormatReader(hints);
+      reader.decodeFromConstraints({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:1280}}},v,(res)=>{
         if(res && !done){ const code=res.getText(); stop(); if(navigator.vibrate) navigator.vibrate(80); onDone(code); }
       }).then(c=>{ ctrl=c; if(done){ try{c.stop()}catch(e){} } })
         .catch(e=>{ fallback('Kamera açılmadı. Brauzerdə bu sayt üçün kameraya icazə verin, ya da aşağıdakı düymə ilə şəkil çəkin.'); });

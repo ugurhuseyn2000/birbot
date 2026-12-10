@@ -2238,6 +2238,7 @@ def ensure_supplier_table():
     c = get_db()
     c.execute("CREATE TABLE IF NOT EXISTS supplier_items (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, supplier TEXT NOT NULL, product_name TEXT NOT NULL, barcode TEXT DEFAULT '', price REAL NOT NULL, created_at TEXT)")
     c.execute("ALTER TABLE supplier_items ADD COLUMN IF NOT EXISTS bought_on TEXT DEFAULT ''")
+    c.execute("CREATE TABLE IF NOT EXISTS onec_items (user_id INTEGER NOT NULL, barcode TEXT NOT NULL, product_name TEXT DEFAULT '', unit_cost REAL, PRIMARY KEY (user_id, barcode))")
     c.commit()
     c.close()
     _sup_table_ok = True
@@ -2315,8 +2316,16 @@ def suppliers_search():
     conn = get_db()
     rows = conn.execute("SELECT barcode, product_name, MAX(bought_on) AS last FROM supplier_items WHERE user_id=? AND (barcode ILIKE ? OR product_name ILIKE ?) GROUP BY barcode, product_name ORDER BY product_name LIMIT 30",
                         (session['user_id'], '%' + q + '%', '%' + q + '%')).fetchall()
+    onec = conn.execute("SELECT barcode, product_name FROM onec_items WHERE user_id=? AND (barcode ILIKE ? OR product_name ILIKE ?) ORDER BY product_name LIMIT 30",
+                        (session['user_id'], '%' + q + '%', '%' + q + '%')).fetchall()
     conn.close()
-    return jsonify({"items": [{"barcode": r['barcode'] or '', "name": r['product_name'], "last": r['last'] or ''} for r in rows]})
+    items = [{"barcode": r['barcode'] or '', "name": r['product_name'], "last": r['last'] or ''} for r in rows]
+    seen = {i['barcode'] for i in items if i['barcode']}
+    for r in onec:
+        if r['barcode'] and r['barcode'] not in seen:
+            seen.add(r['barcode'])
+            items.append({"barcode": r['barcode'], "name": r['product_name'] or r['barcode'], "last": ""})
+    return jsonify({"items": items})
 
 @app.route('/suppliers/product')
 @login_required
@@ -2328,9 +2337,14 @@ def suppliers_product():
     conn = get_db()
     rows = conn.execute("SELECT id, bought_on, supplier, price FROM supplier_items WHERE user_id=? AND barcode=? AND product_name=? ORDER BY bought_on DESC, id DESC",
                         (uid, barcode, name)).fetchall()
+    out = [{"id": r['id'], "date": r['bought_on'] or '', "supplier": r['supplier'], "price": float(r['price'])} for r in rows]
+    if not out and barcode:
+        o = conn.execute("SELECT unit_cost FROM onec_items WHERE user_id=? AND barcode=?", (uid, barcode)).fetchone()
+        if o and o['unit_cost'] is not None:
+            out = [{"id": None, "date": "", "supplier": "1C faylı", "price": float(o['unit_cost'])}]
     conn.close()
     card = _supplier_card(uid, barcode, name)
-    return jsonify({"card": card, "rows": [{"id": r['id'], "date": r['bought_on'] or '', "supplier": r['supplier'], "price": float(r['price'])} for r in rows]})
+    return jsonify({"card": card, "rows": out})
 
 @app.route('/suppliers/add', methods=['POST'])
 @login_required
@@ -3341,6 +3355,8 @@ def _import_1c_costs():
         for j, c in enumerate(rows[i]):
             if qty_i is None and ('anbar' in norm(c) or 'miqdar' in norm(c)):
                 qty_i = j
+    name_i = next((j for j, c in enumerate(rows[hdr]) if norm(c) == 'mal'), None)
+    names = {}
     unit = {}
     for r in rows[hdr + 1:]:
         bc = r[bc_i] if bc_i < len(r) else None
@@ -3349,6 +3365,8 @@ def _import_1c_costs():
         if isinstance(bc, float):
             bc = str(int(bc))
         bc = str(bc).strip()
+        if bc.isdigit() and name_i is not None and name_i < len(r) and r[name_i]:
+            names[bc] = str(r[name_i]).strip()[:200]
         try:
             total = float(str(r[val_i] or 0).replace(',', '.')) if val_i < len(r) else 0.0
             qty = float(str(r[qty_i] or 0).replace(',', '.')) if (qty_i is not None and qty_i < len(r)) else 0.0
@@ -3359,7 +3377,12 @@ def _import_1c_costs():
     if not unit:
         flash("Faylda maya dəyəri olan (müsbət) barkod tapılmadı. Fayl düzgün 1C hesabatıdır?")
         return back
+    ensure_supplier_table()
     conn = get_db()
+    conn.execute("DELETE FROM onec_items WHERE user_id=?", (session['user_id'],))
+    for bc in set(names) | set(unit):
+        conn.execute("INSERT INTO onec_items (user_id, barcode, product_name, unit_cost) VALUES (?, ?, ?, ?)",
+                     (session['user_id'], bc, names.get(bc, ''), unit.get(bc)))
     for bc, cost in unit.items():
         conn.execute("INSERT INTO barcode_costs (user_id, barcode, cost) VALUES (?, ?, ?) ON CONFLICT (user_id, barcode) DO UPDATE SET cost=EXCLUDED.cost",
                      (session['user_id'], bc, cost))

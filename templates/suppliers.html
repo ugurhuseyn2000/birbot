@@ -56,7 +56,7 @@ async function search(){
   if(!j.items.length){ res.innerHTML='<div class="empty">Tapılmadı</div>'; return; }
   j.items.forEach(it=>{
     const d=document.createElement('div'); d.className='card'; d.style.cssText='margin-bottom:8px;cursor:pointer';
-    d.innerHTML='<b>'+esc(it.name)+'</b><div class="muted" style="font-size:13px">'+(it.barcode?'Barkod: '+esc(it.barcode):'Barkodsuz')+(it.last?' · son alış: '+dmy(it.last):'')+'</div>';
+    d.innerHTML='<b>'+esc(it.name)+'</b><div class="muted" style="font-size:13px">'+(it.barcode?'Barkod: '+esc(it.barcode):'Barkodsuz')+(it.last?' · son alış: '+dmy(it.last):(it.barcode?' · 1C faylından':''))+'</div>';
     d.onclick=()=>openProduct(it.barcode,it.name);
     res.appendChild(d);
   });
@@ -68,7 +68,7 @@ async function openProduct(bc,name){
   renderCard();
 }
 function renderCard(){
-  const c=S.card, last=S.rows[0];
+  const c=S.card, last=S.rows.find(r=>r.id!=null);
   res.innerHTML='';
   const top=document.createElement('div'); top.className='card';
   top.innerHTML='<div style="display:flex;gap:12px;align-items:center">'+
@@ -103,8 +103,8 @@ function renderTable(){
   const r=filtered(); tb.innerHTML='';
   r.forEach(x=>{
     const tr=document.createElement('tr');
-    tr.innerHTML='<td data-label="Tarix">'+dmy(x.date)+'</td><td data-label="Tədarükçü"><b>'+esc(x.supplier)+'</b></td><td data-label="Alış qiyməti" class="price">'+money(x.price)+'</td><td><button type="button" class="ghost small" title="Sil" data-id="'+x.id+'">✕</button></td>';
-    tr.querySelector('[data-id]').onclick=()=>delRow(x.id);
+    tr.innerHTML='<td data-label="Tarix">'+dmy(x.date)+'</td><td data-label="Tədarükçü"><b>'+esc(x.supplier)+'</b></td><td data-label="Alış qiyməti" class="price">'+money(x.price)+'</td><td>'+(x.id!=null?'<button type="button" class="ghost small" title="Sil" data-id="'+x.id+'">✕</button>':'')+'</td>';
+    const db=tr.querySelector('[data-id]'); if(db) db.onclick=()=>delRow(x.id);
     tb.appendChild(tr);
   });
   const cnt=document.getElementById('scnt'); if(cnt) cnt.textContent='Sətir: '+r.length+' / '+S.rows.length;

@@ -380,7 +380,7 @@ async function plookup(){
   try{const r=await fetch('/product-lookup?code='+encodeURIComponent(code),{credentials:'same-origin'});d=await r.json();}
   catch(e){alert('Axtarış alınmadı');return;}
   if(!d.ok){alert(d.msg||'Tapılmadı');return;}
-  const bcEl=document.querySelector('#pfields [name=barcode]'); if(bcEl && d.barcode) bcEl.value=d.barcode;
+  const bcEl=document.querySelector('#pfields [name=barcode]'); if(bcEl && d.barcode){ bcEl.value=d.barcode; fillCost(d.barcode.trim(), false); }
   const box=document.getElementById('plook');box.textContent='';
   if(d.image){const im=document.createElement('img');im.src=d.image;im.alt='';im.style.cssText='width:64px;height:64px;object-fit:contain;border-radius:10px';box.appendChild(im);}
   const t=document.createElement('div');

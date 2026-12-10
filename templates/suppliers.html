@@ -18,6 +18,7 @@
  <div class="row" style="align-items:center;margin:0;gap:8px">
   <button type="button" class="ghost small" title="Əlavə et" style="font-size:20px;line-height:1;padding:4px 14px" onclick="var b=document.getElementById('addbox');b.hidden=!b.hidden">+</button>
   <input id="sq" type="search" placeholder="Barkod və ya məhsul adı" style="flex:1;min-width:0">
+  <button type="button" class="ghost small" title="Kamera ilə skan" style="padding:4px 12px" onclick="scanBarcode(function(v){sq.value=v;search();})">📷</button>
  </div>
  <div id="addbox" hidden style="margin-top:12px;display:flex;flex-direction:column;gap:8px">
   <form method="POST" action="/suppliers/add" style="display:flex;flex-direction:column;gap:8px">
@@ -35,6 +36,7 @@
 <div id="res" style="margin-top:12px"></div>
 <div id="fpop" class="card" hidden style="position:fixed;z-index:60;width:270px;max-height:60vh;overflow:auto;padding:12px;box-shadow:0 8px 24px rgba(0,0,0,.35)"></div>
 </div>
+<script src="/static/scanner.js"></script>
 <script>
 const sq=document.getElementById('sq'), res=document.getElementById('res'), fpop=document.getElementById('fpop');
 let S={rows:[],card:null,bc:'',name:'',f:{months:null,sups:null,pmin:'',pmax:'',sort:''}};

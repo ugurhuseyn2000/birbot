@@ -251,8 +251,14 @@ function scanBarcode(onDone, onCancel){
   const ph=document.createElement('button');ph.type='button';ph.textContent='📸 Şəkil çək';ph.onclick=()=>fi.click();
   const btns=document.createElement('div');btns.style.cssText='display:none;gap:10px;flex-wrap:wrap;justify-content:center';btns.append(ph,cl);
   box.append(v,msg,btns,fi);ov.appendChild(box);document.body.appendChild(ov);
-  let ctrl=null,done=false;
-  const stop=(cancelled)=>{ if(done) return; done=true; try{ctrl&&ctrl.stop()}catch(e){} ov.remove(); if(cancelled&&onCancel) onCancel(); };
+  let ctrl=null,stream=null,done=false;
+  const stop=(cancelled)=>{
+    if(done) return; done=true;
+    try{ctrl&&ctrl.stop()}catch(e){}
+    try{ if(stream) stream.getTracks().forEach(tr=>tr.stop()); }catch(e){}
+    ov.remove(); if(cancelled&&onCancel) onCancel();
+  };
+  const finish=(code)=>{ if(done) return; stop(); if(navigator.vibrate) navigator.vibrate(80); onDone(code); };
   cl.onclick=()=>stop(true);
   const fallback=(text)=>{ msg.textContent=text; btns.style.display='flex'; };
   const camHelp='Kamera icazəsi verilməyib. Chrome-da: ünvan sətrindəki ⓘ və ya ⚙ → İcazələr → Kamera → İcazə ver, sonra səhifəni yeniləyin. Yenə də icazə pəncərəsi çıxmırsa: ⋮ → Parametrlər → Sayt parametrləri → Kamera → bu saytı silin, səhifəni yeniləyib 📷 basın.';
@@ -261,38 +267,51 @@ function scanBarcode(onDone, onCancel){
     msg.textContent='Şəkil oxunur…';
     const url=URL.createObjectURL(f);
     new ZXing.BrowserMultiFormatReader().decodeFromImageUrl(url)
-      .then(res=>{ URL.revokeObjectURL(url); if(!done){ const code=res.getText(); stop(); onDone(code); } })
+      .then(res=>{ URL.revokeObjectURL(url); finish(res.getText()); })
       .catch(()=>{ URL.revokeObjectURL(url); msg.textContent='Barkod tapılmadı. Daha yaxın və düz tutub yenidən çəkin.'; fi.value=''; });
   };
-  const startDecode=()=>{
-    try{
-      // bütün formatlar (EAN, UPC, Code128, Code39, QR, DataMatrix, PDF417 və s.), kiçik kodlar üçün TRY_HARDER
-      const hints=new Map();hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
-      const reader=new ZXing.BrowserMultiFormatReader(hints);
-      msg.textContent='Telefonu barkoddan 20–25 sm uzaqda tutun, sonra yavaş-yavaş yaxınlaşdırın. Bulanıqdırsa ekrana toxunun';
-      reader.decodeFromConstraints({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1920},focusMode:{ideal:'continuous'}}},v,(res)=>{
-        if(res && !done){ const code=res.getText(); stop(); if(navigator.vibrate) navigator.vibrate(80); onDone(code); }
-      }).then(c=>{ ctrl=c; if(done){ try{c.stop()}catch(e){} }
-        // fokus davamlı, telefon dəstəkləyirsə bir az yaxınlaşdırma (zoom) — barkod daha uzaqdan da aydın olur
-        const tr=v.srcObject&&v.srcObject.getVideoTracks&&v.srcObject.getVideoTracks()[0];
-        if(tr&&tr.getCapabilities){
-          const caps=tr.getCapabilities()||{}; const adv={};
-          if(caps.focusMode&&caps.focusMode.indexOf('continuous')>=0) adv.focusMode='continuous';
-          if(caps.zoom) adv.zoom=Math.min(caps.zoom.max,Math.max(caps.zoom.min,2));
-          if(Object.keys(adv).length) tr.applyConstraints({advanced:[adv]}).catch(()=>{});
-          // ekrana toxunanda fokus yenilənsin
-          v.onclick=()=>{ if(tr.applyConstraints&&caps.focusMode&&caps.focusMode.indexOf('single-shot')>=0){ tr.applyConstraints({advanced:[{focusMode:'single-shot'}]}).then(()=>setTimeout(()=>{ if(!done) tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{}); },1200)).catch(()=>{}); } };
-        }
-      })
-        .catch(()=>fallback(camHelp));
-    }catch(e){ fallback('Skan bu brauzerdə işləmir. Şəkil çəkin.'); }
+  // zoom (2x, dəstəklənirsə) və davamlı fokus — barkod daha uzaqdan və tez oxunsun
+  const tune=(tr)=>{
+    if(!tr||!tr.getCapabilities) return;
+    const caps=tr.getCapabilities()||{}; const adv={};
+    if(caps.focusMode&&caps.focusMode.indexOf('continuous')>=0) adv.focusMode='continuous';
+    if(caps.zoom) adv.zoom=Math.min(caps.zoom.max,Math.max(caps.zoom.min,2));
+    if(Object.keys(adv).length) tr.applyConstraints({advanced:[adv]}).catch(()=>{});
+    v.onclick=()=>{ if(caps.focusMode&&caps.focusMode.indexOf('single-shot')>=0){
+      tr.applyConstraints({advanced:[{focusMode:'single-shot'}]}).then(()=>setTimeout(()=>{ if(!done) tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{}); },1200)).catch(()=>{}); } };
   };
-  // 1) icazə pəncərəsini klik anında çıxarır (kamera hələ açılmır)
+  const startDecode=async()=>{
+    msg.textContent='Barkodu 20–25 sm uzaqda tutun, düz saxlayın';
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
+    if(done){ stream.getTracks().forEach(tr=>tr.stop()); return; }
+    v.srcObject=stream; try{ await v.play(); }catch(e){}
+    tune(stream.getVideoTracks()[0]);
+    // 1) telefonun öz barkod oxuyucusu (Chrome Android) — çox sürətli
+    if('BarcodeDetector' in window){
+      let det=null;
+      try{ det=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128','code_39','code_93','codabar','itf','qr_code','data_matrix','pdf417','aztec']}); }catch(e){ det=null; }
+      if(det){
+        const loop=async()=>{
+          if(done) return;
+          try{ const r=await det.detect(v); if(r&&r.length&&r[0].rawValue){ finish(r[0].rawValue); return; } }catch(e){}
+          if(!done) setTimeout(loop,60);
+        };
+        loop(); return;
+      }
+    }
+    // 2) ehtiyat: ZXing (BarcodeDetector olmayan brauzerlər)
+    const hints=new Map();hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
+    const reader=new ZXing.BrowserMultiFormatReader(hints);
+    ctrl=await reader.decodeFromVideoElement(v,(res)=>{ if(res) finish(res.getText()); });
+    if(done){ try{ctrl.stop()}catch(e){} }
+  };
   if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){ fallback('Bu brauzerdə kamera dəstəklənmir. Şəkil çəkin.'); return; }
+  // icazə pəncərəsi klik anında çıxır
   navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}})
     .then(s=>{ s.getTracks().forEach(tr=>tr.stop()); return new Promise(r=>ensureZx(r)); })
-    .then(()=>{ if(!done) startDecode(); })
+    .then(()=>{ if(!done) return startDecode(); })
     .catch(e=>{
+      if(done) return;
       if(e && (e.name==='NotAllowedError'||e.name==='SecurityError')) fallback(camHelp);
       else if(e && e.name==='NotFoundError') fallback('Kamera tapılmadı. Şəkil çəkin.');
       else fallback('Kamera açılmadı: '+(e&&e.name||'xəta')+'. Şəkil çəkin.');

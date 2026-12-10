@@ -3401,7 +3401,7 @@ def _import_1c_costs():
     conn = get_db()
     conn.execute("DELETE FROM onec_items WHERE user_id=?", (session['user_id'],))
     for bc in set(names) | set(unit):
-        conn.execute("INSERT INTO onec_items (user_id, barcode, product_name, unit_cost) VALUES (?, ?, ?, ?)",
+        conn.execute("INSERT INTO onec_items (user_id, barcode, product_name, unit_cost) VALUES (?, ?, ?, ?) ON CONFLICT (user_id, barcode) DO UPDATE SET product_name=EXCLUDED.product_name, unit_cost=EXCLUDED.unit_cost",
                      (session['user_id'], bc, names.get(bc, ''), unit.get(bc)))
     for bc, cost in unit.items():
         conn.execute("INSERT INTO barcode_costs (user_id, barcode, cost) VALUES (?, ?, ?) ON CONFLICT (user_id, barcode) DO UPDATE SET cost=EXCLUDED.cost",

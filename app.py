@@ -1132,7 +1132,24 @@ def parse_order(o, store_name, sid=0):
         "items": [{"name": i.get("product_name") or "", "qty": i.get("quantity"), "price": i.get("price"), "mpn": i.get("mpn") or "", "brand": i.get("brand") or "", "sku": i.get("sku") or "", "offer_id": str(i.get("offer_id") or ""), "img": i.get("image_url") or ""} for i in o.get("line_items") or []]
     }
 
+_ttl_cache = {}
+def ttl_get(key, ttl, fn, ok=lambda v: True):
+    """Nəticəni ttl saniyə yaddaşda saxlayır; ok() true olanda keşlənir. Birmarket cavabını gözləməmək üçün."""
+    now = time.time()
+    hit = _ttl_cache.get(key)
+    if hit and now - hit[0] < ttl:
+        return hit[1]
+    val = fn()
+    if ok(val):
+        _ttl_cache[key] = (now, val)
+    return val
+
 def fetch_orders(st, states, page, per_page=20):
+    """Keşli: eyni sifariş səhifəsi 60 saniyə ərzində yenidən Birmarketdən çəkilmir."""
+    key = ("orders", st['id'], tuple(states), page, per_page)
+    return ttl_get(key, 60, lambda: _fetch_orders_raw(st, states, page, per_page), ok=lambda v: v[2] == "")
+
+def _fetch_orders_raw(st, states, page, per_page=20):
     """Bir mağazanın sifarişləri: (siyahı, səhifə sayı, xəta)."""
     url = f"https://umico.az/mp-order/api/v1/partners/{quote(st['merchant_uuid'], safe='')}/orders"
     params = [("order_state[]", x) for x in states] + [("page", page), ("per_page", per_page), ("order_direction", "desc"), ("include_line_items", "true")]
@@ -1508,7 +1525,7 @@ app.jinja_env.globals['rating_zone'] = rating_zone
 @login_required
 def store_warehouses(sid):
     st = get_store_or_404(sid)
-    items, err = get_warehouses(st)
+    items, err = ttl_get(('wh', sid), 600, lambda: get_warehouses(st), ok=lambda v: bool(v[0]))
     return jsonify({"items": items, "default": store_default_warehouse(sid), "error": err})
 
 @app.route('/store/<int:sid>/warehouse', methods=['POST'])

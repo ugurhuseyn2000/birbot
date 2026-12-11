@@ -3735,14 +3735,25 @@ def product_search():
         if len(v) >= 2 and v not in variants and len(variants) < 6:
             variants.append(v)
     od = {"data": []}
-    for v in variants:
-        try:
-            od = catalog_query(token, v, 10)
-        except Exception as e:
-            detail = str(e) if isinstance(e, RuntimeError) else type(e).__name__
-            return jsonify({"ok": False, "msg": f"Axtarış xətası: {detail}"})
-        if od.get("data"):
+    last_err = None
+    # bir mağazanın tokeni kataloq axtarışına icazə vermirsə (məs. 401) digər aktiv mağazaların tokeni ilə cəhd edilir
+    for st_row in stores:
+        tk = st_row['bearer_token'].replace("Bearer ", "", 1)
+        failed = False
+        for v in variants:
+            try:
+                od = catalog_query(tk, v, 10)
+            except Exception as e:
+                last_err = str(e) if isinstance(e, RuntimeError) else type(e).__name__
+                failed = True
+                break
+            if od.get("data"):
+                token = tk
+                break
+        if od.get("data") or not failed:
             break
+    if not od.get("data") and failed and last_err:
+        return jsonify({"ok": False, "msg": f"Axtarış xətası: {last_err}"})
     if not od.get("data"):
         # biznes API boşdursa: Birmarket satış saytının axtarış səhifəsindən məhsul kodlarını götür
         found = []

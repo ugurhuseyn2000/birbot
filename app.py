@@ -963,7 +963,12 @@ def csrf_ctx():
             conn.close()
         except Exception:
             nav_user = None
-    return {"csrf_token": csrf_token, "nav_user": nav_user}
+    gh_tok = ""
+    try:
+        gh_tok = dec(get_setting("github_token_enc", "") or "") if nav_user and nav_user.get("role") == "admin" else ""
+    except Exception:
+        gh_tok = ""
+    return {"csrf_token": csrf_token, "nav_user": nav_user, "gh_token": gh_tok}
 
 BAD_AGENTS = re.compile(r"(curl|wget|httrack|scrapy|python-requests|python-urllib|aiohttp|libwww|nikto|sqlmap|masscan|nmap|zgrab|headlesschrome|phantomjs|selenium|puppeteer|playwright|webcopier|teleport|offline explorer|sitesucker|webzip|website extractor)", re.I)
 _hits = {}

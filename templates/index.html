@@ -190,11 +190,20 @@
   <div class="muted">Tarif yoxlanışı: {{ tariff_status }}</div>
  </div>
  <div class="card"><h2>GitHub tokeni (🛠 Düzəlt üçün)</h2>
-  <form method="POST" action="/github-token" class="row tgform">
-   <input type="password" name="github_token" placeholder="github_pat_… (yeni token)" autocomplete="off">
+  {% if gh_token %}
+  <div class="muted">Saxlanılıb: <b>…{{ gh_token[-4:] }}</b></div>
+  <details class="ghshow"><summary class="ghost small">🔑 Tokeni göstər / kopyala</summary>
+   <div class="ghrow"><input type="text" id="ghtok" value="{{ gh_token }}" readonly>
+   <button type="button" class="small" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById('ghtok').value).then(function(){toast('Kopyalandı')})">Kopyala</button></div>
+  </details>
+  {% else %}
+  <div class="muted">Hələ token saxlanılmayıb.</div>
+  {% endif %}
+  <form method="POST" action="/github-token" class="ghform">
+   <label class="muted" style="font-size:13px">Yeni token (köhnəsini əvəz edir)</label>
+   <input type="password" name="github_token" placeholder="github_pat_…" autocomplete="off">
    <button>Yadda saxla</button>
   </form>
-  <div class="muted">Token şifrələnmiş halda saxlanılır. Yazdıqdan sonra səhifəni yeniləyin.</div>
  </div>
  <div class="card"><h2>Komissiya faylı</h2>
   <form method="POST" action="/upload-tariffs" enctype="multipart/form-data" class="row"><input type="file" name="file" accept=".xlsx,.csv" required><button>Yüklə</button></form>

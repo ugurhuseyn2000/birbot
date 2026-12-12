@@ -4159,8 +4159,10 @@ def watchdog_loop():
                 else:
                     problems.append("Bot 30 dəqiqədir yeni addım yazmır. Proses işləyir, amma donmuş ola bilər.")
             st = get_setting("loop_status", "") or ""
-            if "xəta" in st.lower():
-                problems.append("Son status: " + st[:250])
+            body = st.split(" — ", 1)[-1]  # vaxt damğası olmadan, eyni xəta təkrar göndərilməsin
+            low = body.lower()
+            if any(k in low for k in ("xəta", "alınmadı", "açılmadı", "qəbul edilmədi")):
+                problems.append("Problem: " + body[:250])
             text = "\n".join(problems)
             if text and text != last["text"]:
                 for cid in tg_admin_ids():

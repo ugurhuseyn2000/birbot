@@ -8,3 +8,4 @@ cryptography
 reportlab
 pypdf
 opencv-python-headless
+google-auth

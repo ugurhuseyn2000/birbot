@@ -103,6 +103,7 @@ def init_db():
     except Exception:
         pass
     conn.execute('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)')
+    conn.execute('CREATE TABLE IF NOT EXISTS device_tokens (token TEXT PRIMARY KEY, user_id INTEGER, updated_at TEXT)')
     conn.execute("INSERT INTO settings (key, value) VALUES ('site_name', 'Birmarket Qiymət Patrulu') ON CONFLICT (key) DO NOTHING")
     conn.execute("INSERT INTO settings (key, value) VALUES ('admin_email', '') ON CONFLICT (key) DO NOTHING")
     conn.execute("INSERT INTO settings (key, value) VALUES ('smtp_pass', '') ON CONFLICT (key) DO NOTHING")
@@ -5336,6 +5337,61 @@ def telegram_set_webhook():
 
 TG_ERR_SENT = {}
 
+# ---------- Telefon bildirişləri (Firebase Cloud Messaging, HTTP v1) ----------
+FIREBASE_SA = os.environ.get("FIREBASE_SA_PATH", os.path.join(os.path.dirname(os.path.abspath(__file__)), "firebase-sa.json"))
+
+def fcm_send(tokens, title, body):
+    """Tokenlərə bildiriş göndərir. Açar faylı yoxdursa heç nə etmir, xəta olsa yalnız log yazılır."""
+    if not tokens or not os.path.exists(FIREBASE_SA):
+        return
+    try:
+        from google.oauth2 import service_account
+        from google.auth.transport.requests import Request as GARequest
+        creds = service_account.Credentials.from_service_account_file(
+            FIREBASE_SA, scopes=["https://www.googleapis.com/auth/firebase.messaging"])
+        creds.refresh(GARequest())
+        url = f"https://fcm.googleapis.com/v1/projects/{creds.project_id}/messages:send"
+        for tok in tokens:
+            payload = {"message": {"token": tok,
+                                   "notification": {"title": title[:100], "body": body[:300]},
+                                   "android": {"priority": "high"}}}
+            r = requests.post(url, json=payload, headers={"Authorization": f"Bearer {creds.token}"}, timeout=15)
+            if r.status_code == 404 or "UNREGISTERED" in r.text:
+                conn = get_db()
+                conn.execute("DELETE FROM device_tokens WHERE token=?", (tok,))
+                conn.commit()
+                conn.close()
+    except Exception as e:
+        print("FCM xətası:", e)
+
+def fcm_notify_admins(title, body):
+    """Bütün admin hesablarının telefonlarına bildiriş göndərir (arxa planda)."""
+    conn = get_db()
+    rows = conn.execute("SELECT dt.token FROM device_tokens dt JOIN users u ON u.id = dt.user_id WHERE u.role='admin'").fetchall()
+    conn.close()
+    toks = [r['token'] for r in rows]
+    if toks:
+        threading.Thread(target=fcm_send, args=(toks, title, body), daemon=True).start()
+
+@app.route('/api/device-token', methods=['POST'])
+def device_token_save():
+    """Android tətbiqi FCM tokenini göndərir. Giriş (session) tələb olunur."""
+    u = current_user()
+    if not u:
+        return jsonify(ok=False, msg="Giriş tələb olunur"), 401
+    data = request.get_json(silent=True) or {}
+    tok = (data.get('token') or request.form.get('token') or '').strip()
+    if not tok or len(tok) > 300:
+        return jsonify(ok=False, msg="Token yanlışdır"), 400
+    conn = get_db()
+    conn.execute(
+        "INSERT INTO device_tokens (token, user_id, updated_at) VALUES (?, ?, ?) "
+        "ON CONFLICT (token) DO UPDATE SET user_id = EXCLUDED.user_id, updated_at = EXCLUDED.updated_at",
+        (tok, u['id'], datetime.now().strftime("%Y-%m-%d %H:%M")))
+    conn.commit()
+    conn.close()
+    return jsonify(ok=True)
+
 def tg_alert_errors(errs):
     """Xəta mesajları admin Telegram-a gedir. Eyni xəta 1 saatda bir dəfədən çox göndərilmir."""
     now = time.time()
@@ -5355,6 +5411,10 @@ def tg_alert_errors(errs):
             print("Xəta mətni saxlanmadı:", e)
             rows = None
         tg_notify_admins(text, rows)
+        try:
+            fcm_notify_admins("BirBot xəbərdarlığı", text[:200])
+        except Exception as e:
+            print("FCM hook xətası:", e)
 
 def get_github_token():
     """GitHub tokeni: əvvəl serverin env dəyişəni, yoxdursa admin panelində saxlanmış (şifrəli) token."""

@@ -4266,6 +4266,15 @@ def tg_update_price_fields(conn, uid, pid, cost=None, mval=None, mtype=None):
 def tg_num(v):
     return float(str(v).replace(",", "."))
 
+def tg_bot_status(chat_id, mid=None):
+    st = get_setting("loop_status", "") or "məlumat yoxdur"
+    hb = float(get_setting("loop_heartbeat", "0") or 0)
+    age = f"{int((time.time() - hb) // 60)} dəqiqə əvvəl" if hb else "məlum deyil"
+    t = AUTO_THREAD.get("t")
+    alive = "işləyir" if (t is not None and t.is_alive()) else "DAYANIB"
+    text = f"🤖 Bot statusu\nDövr thread-i: {alive}\nSon addım: {age}\nSon status: {st[:500]}"
+    return tg_show(chat_id, text, [[("🔄 Dövrü başlat", "rn"), ("🏠 Menyu", "menu")]], mid)
+
 def tg_menu(chat_id, mid=None):
     tg_show(chat_id, "Əsas menyu:", [
         [("🆕 Yeni sifarişlər", "ov:new")],
@@ -4273,6 +4282,8 @@ def tg_menu(chat_id, mid=None):
         [("💬 Söhbətlər", "chats"), ("🔔 Bildirişlər", "notif")],
         [("📊 Bazar araşdırması", "mk:month"), ("📈 Analitika", "an:month")],
         [("🏬 Mağazalar və məhsullar", "stores"), ("🏪 Mağaza vəziyyəti", "sst")],
+        [("🤖 Bot statusu", "bs"), ("🔄 Dövrü başlat", "rn")],
+        [("🔍 Məhsul axtar", "sr"), ("🧾 1C maya nəticəsi", "c1")],
         [("⚙️ Hesab", "acc")],
     ], mid)
 
@@ -4337,6 +4348,20 @@ def tg_text_input(conn, uid, chat_id, tg_id, text):
         tg_send(chat_id, "Mənfi dəyər olmaz.")
         return True
     TG_STATE.pop(tg_id, None)
+    if st["act"] == "search":
+        TG_STATE.pop(tg_id, None)
+        q = text.strip()[:80]
+        like = f"%{q}%"
+        rows = conn.execute("""SELECT id, name, cost_price, current_price, last_status FROM products_v2
+            WHERE user_id=? AND (name ILIKE ? OR offer_id=? OR barcode=?) ORDER BY id DESC LIMIT 8""",
+            (uid, like, q, q)).fetchall()
+        if not rows:
+            tg_show(chat_id, f"'{q}' üzrə nəticə tapılmadı", [[("🏠 Menyu", "menu")]])
+            return True
+        kb = [[(f"{r['name'][:34]} | maya {r['cost_price']}", f"pr:{r['id']}")] for r in rows]
+        kb.append([("🏠 Menyu", "menu")])
+        tg_show(chat_id, f"Nəticələr ({len(rows)}):", kb)
+        return True
     if st["act"] == "cost":
         _, err = tg_update_price_fields(conn, uid, st["pid"], cost=value)
     else:
@@ -4587,6 +4612,17 @@ def tg_callback(cq):
             return tg_store_status(conn, uid, chat_id, mid)
         if data == "acc":
             return tg_account(conn, uid, chat_id, mid)
+        if data == "bs":
+            return tg_bot_status(chat_id, mid)
+        if data == "rn":
+            threading.Thread(target=_bg_cycle, args=(None,), daemon=True).start()
+            return tg_show(chat_id, "Dövr arxa planda başladı. Nəticəni 🤖 Bot statusunda görəcəksiniz.", [[("🏠 Menyu", "menu")]], mid)
+        if data == "c1":
+            msg = get_setting("c1_msg", "") or "Hələ 1C yükləməsi olmayıb"
+            return tg_show(chat_id, "🧾 1C maya faylı, son nəticə:\n" + msg[:800], [[("🏠 Menyu", "menu")]], mid)
+        if data == "sr":
+            TG_STATE[tg_id] = {"act": "search"}
+            return tg_show(chat_id, "Məhsulun adını, kodunu və ya barkodunu yazın:", [[("❌ Ləğv et", "menu")]], mid)
         if parts[0] == "cost":
             TG_STATE[tg_id] = {"act": "cost", "pid": int(parts[1])}
             return tg_show(chat_id, "Maya qiymətini yazın (məs. 12.50):", [[("❌ Ləğv et", f"pr:{parts[1]}")]], mid)

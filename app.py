@@ -4626,12 +4626,15 @@ def tg_callback(cq):
         if data == "pa":
             TG_STATE[tg_id] = {"act": "add", "step": "code", "d": {}}
             return tg_show(chat_id, "Birmarket məhsul kodunu yazın. Bir neçə kod varsa boşluqla yazın (məs. 3156546 3156532). Eyni maya, qiymət və barkod hamısına tətbiq olunacaq:", [[("❌ Ləğv et", "menu")]], mid)
+        if parts[0] == "pac":
+            TG_STATE[tg_id] = {"act": "add", "step": "qty", "d": {"codes": [parts[1]], "code": parts[1]}}
+            return tg_show(chat_id, f"{parts[1]} seçildi. Anbar qalığını yazın (məs. 1000):", [[("❌ Ləğv et", "menu")]], mid)
         if data == "c1f":
             TG_STATE[tg_id] = {"act": "c1file"}
             return tg_show(chat_id, "1C Excel faylını (.xlsx) bu çata göndərin:", [[("❌ Ləğv et", "menu")]], mid)
         if data == "sr":
             TG_STATE[tg_id] = {"act": "search"}
-            return tg_show(chat_id, "Məhsulun adını, kodunu və ya barkodunu yazın:", [[("❌ Ləğv et", "menu")]], mid)
+            return tg_show(chat_id, "Məhsulun adını, kodunu və ya barkodunu yazın, ya da Telegram-a şəkil göndərin:", [[("❌ Ləğv et", "menu")]], mid)
         if parts[0] == "cost":
             TG_STATE[tg_id] = {"act": "cost", "pid": int(parts[1])}
             return tg_show(chat_id, "Maya qiymətini yazın (məs. 12.50):", [[("❌ Ləğv et", f"pr:{parts[1]}")]], mid)
@@ -4730,10 +4733,49 @@ def tg_add_step(conn, uid, chat_id, tg_id, st, text):
     tg_send(chat_id, "Məhsul əlavə olunur, bir az çəkə bilər...")
     threading.Thread(target=tg_add_run, args=(chat_id, uid, dict(d)), daemon=True).start()
 
+def tg_photo_search(chat_id, file_id):
+    tg_send(chat_id, "Şəkil tanınır...")
+    try:
+        info = requests.get(f"https://api.telegram.org/bot{TG_TOKEN}/getFile", params={"file_id": file_id}, timeout=20).json()
+        raw = requests.get(f"https://api.telegram.org/file/bot{TG_TOKEN}/{info['result']['file_path']}", timeout=60).content
+    except Exception as e:
+        return tg_send(chat_id, f"Şəkil Telegram-dan alınmadı: {str(e)[:150]}")
+    conn = get_db()
+    try:
+        uid = tg_owner_id(conn)
+    finally:
+        conn.close()
+    if uid is None:
+        return tg_send(chat_id, "Hesab tapılmadı")
+    def _run():
+        try:
+            with app.test_request_context('/product-identify', method='POST',
+                                          data={'photo': (io.BytesIO(raw), 'photo.jpg')}, content_type='multipart/form-data'):
+                session['user_id'] = uid
+                j = product_identify().get_json()
+            if not j.get('ok') or not j.get('name'):
+                return tg_send(chat_id, "Şəkil tanınmadı: " + str(j.get('msg') or 'ad tapılmadı'), [[("🏠 Menyu", "menu")]])
+            name = j['name']
+            tg_send(chat_id, f"AI tanıdı: {name}. Birmarket-də axtarılır...")
+            with app.test_request_context('/product-search', query_string={'q': name}):
+                session['user_id'] = uid
+                j2 = product_search().get_json()
+            items = j2.get('items') or []
+            if not items:
+                return tg_send(chat_id, "Birmarket-də tapılmadı: " + str(j2.get('msg') or ''), [[("🏠 Menyu", "menu")]])
+            kb = [[(f"{it['id']} | {str(it['name'])[:30]}", f"pac:{it['id']}")] for it in items[:8]]
+            kb.append([("🏠 Menyu", "menu")])
+            tg_send(chat_id, "Nəticələr. Birini seçsəniz əlavə etmə başlayacaq:", kb)
+        except Exception as e:
+            tg_send(chat_id, f"Xəta: {str(e)[:200]}")
+    threading.Thread(target=_run, daemon=True).start()
+
 def tg_handle(msg):
     chat_id = msg["chat"]["id"]
     tg_id = str(msg.get("from", {}).get("id", ""))
     text = (msg.get("text") or "").strip()
+    if msg.get("photo") and tg_id in tg_admin_ids():
+        return tg_photo_search(chat_id, msg["photo"][-1]["file_id"])
     if msg.get("document") and tg_id in tg_admin_ids():
         st = TG_STATE.get(tg_id) or {}
         if st.get("act") == "c1file":

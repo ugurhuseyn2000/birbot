@@ -3076,21 +3076,25 @@ def ensure_manual_col():
 def set_manual_price(pid):
     ensure_manual_col()
     price = request.form.get('price', type=float) or 0
+    ok, msg = False, "Məhsul tapılmadı"
     conn = get_db()
     try:
         p = conn.execute("SELECT min_allowed_price FROM products_v2 WHERE id=? AND user_id=?", (pid, session['user_id'])).fetchone()
         if p and price <= 0:
             conn.execute("UPDATE products_v2 SET manual_price=0 WHERE id=?", (pid,))
             conn.commit()
-            flash("Əl ilə qiymət silindi, bot avtomatik işləyəcək")
+            ok, msg = True, "Əl ilə qiymət silindi, bot avtomatik işləyəcək"
         elif p and price > float(p['min_allowed_price'] or 0):
             conn.execute("UPDATE products_v2 SET manual_price=? WHERE id=?", (round(price, 2), pid))
             conn.commit()
-            flash("Satış qiyməti yadda saxlanıldı")
+            ok, msg = True, "Satış qiyməti yadda saxlanıldı"
         elif p:
-            flash("Qiymət alt limitdən yuxarı olmalıdır")
+            msg = "Qiymət alt limitdən yuxarı olmalıdır"
     finally:
         conn.close()
+    if request.headers.get('X-Requested-With') == 'fetch':
+        return jsonify({"ok": ok, "msg": msg})
+    flash(msg)
     return redirect(url_for('index') + '#products')
 
 @app.route('/update-product/<int:pid>', methods=['POST'])

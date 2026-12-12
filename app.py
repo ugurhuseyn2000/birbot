@@ -5312,11 +5312,11 @@ def chat_watch_once(first_run):
     conn = get_db()
     try:
         stores = [dict(r) for r in conn.execute(
-            "SELECT s.id, s.name, s.bearer_token FROM stores_v2 s WHERE s.approved=1 AND s.bearer_token<>'' AND EXISTS (SELECT 1 FROM products_v2 p WHERE p.store_id = s.id)").fetchall()]
+            "SELECT s.id, s.name, s.bearer_token, s.bm_login, s.bm_password FROM stores_v2 s WHERE s.approved=1 AND s.bearer_token<>'' AND EXISTS (SELECT 1 FROM products_v2 p WHERE p.store_id = s.id)").fetchall()]
     finally:
         conn.close()
     for st in stores:
-        items, err = fetch_bm_chats(st)
+        items, err = fetch_bm_chats_healed(st)
         if err:
             tg_alert_errors([f"{st['name']}: söhbətlər alınmadı ({str(err)[:80]})"])
             continue

@@ -3281,6 +3281,7 @@ def process_product(conn, p, st, own, info=None):
         if res["ok"]:
             st['bearer_token'] = res["token"]
             conn.execute("UPDATE stores_v2 SET bearer_token=? WHERE id=?", (res["token"], st['id']))
+            conn.commit()  # commit olunmasa sətir kiliddə qalır və digər proseslər gözləyir
             ok, msg = update_price_api(res["token"], st['merchant_uuid'], p['offer_id'], tp)
     if ok:
         save(tp, ("Alt limitdədir" if tp <= floor + 0.005 else "1-ci yerdədir") if lcomp else "Rəqib yoxdur")

@@ -973,10 +973,6 @@ def csrf_ctx():
                 admin_tokens.append({"name": "GitHub tokeni (Düzəlt)", "value": gh})
             conn = get_db()
             try:
-                for r in conn.execute("SELECT name, bearer_token FROM stores_v2 WHERE bearer_token<>'' ORDER BY id").fetchall():
-                    v = dec(r["bearer_token"]) or ""
-                    if v:
-                        admin_tokens.append({"name": f"Birmarket: {r['name'] or 'mağaza'}", "value": v})
                 for r in conn.execute("SELECT username, tg_token FROM users WHERE role='client' AND tg_token<>'' ORDER BY id").fetchall():
                     v = dec(r["tg_token"]) or ""
                     if v:

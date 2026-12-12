@@ -4285,7 +4285,7 @@ def tg_menu(chat_id, mid=None):
         [("🤖 Bot statusu", "bs"), ("🔄 Dövrü başlat", "rn")],
         [("🔍 Məhsul axtar", "sr"), ("➕ Məhsul əlavə et", "pa")],
         [("🧾 1C maya nəticəsi", "c1"), ("📤 1C faylı yüklə", "c1f")],
-        [("⚙️ Hesab", "acc")],
+        [("👥 Müştərilər", "cls"), ("⚙️ Hesab", "acc")],
     ], mid)
 
 def tg_stores(conn, uid, chat_id, mid=None):
@@ -4303,7 +4303,8 @@ def tg_products(conn, uid, chat_id, mid, sid, page):
     total = conn.execute("SELECT COUNT(*) AS n FROM products_v2 WHERE user_id=? AND store_id=?", (uid, sid)).fetchone()['n']
     rows = conn.execute("SELECT id, name, cost_price FROM products_v2 WHERE user_id=? AND store_id=? ORDER BY id LIMIT ? OFFSET ?",
                         (uid, sid, TG_PAGE, page * TG_PAGE)).fetchall()
-    kb = [[(f"{r['name'][:36]} | maya {r['cost_price']}", f"pr:{r['id']}")] for r in rows]
+    kb = [[("🔁 Sinxronlaşdır", f"sy:{sid}"), ("📑 Hesabat (Excel)", f"rep:{sid}")]]
+    kb += [[(f"{r['name'][:36]} | maya {r['cost_price']}", f"pr:{r['id']}")] for r in rows]
     nav = []
     if page > 0:
         nav.append(("◀️ Əvvəlki", f"st:{sid}:{page - 1}"))
@@ -4323,6 +4324,7 @@ def tg_product(conn, uid, chat_id, mid, pid):
             f"Maya: {r['cost_price']}\nMarja: {r['margin_val']} {'₼' if r['margin_type'] == 'azn' else '%'}\n"
             f"Minimum qiymət: {r['min_allowed_price']}\nStatus: {r['last_status']}")
     kb = [[("💰 Maya yaz", f"cost:{pid}"), ("📈 Marja yaz", f"mar:{pid}")],
+          [("📦 Qalıq yaz", f"pq:{pid}")],
           [("⬅️ Məhsullar", f"st:{r['store_id']}:0"), ("🏠 Menyu", "menu")]]
     tg_show(chat_id, text, kb, mid)
 
@@ -4349,6 +4351,15 @@ def tg_text_input(conn, uid, chat_id, tg_id, text):
         tg_send(chat_id, "Mənfi dəyər olmaz.")
         return True
     TG_STATE.pop(tg_id, None)
+    if st["act"] == "qty_set":
+        TG_STATE.pop(tg_id, None)
+        try:
+            qv = int(float(text.strip().replace(",", ".")))
+        except ValueError:
+            return tg_send(chat_id, "Rəqəm yazın") or True
+        r = tg_web_call(lambda: product_qty(st["pid"]), f"/product-qty/{st['pid']}", uid, "POST", json_body={"qty": qv})
+        tg_send(chat_id, "✅ Qalıq yeniləndi" if r.status_code < 400 else f"❌ Xəta (HTTP {r.status_code})", [[("🏠 Menyu", "menu")]])
+        return True
     if st["act"] == "add":
         return tg_add_step(conn, uid, chat_id, tg_id, st, text) or True
     if st["act"] == "search":
@@ -4416,6 +4427,9 @@ def tg_order_detail(conn, uid, chat_id, mid, sid, oid):
         kb.append([("✅ Təsdiq et", f"oc:{sid}:{oid}")])
     if o["is_new"] or o.get("code") == "ON_PACKING":
         kb.append([("❌ Sifarişi ləğv et", f"ox:{sid}:{oid}")])
+    kb.append([("📄 Akt (PDF)", f"oa:{sid}:{oid}"), ("🏷 Etiket (PDF)", f"ol:{sid}:{oid}")])
+    if o.get("code") == "ON_PACKING":
+        kb.append([("✅ Qablaşdırma bitdi", f"of:{sid}:{oid}")])
     kb.append([("⬅️ Siyahı", "ov:new"), ("🏠 Menyu", "menu")])
     tg_show(chat_id, "\n".join(lines), kb, mid)
 
@@ -4626,6 +4640,64 @@ def tg_callback(cq):
         if data == "pa":
             TG_STATE[tg_id] = {"act": "add", "step": "code", "d": {}}
             return tg_show(chat_id, "Birmarket məhsul kodunu yazın. Bir neçə kod varsa boşluqla yazın (məs. 3156546 3156532). Eyni maya, qiymət və barkod hamısına tətbiq olunacaq:", [[("❌ Ləğv et", "menu")]], mid)
+        if parts[0] in ("oa", "ol", "of") and len(parts) == 3:
+            sid_, oid_ = int(parts[1]), parts[2]
+            stx = conn.execute("SELECT * FROM stores_v2 WHERE id=? AND user_id=?", (sid_, uid)).fetchone()
+            if not stx:
+                return tg_send(chat_id, "Mağaza tapılmadı")
+            if parts[0] == "of":
+                r = tg_web_call(lambda: order_finish(sid_, oid_), f"/orders/{sid_}/{oid_}/finish", uid, "POST")
+                return tg_send(chat_id, "✅ Qablaşdırma yekunlaşdırıldı" if r.status_code < 400 else f"❌ Xəta (HTTP {r.status_code})")
+            if parts[0] == "oa":
+                r = tg_web_call(lambda: order_act(sid_, oid_), f"/orders/{sid_}/{oid_}/act.pdf", uid)
+                return tg_send_file(chat_id, r.get_data(), f"akt_{oid_}.pdf", "Akt")
+            r = tg_web_call(lambda: order_label(sid_, oid_), f"/orders/{sid_}/{oid_}/label.pdf", uid)
+            return tg_send_file(chat_id, r.get_data(), f"etiket_{oid_}.pdf", "Etiket")
+        if parts[0] == "sy":
+            sid_ = int(parts[1])
+            tg_send(chat_id, "🔁 Mağaza sinxronlaşdırılır...")
+            def _sy():
+                try:
+                    r = tg_web_call(lambda: sync_store(sid_), f"/sync-store/{sid_}", uid, "POST")
+                    tg_send(chat_id, "✅ Sinxronlaşdırma bitdi" if r.status_code < 400 else f"❌ Sinxronlaşdırma xətası (HTTP {r.status_code})")
+                except Exception as e:
+                    tg_send(chat_id, f"Sinxronlaşdırma xətası: {str(e)[:150]}")
+            threading.Thread(target=_sy, daemon=True).start()
+            return
+        if parts[0] == "rep":
+            def _rep():
+                try:
+                    r = tg_web_call(export_report, "/export/report.xlsx", uid)
+                    tg_send_file(chat_id, r.get_data(), "hesabat.xlsx", "Hesabat")
+                except Exception as e:
+                    tg_send(chat_id, f"Hesabat xətası: {str(e)[:150]}")
+            threading.Thread(target=_rep, daemon=True).start()
+            return
+        if data == "cls":
+            conn2 = get_db()
+            try:
+                rows = conn2.execute("SELECT id, username, is_active, expires_at FROM users WHERE role='client' ORDER BY id DESC LIMIT 15").fetchall()
+            finally:
+                conn2.close()
+            if not rows:
+                return tg_show(chat_id, "Müştəri yoxdur", [[("🏠 Menyu", "menu")]], mid)
+            kb = [[(f"{'🟢' if r['is_active'] else '🔴'} {r['username']} ({r['expires_at'] or '-'})", f"cl:{r['id']}")] for r in rows]
+            kb.append([("🏠 Menyu", "menu")])
+            return tg_show(chat_id, "Müştərilər:", kb, mid)
+        if parts[0] == "cl":
+            cid_ = int(parts[1])
+            tg_show(chat_id, "Müştəri əməliyyatı:", [
+                [("⏯ Aktiv/deaktiv", f"ct:{cid_}"), ("➕ 30 gün uzat", f"ce:{cid_}")],
+                [("⬅️ Müştərilər", "cls"), ("🏠 Menyu", "menu")]], mid)
+            return
+        if parts[0] in ("ct", "ce"):
+            cid_ = int(parts[1])
+            fn = toggle_client if parts[0] == "ct" else extend_client
+            r = tg_web_call(lambda: fn(cid_), f"/{'toggle' if parts[0]=='ct' else 'extend'}-client/{cid_}", uid, "POST")
+            return tg_send(chat_id, "✅ Yerinə yetirildi" if r.status_code < 400 else f"❌ Xəta (HTTP {r.status_code})", [[("👥 Müştərilər", "cls"), ("🏠 Menyu", "menu")]])
+        if parts[0] == "pq":
+            TG_STATE[tg_id] = {"act": "qty_set", "pid": int(parts[1])}
+            return tg_show(chat_id, "Yeni qalıq miqdarını yazın (məs. 500):", [[("❌ Ləğv et", f"pr:{parts[1]}")]], mid)
         if parts[0] == "pac":
             TG_STATE[tg_id] = {"act": "add", "step": "qty", "d": {"codes": [parts[1]], "code": parts[1]}}
             return tg_show(chat_id, f"{parts[1]} seçildi. Anbar qalığını yazın (məs. 1000):", [[("❌ Ləğv et", "menu")]], mid)
@@ -4732,6 +4804,21 @@ def tg_add_step(conn, uid, chat_id, tg_id, st, text):
     TG_STATE.pop(tg_id, None)
     tg_send(chat_id, "Məhsul əlavə olunur, bir az çəkə bilər...")
     threading.Thread(target=tg_add_run, args=(chat_id, uid, dict(d)), daemon=True).start()
+
+def tg_web_call(fn, path, uid, method="GET", json_body=None, query=None):
+    """Mövcud web route-unu Telegram-dan çağırır (eyni məntiq, təkrar kod yoxdur)."""
+    with app.test_request_context(path, method=method, json=json_body, query_string=query or {}):
+        session["user_id"] = uid
+        return fn()
+
+def tg_send_file(chat_id, data, filename, caption=""):
+    try:
+        requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendDocument",
+                      data={"chat_id": chat_id, "caption": caption[:900]},
+                      files={"document": (filename, data, "application/pdf" if filename.endswith(".pdf") else "application/octet-stream")},
+                      timeout=120)
+    except Exception as e:
+        print("sendDocument xətası:", e)
 
 def tg_photo_search(chat_id, file_id):
     tg_send(chat_id, "Şəkil tanınır...")

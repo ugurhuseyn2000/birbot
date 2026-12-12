@@ -4283,7 +4283,8 @@ def tg_menu(chat_id, mid=None):
         [("📊 Bazar araşdırması", "mk:month"), ("📈 Analitika", "an:month")],
         [("🏬 Mağazalar və məhsullar", "stores"), ("🏪 Mağaza vəziyyəti", "sst")],
         [("🤖 Bot statusu", "bs"), ("🔄 Dövrü başlat", "rn")],
-        [("🔍 Məhsul axtar", "sr"), ("🧾 1C maya nəticəsi", "c1")],
+        [("🔍 Məhsul axtar", "sr"), ("➕ Məhsul əlavə et", "pa")],
+        [("🧾 1C maya nəticəsi", "c1"), ("📤 1C faylı yüklə", "c1f")],
         [("⚙️ Hesab", "acc")],
     ], mid)
 
@@ -4348,6 +4349,8 @@ def tg_text_input(conn, uid, chat_id, tg_id, text):
         tg_send(chat_id, "Mənfi dəyər olmaz.")
         return True
     TG_STATE.pop(tg_id, None)
+    if st["act"] == "add":
+        return tg_add_step(conn, uid, chat_id, tg_id, st, text) or True
     if st["act"] == "search":
         TG_STATE.pop(tg_id, None)
         q = text.strip()[:80]
@@ -4620,6 +4623,12 @@ def tg_callback(cq):
         if data == "c1":
             msg = get_setting("c1_msg", "") or "Hələ 1C yükləməsi olmayıb"
             return tg_show(chat_id, "🧾 1C maya faylı, son nəticə:\n" + msg[:800], [[("🏠 Menyu", "menu")]], mid)
+        if data == "pa":
+            TG_STATE[tg_id] = {"act": "add", "step": "code", "d": {}}
+            return tg_show(chat_id, "Birmarket məhsul kodunu yazın (məs. 2561146):", [[("❌ Ləğv et", "menu")]], mid)
+        if data == "c1f":
+            TG_STATE[tg_id] = {"act": "c1file"}
+            return tg_show(chat_id, "1C Excel faylını (.xlsx) bu çata göndərin:", [[("❌ Ləğv et", "menu")]], mid)
         if data == "sr":
             TG_STATE[tg_id] = {"act": "search"}
             return tg_show(chat_id, "Məhsulun adını, kodunu və ya barkodunu yazın:", [[("❌ Ləğv et", "menu")]], mid)
@@ -4637,10 +4646,95 @@ def tg_callback(cq):
     finally:
         conn.close()
 
+def tg_c1_upload(chat_id, doc):
+    name = doc.get("file_name") or "1c.xlsx"
+    if not name.lower().endswith(".xlsx"):
+        return tg_send(chat_id, "Yalnız .xlsx faylı qəbul olunur")
+    try:
+        info = requests.get(f"https://api.telegram.org/bot{TG_TOKEN}/getFile", params={"file_id": doc["file_id"]}, timeout=20).json()
+        path = info["result"]["file_path"]
+        raw = requests.get(f"https://api.telegram.org/file/bot{TG_TOKEN}/{path}", timeout=120).content
+    except Exception as e:
+        return tg_send(chat_id, f"Fayl Telegram-dan alınmadı: {str(e)[:150]}")
+    conn = get_db()
+    try:
+        uid = tg_owner_id(conn)
+    finally:
+        conn.close()
+    if uid is None:
+        return tg_send(chat_id, "Hesab tapılmadı")
+    threading.Thread(target=_bg_1c_import, args=(raw, name, uid), daemon=True).start()
+    tg_send(chat_id, "1C faylı arxa planda yüklənir. Nəticəni '🧾 1C maya nəticəsi' düyməsində görəcəksiniz.")
+
+def tg_add_run(chat_id, uid, d):
+    conn = get_db()
+    try:
+        sids = [str(r['id']) for r in conn.execute("SELECT id FROM stores_v2 WHERE user_id=? AND approved=1 AND bearer_token<>''", (uid,)).fetchall()]
+    finally:
+        conn.close()
+    if not sids:
+        return tg_send(chat_id, "Aktiv mağaza yoxdur")
+    pairs = [("code", d["code"]), ("qty", d["qty"]), ("price", d["price"]), ("cost", d["cost"]), ("margin", d["margin"]), ("margin_type", "azn")]
+    pairs += [("store_ids", x) for x in sids]
+    if d.get("barcode"):
+        pairs.append(("barcode", d["barcode"]))
+    try:
+        from werkzeug.datastructures import MultiDict
+        with app.test_request_context("/add-product-by-code", method="POST", data=MultiDict(pairs)):
+            session["user_id"] = uid
+            add_product_by_code()
+            msgs = [m for _, m in (session.get("_flashes") or [])]
+            session.pop("_flashes", None)
+        tg_send(chat_id, "➕ Məhsul əlavə etmə nəticəsi:\n" + ("\n".join(msgs) if msgs else "Tamamlandı"), [[("🏠 Menyu", "menu")]])
+    except Exception as e:
+        tg_send(chat_id, f"Məhsul əlavə olunmadı: {str(e)[:200]}", [[("🏠 Menyu", "menu")]])
+
+def tg_add_step(conn, uid, chat_id, tg_id, st, text):
+    step, d = st["step"], st["d"]
+    prompts = {"qty": "Anbar qalığını yazın (məs. 1000):", "price": "Satış qiymətini yazın (məs. 12.50):",
+               "cost": "Maya qiymətini yazın (məs. 8.20). Bilmirsinizsə - yazın:",
+               "margin": "Marja (₼) yazın (məs. 0.1). Standart üçün - yazın:",
+               "barcode": "Barkodu yazın. Yoxdursa - yazın:"}
+    order = ["code", "qty", "price", "cost", "margin", "barcode"]
+    val = text.strip()
+    if step == "code":
+        if not val.isdigit():
+            return tg_send(chat_id, "Kod yalnız rəqəmlərdən ibarət olmalıdır. Yenidən yazın:")
+        d["code"] = val
+    elif step in ("qty", "price"):
+        try:
+            num = float(val.replace(",", "."))
+        except ValueError:
+            return tg_send(chat_id, "Rəqəm yazın:")
+        d[step] = num
+    elif step == "cost":
+        d["cost"] = 0.0 if val == "-" else (float(val.replace(",", ".")) if val.replace(",", ".").replace(".", "", 1).isdigit() else None)
+        if d["cost"] is None:
+            return tg_send(chat_id, "Rəqəm yazın və ya - yazın:")
+    elif step == "margin":
+        d["margin"] = 0.1 if val == "-" else (float(val.replace(",", ".")) if val.replace(",", ".").replace(".", "", 1).isdigit() else None)
+        if d["margin"] is None:
+            return tg_send(chat_id, "Rəqəm yazın və ya - yazın:")
+    elif step == "barcode":
+        d["barcode"] = "" if val == "-" else re.sub(r"\D", "", val)[:32]
+    nxt = order.index(step) + 1
+    if nxt < len(order):
+        st["step"] = order[nxt]
+        return tg_show(chat_id, prompts[order[nxt]], [[("❌ Ləğv et", "menu")]])
+    TG_STATE.pop(tg_id, None)
+    tg_send(chat_id, "Məhsul əlavə olunur, bir az çəkə bilər...")
+    threading.Thread(target=tg_add_run, args=(chat_id, uid, dict(d)), daemon=True).start()
+
 def tg_handle(msg):
     chat_id = msg["chat"]["id"]
     tg_id = str(msg.get("from", {}).get("id", ""))
     text = (msg.get("text") or "").strip()
+    if msg.get("document") and tg_id in tg_admin_ids():
+        st = TG_STATE.get(tg_id) or {}
+        if st.get("act") == "c1file":
+            TG_STATE.pop(tg_id, None)
+            return tg_c1_upload(chat_id, msg["document"])
+        return tg_send(chat_id, "Fayl göndərmək üçün əvvəl menyudan '📤 1C faylı yüklə' seçin")
     if not text:
         return
     if text.split()[0].split("@")[0].lower() == "/id":

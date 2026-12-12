@@ -862,6 +862,8 @@ def notify_admin_new_request(bm_login, store_name):
     except Exception as e:
         print("Sorğu bildirişi göndərilmədi:", e)
 
+PENDING_PING = {}  # bm_login -> son bildiriş vaxtı (spam olmasın)
+
 def birmarket_login(bm_login, bm_password):
     """Müştəri girişi: şifrəni Birmarket yoxlayır. (user_id, mesaj) qaytarır."""
     res = login_and_sync_birmarket(bm_login, bm_password)
@@ -889,6 +891,13 @@ def birmarket_login(bm_login, bm_password):
     finally:
         conn.close()
     if not active:
+        if owner:
+            # artıq qeydiyyatda olan, hələ təsdiqlənməmiş müştəri yenidən daxil olmağa çalışır
+            now = time.time()
+            if now - PENDING_PING.get(bm_login, 0) > 1800:
+                PENDING_PING[bm_login] = now
+                tg_msg = f"🔁 Təsdiq gözləyən müştəri yenidən daxil olmağa çalışır\n\nMağaza: {res['store_name']}\nLogin: {bm_login}\n\nÖdənişi yoxlayıb təsdiqləyin."
+                threading.Thread(target=tg_notify_admins, args=(tg_msg, [[("👥 Müştərilər", "cls")]]), daemon=True).start()
         if not owner:
             threading.Thread(target=notify_admin_new_request, args=(bm_login, res["store_name"]), daemon=True).start()
             tg_msg = f"🆕 Yeni müştəri qeydiyyatı\n\nMağaza: {res['store_name']}\nLogin: {bm_login}\nTelefon: {phone}\n\nÖdəniş olunandan sonra təsdiqləyin."

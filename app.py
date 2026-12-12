@@ -4085,6 +4085,8 @@ def run_cycle(only_user=None):
         conn = get_db()
         try:
             today = datetime.now().strftime("%Y-%m-%d")
+            # admin hesabının mağazaları (Mağazalar bölməsindəkilər) bizim sayılır, rəqib deyil
+            admin_uuids = [r['merchant_uuid'] for r in conn.execute("SELECT s.merchant_uuid FROM stores_v2 s JOIN users u ON u.id = s.user_id WHERE u.role='admin' AND s.merchant_uuid<>''").fetchall()]
             users = conn.execute("SELECT * FROM users WHERE is_active=1 AND (role='admin' OR expires_at IS NULL OR expires_at >= ?)", (today,)).fetchall()
             for u in users:
                 if only_user and u['id'] != only_user:
@@ -4120,7 +4122,7 @@ def run_cycle(only_user=None):
                             conn.rollback()
                             errors.append(f"qalıq {st['id']}: {type(e).__name__}")
                 # eyni hesabdakı mağazalar bir-birinə rəqib sayılmır
-                own = [s['merchant_uuid'] for s in stores]
+                own = [s['merchant_uuid'] for s in stores] + admin_uuids
                 smap = {s['id']: s for s in stores if store_active(s, today)}
                 todo = [p for p in conn.execute("SELECT * FROM products_v2 WHERE user_id=? AND active=1 ORDER BY (cost_price > 0) DESC, id", (u['id'],)).fetchall() if p['store_id'] in smap]
                 # səhifələr paralel oxunur (DB yazışı yalnız ardıcıl olaraq edilir)
@@ -4151,6 +4153,8 @@ def run_cycle(only_user=None):
         finally:
             conn.close()
         set_loop_status(f"dövr bitdi: {checked} məhsul yoxlandı, {upd} qiymət dəyişdi" + (f". Xəta: {'; '.join(errors)[:300]}" if errors else ""))
+        if errors:
+            tg_alert_errors(errors)
     finally:
         cycle_lock.release()
     return upd
@@ -5211,6 +5215,89 @@ def telegram_set_webhook():
     return jsonify(tg_api("setWebhook", url=url, allowed_updates=["message", "callback_query"]) or {"ok": False})
 
 
+TG_ERR_SENT = {}
+
+def tg_alert_errors(errs):
+    """Xəta mesajları admin Telegram-a gedir. Eyni xəta 1 saatda bir dəfədən çox göndərilmir."""
+    now = time.time()
+    fresh = []
+    for e in errs:
+        key = re.sub(r"\d+", "#", str(e))[:120]
+        if now - TG_ERR_SENT.get(key, 0) > 3600:
+            TG_ERR_SENT[key] = now
+            fresh.append(str(e))
+    if fresh:
+        tg_notify_admins("⚠️ Xəta:\n" + "\n".join(f"• {x[:200]}" for x in fresh[:15]))
+
+def ensure_client_tg_cols():
+    """Müştərinin öz Telegram botu üçün sütunlar (token şifrələnmiş saxlanılır)."""
+    c = get_db()
+    try:
+        c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS tg_token TEXT DEFAULT ''")
+        c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS tg_chat_id TEXT DEFAULT ''")
+        c.commit()
+    finally:
+        c.close()
+
+def tg_call_token(token, method, **payload):
+    try:
+        r = requests.post(f"https://api.telegram.org/bot{token}/{method}", json=payload, timeout=15)
+        return r.json()
+    except Exception as e:
+        print("Müştəri Telegram xətası:", str(e)[:120])
+        return None
+
+CLIENT_ORDERS_SEEN = {}  # store id -> görülmüş sifariş id-ləri
+
+def order_watch_once(first_run):
+    """Müştərinin mağazasına yeni sifariş gələndə, müştərinin öz botuna bildiriş göndərir."""
+    conn = get_db()
+    try:
+        rows = conn.execute("""SELECT s.id, s.name, s.bearer_token, u.tg_token, u.tg_chat_id
+            FROM stores_v2 s JOIN users u ON u.id = s.user_id
+            WHERE u.role='client' AND u.tg_token<>'' AND u.tg_chat_id<>'' AND s.approved=1 AND s.bearer_token<>''
+            AND EXISTS (SELECT 1 FROM products_v2 p WHERE p.store_id = s.id)""").fetchall()
+        stores = [{"id": r["id"], "name": r["name"], "bearer_token": r["bearer_token"],
+                   "tg_token": r["tg_token"], "tg_chat_id": r["tg_chat_id"]} for r in rows]
+    finally:
+        conn.close()
+    for st in stores:
+        tok = dec(st["tg_token"]) or ""
+        if not tok:
+            continue
+        orders, _, err = fetch_orders(st, NEW_ORDER_STATES, 1, per_page=50)
+        if err:
+            tg_alert_errors([f"{st['name']}: yeni sifarişlər alınmadı ({str(err)[:80]})"])
+            continue
+        seen = CLIENT_ORDERS_SEEN.setdefault(st["id"], set())
+        new = [o for o in orders if str(o["id"]) not in seen]
+        seen.update(str(o["id"]) for o in orders)
+        if first_run:
+            continue
+        for o in new[:10]:
+            names = ", ".join(i.get("name", "") for i in (o.get("items") or []))[:200]
+            text = f"🛍 Yeni sifariş — {st['name']}\n#{o.get('number')}\n{names}\nMəbləğ: {o.get('total')}"
+            tg_call_token(tok, "sendMessage", chat_id=st["tg_chat_id"], text=text)
+
+@app.route('/client-telegram', methods=['POST'])
+@admin_required
+def client_telegram():
+    cid = request.form.get('cid', type=int)
+    tok = request.form.get('tg_token', '').strip()
+    chat = request.form.get('tg_chat_id', '').strip()
+    ensure_client_tg_cols()
+    conn = get_db()
+    try:
+        if cid and tok:
+            conn.execute("UPDATE users SET tg_token=? WHERE id=? AND role='client'", (enc(tok), cid))
+        if cid and chat:
+            conn.execute("UPDATE users SET tg_chat_id=? WHERE id=? AND role='client'", (chat, cid))
+        conn.commit()
+    finally:
+        conn.close()
+    flash("Müştərinin Telegram məlumatları saxlanıldı")
+    return redirect(url_for('index') + '#clients')
+
 def tg_notify_admins(text, rows=None):
     for cid in tg_admin_ids():
         try:
@@ -5231,6 +5318,7 @@ def chat_watch_once(first_run):
     for st in stores:
         items, err = fetch_bm_chats(st)
         if err:
+            tg_alert_errors([f"{st['name']}: söhbətlər alınmadı ({str(err)[:80]})"])
             continue
         for it in items:
             key = f"{it['date']}|{it['text'][:80]}"
@@ -5249,11 +5337,16 @@ def chat_watch_loop():
             chat_watch_once(first)
         except Exception as e:
             print("Chat izləmə xətası:", e)
+        try:
+            order_watch_once(first)
+        except Exception as e:
+            print("Sifariş izləmə xətası:", e)
         first = False
         time.sleep(CHAT_WATCH_EVERY)
 
 if __name__ == '__main__':
     start_auto_loop()
+    threading.Thread(target=ensure_client_tg_cols, daemon=True).start()
     if TG_TOKEN:
         threading.Thread(target=tg_setup_menu, daemon=True).start()
         if os.environ.get("CHAT_WATCH", "1") != "0":

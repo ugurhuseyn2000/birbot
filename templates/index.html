@@ -157,6 +157,16 @@
 <section class="tab card" id="tab-clients">
  <h2>Müştəri hesabları</h2>
  <p class="muted">Müştərilər birbot.patrul.llc ünvanından özləri qeydiyyatdan keçir. Ödənişi bankda gördükdən sonra “Ödənişi təsdiqlə +30g” basın — müştəri və onun bütün mağazaları 30 gün aktiv olur, sonra avtomatik deaktiv olur.</p>
+ <div class="card" style="margin:12px 0">
+  <h3>Müştərinin öz Telegram botu</h3>
+  <p class="muted">Bu müştərinin mağazasına yeni sifariş gələndə bildiriş məhz onun botuna gedəcək. Bot tokenini BotFather-dən alın, Chat ID-ni isə müştərinin botuna /start yazıb öyrənin. Token şifrələnmiş saxlanılır və yenidən göstərilmir.</p>
+  <form method="POST" action="/client-telegram" class="row">
+   <select name="cid" required>{% for c in clients %}<option value="{{ c['id'] }}">{{ c['username'] }}{% if c['tg_chat_id'] %} · bot var{% endif %}</option>{% endfor %}</select>
+   <input type="text" name="tg_token" placeholder="Bot tokeni (123456:ABC…)" autocomplete="off">
+   <input type="text" name="tg_chat_id" placeholder="Chat ID (məs. 123456789)" inputmode="numeric">
+   <button>Saxla</button>
+  </form>
+ </div>
  <div class="scroll" data-live="clients">
  {% if clients %}<table class="stcards">
   <thead><tr><th>Login</th><th>WhatsApp</th><th>Bitmə</th><th>Vəziyyət</th><th></th></tr></thead>

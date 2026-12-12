@@ -139,7 +139,7 @@ def init_db():
     if not _has_column(conn, "stores_v2", "expires_at"):
         conn.execute("ALTER TABLE stores_v2 ADD COLUMN IF NOT EXISTS expires_at TEXT")
     if cipher:
-        for st in conn.execute("SELECT id, bm_password FROM stores_v2").fetchall():
+        for st in conn.execute("SELECT s.id, s.bm_password FROM stores_v2 s WHERE EXISTS (SELECT 1 FROM products_v2 p WHERE p.store_id = s.id)").fetchall():
             if not st['bm_password'].startswith("enc:"):
                 conn.execute("UPDATE stores_v2 SET bm_password=? WHERE id=?", (enc(st['bm_password']), st['id']))
     conn.commit()
@@ -1496,7 +1496,7 @@ def snapshot_limits(st):
 def refresh_limits(only_missing=False):
     conn = get_db()
     today = datetime.now().strftime("%Y-%m-%d")
-    stores = conn.execute("SELECT * FROM stores_v2").fetchall()
+    stores = conn.execute("SELECT s.* FROM stores_v2 s WHERE EXISTS (SELECT 1 FROM products_v2 p WHERE p.store_id = s.id)").fetchall()
     for st in stores:
         if not st['bearer_token'] or not store_active(st, today):
             continue
@@ -3133,7 +3133,7 @@ rejected_passwords = set()
 def resync_stores():
     """Saatda bir: tokenlər, yeni məhsullar, ölçülər və taksit müddətləri yenilənir."""
     conn = get_db()
-    stores = conn.execute("SELECT s.* FROM stores_v2 s JOIN users u ON u.id = s.user_id WHERE u.is_active=1").fetchall()
+    stores = conn.execute("SELECT s.* FROM stores_v2 s JOIN users u ON u.id = s.user_id WHERE u.is_active=1 AND EXISTS (SELECT 1 FROM products_v2 p WHERE p.store_id = s.id)").fetchall()
     for st in stores:
         if (st['id'], st['bm_password']) in rejected_passwords:
             continue
@@ -3998,7 +3998,7 @@ def heal_store_tokens():
     today = datetime.now().strftime("%Y-%m-%d")
     conn = get_db()
     try:
-        stores = conn.execute("SELECT s.* FROM stores_v2 s JOIN users u ON u.id = s.user_id WHERE u.is_active=1").fetchall()
+        stores = conn.execute("SELECT s.* FROM stores_v2 s JOIN users u ON u.id = s.user_id WHERE u.is_active=1 AND EXISTS (SELECT 1 FROM products_v2 p WHERE p.store_id = s.id)").fetchall()
         for st in stores:
             if not st['bearer_token'] or not store_active(st, today):
                 continue
@@ -4069,7 +4069,7 @@ def run_cycle(only_user=None):
             for u in users:
                 if only_user and u['id'] != only_user:
                     continue
-                stores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (u['id'],)).fetchall()
+                stores = conn.execute("SELECT * FROM stores_v2 s WHERE user_id=? AND EXISTS (SELECT 1 FROM products_v2 p WHERE p.store_id = s.id)", (u['id'],)).fetchall()
                 for st in stores:
                     if st['bearer_token'] and store_active(st, today) and due(f"newprod-{st['id']}", 120):
                         try:
@@ -5205,7 +5205,7 @@ def chat_watch_once(first_run):
     conn = get_db()
     try:
         stores = [dict(r) for r in conn.execute(
-            "SELECT id, name, bearer_token FROM stores_v2 WHERE approved=1 AND bearer_token<>''").fetchall()]
+            "SELECT s.id, s.name, s.bearer_token FROM stores_v2 s WHERE s.approved=1 AND s.bearer_token<>'' AND EXISTS (SELECT 1 FROM products_v2 p WHERE p.store_id = s.id)").fetchall()]
     finally:
         conn.close()
     for st in stores:

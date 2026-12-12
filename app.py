@@ -4228,9 +4228,39 @@ def tg_api(method, **payload):
         print("Telegram xətası:", e)
         return None
 
+# Sol-aşağı "Menyu" düyməsindəki komandalar: (komanda, görünən ad, düymənin callback-i)
+TG_MENU_CMDS = [
+    ("yeni_sifarisler", "Yeni sifarişlər", "ov:new"),
+    ("qablasdirma", "Qablaşdırmada", "ov:packing"),
+    ("tehvile_hazir", "Təhvilə hazır", "ov:pickup"),
+    ("sohbetler", "Söhbətlər", "chats"),
+    ("bildirisler", "Bildirişlər", "notif"),
+    ("bazar", "Bazar araşdırması", "mk:month"),
+    ("analitika", "Analitika", "an:month"),
+    ("magazalar", "Mağazalar və məhsullar", "stores"),
+    ("magaza_veziyyeti", "Mağaza vəziyyəti", "sst"),
+    ("bot_statusu", "Bot statusu", "bs"),
+    ("dovru_baslat", "Dövrü başlat", "rn"),
+    ("mehsul_axtar", "Məhsul axtar", "sr"),
+    ("mehsul_elave", "Məhsul əlavə et", "pa"),
+    ("c1_maya", "1C maya nəticəsi", "c1"),
+    ("c1_fayl", "1C faylı yüklə", "c1f"),
+    ("magaza_elave", "Mağaza əlavə et", "sa"),
+    ("magaza_tesdiqle", "Mağaza təsdiqlə", "sap"),
+    ("magaza_sil", "Mağaza sil", "sd"),
+    ("tarif_yukle", "Tarif yüklə", "tf"),
+    ("sayt_ayarlari", "Sayt ayarları", "ss"),
+    ("musteriler", "Müştərilər", "cls"),
+    ("tedarukculer", "Tədarükçülər", "sup"),
+    ("hesab", "Hesab", "acc"),
+]
+TG_COMMANDS = {c: data for c, _, data in TG_MENU_CMDS}
+
 def tg_setup_menu():
-    # Chatın sol-aşağı "Menyu" düyməsi: bir toxunuşla /start (əsas menyu) açılır
-    tg_api("setMyCommands", commands=[{"command": "start", "description": "Əsas menyu"}])
+    # Chatın sol-aşağı "Menyu" düyməsində bütün funksiyalar komanda kimi görünür
+    cmds = [{"command": "start", "description": "Əsas menyu"}]
+    cmds += [{"command": c, "description": n} for c, n, _ in TG_MENU_CMDS]
+    tg_api("setMyCommands", commands=cmds)
     tg_api("setChatMenuButton", menu_button={"type": "commands"})
 
 def tg_kb(rows):
@@ -5100,6 +5130,12 @@ def tg_handle(msg):
         return tg_send(chat_id, f"İcazə yoxdur. Bu ID-ni TELEGRAM_ADMIN_IDS-ə əlavə edin: {tg_id}")
     if text.startswith("/"):
         TG_STATE.pop(tg_id, None)
+        cmd = text.split()[0][1:].split("@")[0].lower()
+        if cmd in TG_COMMANDS:
+            fake_cq = {"id": "cmd", "from": {"id": tg_id},
+                       "message": {"chat": {"id": chat_id}, "message_id": None},
+                       "data": TG_COMMANDS[cmd]}
+            return tg_callback(fake_cq)
         return tg_menu(chat_id)
     conn = get_db()
     try:

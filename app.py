@@ -3056,6 +3056,43 @@ def product_qty(pid):
     shown = int(new) if float(new).is_integer() else new
     return jsonify({"ok": True, "qty": shown})
 
+_manual_ok = False
+def ensure_manual_col():
+    """products_v2.manual_price: əl ilə yazılan satış qiyməti."""
+    global _manual_ok
+    if _manual_ok:
+        return
+    c = get_db()
+    try:
+        c.execute("SET lock_timeout = '30s'")
+        c.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS manual_price REAL DEFAULT 0")
+        c.commit()
+        _manual_ok = True
+    finally:
+        c.close()
+
+@app.route('/set-manual-price/<int:pid>', methods=['POST'])
+@login_required
+def set_manual_price(pid):
+    ensure_manual_col()
+    price = request.form.get('price', type=float) or 0
+    conn = get_db()
+    try:
+        p = conn.execute("SELECT min_allowed_price FROM products_v2 WHERE id=? AND user_id=?", (pid, session['user_id'])).fetchone()
+        if p and price <= 0:
+            conn.execute("UPDATE products_v2 SET manual_price=0 WHERE id=?", (pid,))
+            conn.commit()
+            flash("Əl ilə qiymət silindi, bot avtomatik işləyəcək")
+        elif p and price > float(p['min_allowed_price'] or 0):
+            conn.execute("UPDATE products_v2 SET manual_price=? WHERE id=?", (round(price, 2), pid))
+            conn.commit()
+            flash("Satış qiyməti yadda saxlanıldı")
+        elif p:
+            flash("Qiymət alt limitdən yuxarı olmalıdır")
+    finally:
+        conn.close()
+    return redirect(url_for('index') + '#products')
+
 @app.route('/update-product/<int:pid>', methods=['POST'])
 @login_required
 def update_product(pid):
@@ -3209,7 +3246,11 @@ def process_product(conn, p, st, own, info=None):
         return 0
     # rəqib varsa (bizim təklif səhifədə görünməsə belə) qiymət rəqibin 0.01 aşağısına düşür, alt limitdən aşağı getmir.
     # rəqib çıxanda (stok bitib / mağazadan atılıb) qiymət dərhal yuxarı qalxır
-    if lcomp:
+    manual = float(p.get('manual_price') or 0)
+    if manual > floor + 0.005:
+        # əl ilə yazılan qiymət: rəqib ondan aşağıdırsa alt limitə qədər rəqibin altına, yoxsa əl ilə yazılan qiymətə qayıdır
+        tp = max(round(lcomp - 0.01, 2), floor) if (lcomp and lcomp < manual) else round(manual, 2)
+    elif lcomp:
         tp = max(round(lcomp - 0.01, 2), floor)
     elif info["own_price"] and not info.get("error"):
         # rəqib yoxdur (səhifə uğurla oxunub): yalnız alt limitə yaxın (alt limit + 1 ₼-dan aşağı) məhsullar

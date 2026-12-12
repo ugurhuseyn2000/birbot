@@ -5439,6 +5439,36 @@ def chat_watch_once(first_run):
             tg_notify_admins(f"💬 Yeni mesaj — {it['store']}\nAlıcı: {it['buyer']}\n\n{it['text'][:500]}",
                              [[("💬 Söhbətlərə bax", "chats")]])
 
+def gh_fix_watch_once():
+    """GitHub-da bağlanan [bot-fix] tapşırıqlarını yoxlayır və hər biri üçün Telegram-a 'Düzəldildi' yazır (bir dəfə)."""
+    tok = get_github_token()
+    repo = os.environ.get("GITHUB_REPO", "ugurhuseyn2000/birbot")
+    if not tok:
+        return
+    r = requests.get(f"https://api.github.com/repos/{repo}/issues",
+                     params={"state": "closed", "per_page": 30},
+                     headers={"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"}, timeout=15)
+    if r.status_code != 200:
+        return
+    for it in r.json():
+        title = str(it.get("title") or "")
+        if "pull_request" in it or not title.startswith("[bot-fix]"):
+            continue
+        n = it["number"]
+        key = f"fix_done_{n}"
+        if get_setting(key, ""):
+            continue
+        save_settings_values({key: "1"})
+        tg_notify_admins(f"✅ Düzəldildi (#{n}). Əvvəlki xəta bağlandı.")
+
+def gh_fix_watch_loop():
+    while True:
+        try:
+            gh_fix_watch_once()
+        except Exception as e:
+            print("GitHub izləmə xətası:", e)
+        time.sleep(300)
+
 def chat_watch_loop():
     first = True
     while True:
@@ -5460,4 +5490,5 @@ if __name__ == '__main__':
         threading.Thread(target=tg_setup_menu, daemon=True).start()
         if os.environ.get("CHAT_WATCH", "1") != "0":
             threading.Thread(target=chat_watch_loop, daemon=True).start()
+        threading.Thread(target=gh_fix_watch_loop, daemon=True).start()
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)), threaded=True)

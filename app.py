@@ -4123,7 +4123,7 @@ def run_cycle(only_user=None):
 def set_loop_status(text):
     now = datetime.utcnow() + timedelta(hours=4)  # Bakı vaxtı
     try:
-        save_settings_values({"loop_status": f"{now:%d.%m %H:%M:%S} — {text}"})
+        save_settings_values({"loop_status": f"{now:%d.%m %H:%M:%S} — {text}", "loop_heartbeat": str(time.time())})
     except Exception as e:
         print("Status yazılmadı:", e)
 
@@ -4134,7 +4134,40 @@ def auto_loop():
             run_cycle()
         except Exception as e:
             set_loop_status(f"dövr xətası: {e}"[:300])
+        try:
+            save_settings_values({"loop_heartbeat": str(time.time())})
+        except Exception:
+            pass
         time.sleep(interval)
+
+AUTO_THREAD = {"t": None}
+
+def watchdog_loop():
+    """Hər bir neçə dəqiqədə botu yoxlayır: dövr dayanıbsa yenidən işə salır, xəta varsa Telegram-a yazır."""
+    last = {"text": ""}
+    while True:
+        time.sleep(int(os.environ.get("WATCHDOG_EVERY", 600)))
+        try:
+            problems = []
+            hb = float(get_setting("loop_heartbeat", "0") or 0)
+            if hb and time.time() - hb > 1800:
+                t = AUTO_THREAD.get("t")
+                if t is None or not t.is_alive():
+                    AUTO_THREAD["t"] = threading.Thread(target=auto_loop, daemon=True)
+                    AUTO_THREAD["t"].start()
+                    problems.append("Bot dövrü dayanmışdı, avtomatik yenidən işə salındı.")
+                else:
+                    problems.append("Bot 30 dəqiqədir yeni addım yazmır. Proses işləyir, amma donmuş ola bilər.")
+            st = get_setting("loop_status", "") or ""
+            if "xəta" in st.lower():
+                problems.append("Son status: " + st[:250])
+            text = "\n".join(problems)
+            if text and text != last["text"]:
+                for cid in tg_admin_ids():
+                    tg_send(cid, "⚠️ Bot nəzarəti:\n" + text)
+            last["text"] = text
+        except Exception as e:
+            print("Watchdog xətası:", e)
 
 def _bg_cycle(only_user):
     try:
@@ -4162,7 +4195,10 @@ loop_started = threading.Event()
 def start_auto_loop():
     if os.environ.get("AUTO_RUN", "1") != "0" and not loop_started.is_set():
         loop_started.set()
-        threading.Thread(target=auto_loop, daemon=True).start()
+        AUTO_THREAD["t"] = threading.Thread(target=auto_loop, daemon=True)
+        AUTO_THREAD["t"].start()
+        if os.environ.get("WATCHDOG", "1") != "0":
+            threading.Thread(target=watchdog_loop, daemon=True).start()
 
 @app.before_request
 def ensure_auto_loop():

@@ -2893,6 +2893,29 @@ def api_chat_send(sid, conv):
     except Exception as e:
         return jsonify({"ok": False, "msg": f"Göndərilmədi: {str(e)[:100]}"})
 
+@app.route('/api/products')
+@login_required
+def api_products():
+    """Yerli məhsul siyahısı (qalıq, əl ilə qiymət, alt limit) — Android idarəetmə ekranı üçün."""
+    ensure_manual_col()
+    user = current_user()
+    q = (request.args.get('q') or '').strip().lower()
+    conn = get_db()
+    rows = conn.execute("""SELECT p.id, p.name, p.qty, p.manual_price, p.min_allowed_price, p.offer_id, s.name AS store
+        FROM products_v2 p JOIN stores_v2 s ON s.id=p.store_id WHERE p.user_id=? ORDER BY p.name""", (user['id'],)).fetchall()
+    conn.close()
+    items = []
+    for r in rows:
+        name = r['name'] or ''
+        if q and q not in name.lower() and q not in str(r['offer_id'] or '').lower():
+            continue
+        items.append({
+            "id": r['id'], "name": name, "store": r['store'] or '',
+            "qty": float(r['qty'] or 0), "manual_price": float(r['manual_price'] or 0),
+            "min_price": float(r['min_allowed_price'] or 0),
+        })
+    return jsonify({"ok": True, "items": items[:300]})
+
 @app.route('/api/price-history/<int:pid>')
 @login_required
 def api_price_history(pid):

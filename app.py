@@ -4625,7 +4625,7 @@ def tg_callback(cq):
             return tg_show(chat_id, "🧾 1C maya faylı, son nəticə:\n" + msg[:800], [[("🏠 Menyu", "menu")]], mid)
         if data == "pa":
             TG_STATE[tg_id] = {"act": "add", "step": "code", "d": {}}
-            return tg_show(chat_id, "Birmarket məhsul kodunu yazın (məs. 2561146):", [[("❌ Ləğv et", "menu")]], mid)
+            return tg_show(chat_id, "Birmarket məhsul kodunu yazın. Bir neçə kod varsa boşluqla yazın (məs. 3156546 3156532). Eyni maya, qiymət və barkod hamısına tətbiq olunacaq:", [[("❌ Ləğv et", "menu")]], mid)
         if data == "c1f":
             TG_STATE[tg_id] = {"act": "c1file"}
             return tg_show(chat_id, "1C Excel faylını (.xlsx) bu çata göndərin:", [[("❌ Ləğv et", "menu")]], mid)
@@ -4674,20 +4674,23 @@ def tg_add_run(chat_id, uid, d):
         conn.close()
     if not sids:
         return tg_send(chat_id, "Aktiv mağaza yoxdur")
-    pairs = [("code", d["code"]), ("qty", d["qty"]), ("price", d["price"]), ("cost", d["cost"]), ("margin", d["margin"]), ("margin_type", "azn")]
-    pairs += [("store_ids", x) for x in sids]
-    if d.get("barcode"):
-        pairs.append(("barcode", d["barcode"]))
-    try:
-        from werkzeug.datastructures import MultiDict
-        with app.test_request_context("/add-product-by-code", method="POST", data=MultiDict(pairs)):
-            session["user_id"] = uid
-            add_product_by_code()
-            msgs = [m for _, m in (session.get("_flashes") or [])]
-            session.pop("_flashes", None)
-        tg_send(chat_id, "➕ Məhsul əlavə etmə nəticəsi:\n" + ("\n".join(msgs) if msgs else "Tamamlandı"), [[("🏠 Menyu", "menu")]])
-    except Exception as e:
-        tg_send(chat_id, f"Məhsul əlavə olunmadı: {str(e)[:200]}", [[("🏠 Menyu", "menu")]])
+    from werkzeug.datastructures import MultiDict
+    report = []
+    for code in d.get("codes") or [d["code"]]:
+        pairs = [("code", code), ("qty", d["qty"]), ("price", d["price"]), ("cost", d["cost"]), ("margin", d["margin"]), ("margin_type", "azn")]
+        pairs += [("store_ids", x) for x in sids]
+        if d.get("barcode"):
+            pairs.append(("barcode", d["barcode"]))
+        try:
+            with app.test_request_context("/add-product-by-code", method="POST", data=MultiDict(pairs)):
+                session["user_id"] = uid
+                add_product_by_code()
+                msgs = [m for _, m in (session.get("_flashes") or [])]
+                session.pop("_flashes", None)
+            report.append(f"{code}: " + (" | ".join(msgs) if msgs else "tamamlandı"))
+        except Exception as e:
+            report.append(f"{code}: xəta — {str(e)[:150]}")
+    tg_send(chat_id, "➕ Məhsul əlavə etmə nəticəsi:\n" + "\n".join(report), [[("🏠 Menyu", "menu")]])
 
 def tg_add_step(conn, uid, chat_id, tg_id, st, text):
     step, d = st["step"], st["d"]
@@ -4698,9 +4701,11 @@ def tg_add_step(conn, uid, chat_id, tg_id, st, text):
     order = ["code", "qty", "price", "cost", "margin", "barcode"]
     val = text.strip()
     if step == "code":
-        if not val.isdigit():
-            return tg_send(chat_id, "Kod yalnız rəqəmlərdən ibarət olmalıdır. Yenidən yazın:")
-        d["code"] = val
+        codes = [c for c in re.split(r"[\s,;]+", val) if c]
+        if not codes or not all(c.isdigit() for c in codes):
+            return tg_send(chat_id, "Kodlar yalnız rəqəmlərdən ibarət olmalıdır. Yenidən yazın:")
+        d["codes"] = codes
+        d["code"] = codes[0]
     elif step in ("qty", "price"):
         try:
             num = float(val.replace(",", "."))

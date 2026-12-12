@@ -2916,6 +2916,76 @@ def api_products():
         })
     return jsonify({"ok": True, "items": items[:300]})
 
+@app.route('/api/stores')
+@login_required
+def api_stores():
+    user = current_user()
+    today = (datetime.utcnow() + timedelta(hours=4)).strftime("%Y-%m-%d")
+    conn = get_db()
+    rows = conn.execute("SELECT id, name, approved, expires_at, bearer_token FROM stores_v2 WHERE user_id=? ORDER BY id", (user['id'],)).fetchall()
+    conn.close()
+    items = []
+    for r in rows:
+        exp = r['expires_at'] or ''
+        items.append({
+            "id": r['id'], "name": r['name'] or '', "approved": bool(r['approved']),
+            "expires_at": str(exp), "active": bool(r['approved']) and (not exp or str(exp) >= today),
+            "has_token": bool(r['bearer_token']),
+        })
+    return jsonify({"ok": True, "items": items})
+
+@app.route('/api/clients')
+@admin_required
+def api_clients():
+    conn = get_db()
+    rows = conn.execute("SELECT id, username, is_active, expires_at FROM users WHERE role='client' ORDER BY id").fetchall()
+    conn.close()
+    items = [{"id": r['id'], "username": r['username'] or '', "is_active": bool(r['is_active']),
+              "expires_at": str(r['expires_at'] or '')} for r in rows]
+    return jsonify({"ok": True, "items": items})
+
+@app.route('/api/market')
+@login_required
+def api_market():
+    user = current_user()
+    period = request.args.get('period', 'month')
+    if period not in ('day', 'week', 'month'):
+        period = 'month'
+    days = {'day': 1, 'week': 7, 'month': 30}[period]
+    store_id = request.args.get('store', type=int)
+    today = (datetime.utcnow() + timedelta(hours=4)).date()
+    start = today - timedelta(days=days - 1)
+    rows = orders_since(user, 31, store_id)
+    agg, tot = {}, {"qty": 0, "rev": 0.0, "orders": 0}
+    for o in rows:
+        if o.get("cancelled"):
+            continue
+        d = _baku(o)
+        if d is None or not (start <= d.date() <= today):
+            continue
+        tot["orders"] += 1
+        for i in o["items"]:
+            q = int(i["qty"] or 0)
+            pr = float(i["price"] or 0)
+            key = i["offer_id"] or i["name"]
+            a = agg.setdefault(key, {"name": i["name"], "qty": 0, "rev": 0.0, "pmin": None, "pmax": None, "stores": set()})
+            a["qty"] += q
+            a["rev"] += pr * q
+            a["pmin"] = pr if a["pmin"] is None else min(a["pmin"], pr)
+            a["pmax"] = pr if a["pmax"] is None else max(a["pmax"], pr)
+            a["stores"].add(o.get("store") or "")
+            tot["qty"] += q
+            tot["rev"] += pr * q
+    items = sorted(agg.values(), key=lambda a: (a["qty"], a["rev"]), reverse=True)[:20]
+    out = []
+    for a in items:
+        out.append({"name": a["name"], "qty": a["qty"], "rev": round(a["rev"], 2),
+                    "avg": round(a["rev"] / a["qty"], 2) if a["qty"] else 0,
+                    "pmin": a["pmin"] or 0, "pmax": a["pmax"] or 0,
+                    "stores": ", ".join(sorted(x for x in a["stores"] if x))})
+    tot["rev"] = round(tot["rev"], 2)
+    return jsonify({"ok": True, "period": period, "start": str(start), "today": str(today), "tot": tot, "items": out})
+
 @app.route('/api/price-history/<int:pid>')
 @login_required
 def api_price_history(pid):

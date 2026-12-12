@@ -182,7 +182,9 @@ td input{width:84px;padding:7px 9px}td select{padding:7px 4px}
  table.stcards td:first-child{display:block;text-align:left;font-size:15px;padding-top:0}
  table.stcards td:first-child::before{display:none}
  table.stcards td[data-label="Standart anbar"] form{width:100%;flex-wrap:wrap!important}
- table.stcards td[data-label="Standart anbar"] select{flex:1 1 auto;min-width:0;max-width:none!important;width:auto}
+ table.stcards td[data-label="Standart anbar"] select{flex:1 1 100%;width:100%;min-width:0;max-width:100%!important;text-overflow:ellipsis}
+ table.stcards td[data-label="Standart anbar"] button{flex:0 0 auto}
+ .scroll:has(> table.stcards){overflow:visible}
  table.stcards td .actions{justify-content:flex-end}
 }
 

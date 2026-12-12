@@ -319,6 +319,11 @@ function fillBarcode(v){
   fillCost(v);
 }
 // telefonun kamerası ilə barkod skan: tapdıqda onDone(kod) çağırılır
+function tkEye(b){var v=b.parentNode.querySelector('.tkval');var show=v.dataset.shown!=='1';v.dataset.shown=show?'1':'0';v.textContent=show?v.dataset.full:v.dataset.mask;}
+function tkCopy(b){var txt=b.parentNode.querySelector('.tkval').dataset.full;
+ function ok(){toast('Kopyalandı')}
+ function fb(){var ta=document.createElement('textarea');ta.value=txt;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();try{document.execCommand('copy');ok()}catch(e){alert('Kopyalanmadı')}ta.remove()}
+ if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(txt).then(ok,fb)}else{fb()}}
 function toast(msg){
   let t=document.getElementById('toastbox');
   if(!t){t=document.createElement('div');t.id='toastbox';t.style.cssText='position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px 14px;z-index:999;max-width:92%;font-size:14px';document.body.appendChild(t)}

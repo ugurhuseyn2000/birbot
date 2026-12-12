@@ -4175,11 +4175,22 @@ def run_cycle(only_user=None):
                 for st in stores:
                     if st['bearer_token'] and store_active(st, today) and due(f"newprod-{st['id']}", 120):
                         try:
-                            add_new_products(st, conn)
-                            conn.commit()
+                            try:
+                                add_new_products(st, conn)
+                                conn.commit()
+                            except Exception as e:
+                                conn.rollback()
+                                if "401" not in str(e) or not due(f"relogin-new-{st['id']}", 600):
+                                    raise
+                                tok = refresh_store_token(st)
+                                if not tok:
+                                    raise
+                                st['bearer_token'] = tok
+                                add_new_products(st, conn)
+                                conn.commit()
                         except Exception as e:
                             conn.rollback()
-                            errors.append(f"yeni məhsul {st['id']}: {type(e).__name__}")
+                            errors.append(f"yeni məhsul {st['id']}: {type(e).__name__} {str(e)[:80]}")
                     if st['bearer_token'] and store_active(st, today) and due(f"copy-{st['id']}", 120):
                         src = next((x for x in stores if 'patrul' in (x['name'] or '').lower()), None)
                         if src is not None and src['id'] != st['id']:
@@ -4210,11 +4221,22 @@ def run_cycle(only_user=None):
                             errors.append(f"avto qəbul {st['id']}: {type(e).__name__}")
                     if st['bearer_token'] and due(f"stock-{st['id']}", 60):
                         try:
-                            refresh_stock(st, st['bearer_token'], conn)
-                            conn.commit()
+                            try:
+                                refresh_stock(st, st['bearer_token'], conn)
+                                conn.commit()
+                            except Exception as e:
+                                conn.rollback()
+                                if "401" not in str(e) or not due(f"relogin-stock-{st['id']}", 600):
+                                    raise
+                                tok = refresh_store_token(st)
+                                if not tok:
+                                    raise
+                                st['bearer_token'] = tok
+                                refresh_stock(st, tok, conn)
+                                conn.commit()
                         except Exception as e:
                             conn.rollback()
-                            errors.append(f"qalıq {st['id']}: {type(e).__name__}")
+                            errors.append(f"qalıq {st['id']}: {type(e).__name__} {str(e)[:80]}")
                 # eyni hesabdakı mağazalar bir-birinə rəqib sayılmır
                 own = [s['merchant_uuid'] for s in stores] + admin_uuids
                 smap = {s['id']: s for s in stores if store_active(s, today)}

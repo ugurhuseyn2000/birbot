@@ -2809,6 +2809,90 @@ def chats_page():
     return render_template("chats.html", site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"),
         items=items, errors=errors, active="chats")
 
+@app.route('/api/notifications')
+@login_required
+def api_notifications():
+    user = current_user()
+    conn = get_db()
+    stores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (user['id'],)).fetchall()
+    conn.close()
+    today = datetime.now().strftime("%Y-%m-%d")
+    stores = [st for st in stores if store_active(st, today)]
+    items, errors = [], []
+    if stores:
+        with ThreadPoolExecutor(max_workers=min(len(stores), 3)) as pool:
+            for st, (found, error) in zip(stores, pool.map(fetch_bm_notifications, stores)):
+                items.extend(found)
+                if error:
+                    errors.append(f"{st['name']}: {error}")
+    items.sort(key=lambda n: n["date"] or "", reverse=True)
+    return jsonify({"items": items, "errors": errors})
+
+@app.route('/api/chats')
+@login_required
+def api_chats():
+    user = current_user()
+    conn = get_db()
+    stores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (user['id'],)).fetchall()
+    conn.close()
+    today = datetime.now().strftime("%Y-%m-%d")
+    stores = [st for st in stores if store_active(st, today)]
+    items, errors = [], []
+    if stores:
+        with ThreadPoolExecutor(max_workers=min(len(stores), 3)) as pool:
+            for st, (found, error) in zip(stores, pool.map(fetch_bm_chats_healed, stores)):
+                items.extend(found)
+                if error:
+                    errors.append(f"{st['name']}: {error}")
+    items.sort(key=lambda c: (c["unread"], c["date"] or ""), reverse=True)
+    return jsonify({"items": items, "errors": errors})
+
+@app.route('/api/chat/<int:sid>/<conv>')
+@login_required
+def api_chat(sid, conv):
+    if not re.fullmatch(r'[0-9a-fA-F-]{36}', conv or ""):
+        abort(404)
+    user = current_user()
+    conn = get_db()
+    st = conn.execute("SELECT * FROM stores_v2 WHERE id=? AND user_id=?", (sid, user['id'])).fetchone()
+    conn.close()
+    if not st or not st['bearer_token']:
+        abort(404)
+    msgs, err = fetch_chat_messages(st, conv)
+    if msgs and any(m.get("sender_type") == "CUSTOMER" for m in msgs):
+        try:
+            mark_chat_read(st, conv, max(m.get("seq") or 0 for m in msgs))
+        except Exception:
+            pass
+    out = []
+    for m in msgs:
+        out.append({
+            "mine": m.get("sender_type") == "SUPPLIER",
+            "body": m.get("body") or ("[" + (m.get("kind") or "mesaj") + "]"),
+            "time": baku_time(m.get("created_at")),
+        })
+    return jsonify({"store": st['name'], "msgs": out, "errors": [err] if err else []})
+
+@app.route('/api/chat/<int:sid>/<conv>/send', methods=['POST'])
+@login_required
+def api_chat_send(sid, conv):
+    if not re.fullmatch(r'[0-9a-fA-F-]{36}', conv or ""):
+        abort(404)
+    user = current_user()
+    conn = get_db()
+    st = conn.execute("SELECT * FROM stores_v2 WHERE id=? AND user_id=?", (sid, user['id'])).fetchone()
+    conn.close()
+    if not st or not st['bearer_token']:
+        abort(404)
+    text = (request.form.get('body') or (request.get_json(silent=True) or {}).get('body') or '').strip()[:1000]
+    if not text:
+        return jsonify({"ok": False, "msg": "Mesaj boşdur."})
+    try:
+        send_chat_message(st, conv, text)
+        return jsonify({"ok": True, "msg": "Mesaj göndərildi."})
+    except Exception as e:
+        return jsonify({"ok": False, "msg": f"Göndərilmədi: {str(e)[:100]}"})
+
 @app.route('/api/price-history/<int:pid>')
 @login_required
 def api_price_history(pid):

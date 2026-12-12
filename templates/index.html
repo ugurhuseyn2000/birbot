@@ -144,8 +144,9 @@
    <td data-label="Vəziyyət">{% if not s['approved'] %}<span class="badge wait">Təsdiq gözləyir</span>{% elif s['expires_at'] and s['expires_at'] < today %}<span class="badge bad">Abunəlik bitib</span>{% elif store_limit(s['id']).get('paused') %}<span class="badge bad">Deaktiv · limit</span>{% else %}<span class="badge ok">Aktiv{% if s['expires_at'] %} · {{ s['expires_at'] }}{% endif %}</span>{% endif %}</td>
    <td data-label="Reytinq">{% set L = store_limit(s['id']) %}{% if L and L.get('rating') %}{% set z = rating_zone(L['rating']) %}<b style="color:{{ z[0] }}">{{ L['rating'] }}%</b> <span class="muted">· {{ z[1] }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
    <td data-label="Bu gün sifariş limiti">{% if L and L.get('limit') is not none %}<b>{{ L['count'] }} / {{ L['limit'] }}</b> <span class="muted" style="{% if L['count'] >= L['limit'] %}color:var(--red){% endif %}">{% if L['count'] >= L['limit'] %}Limit bitib{% else %}Limit açıqdır{% endif %}</span>{% elif L and L.get('limit_error') %}<span class="muted">{{ L['limit_error'] }}</span>{% else %}<span class="muted">Məlumat gözlənilir (hər 10 dəqiqədə yenilənir)</span>{% endif %}</td>
-   <td data-label="Standart anbar">{% if s['approved'] %}<form method="POST" action="/store/{{ s['id'] }}/warehouse" class="actions" style="flex-wrap:nowrap"><select name="warehouse_id" class="whsel" data-store="{{ s['id'] }}" style="max-width:260px"><option value="">Yüklənir…</option></select><button class="ghost small">Saxla</button></form>{% endif %}</td>
-   <td><div class="actions" style="justify-content:flex-end">
+   <td data-label="Standart anbar">{% if s['approved'] %}<form id="whf{{ s['id'] }}" method="POST" action="/store/{{ s['id'] }}/warehouse" class="whform"><select name="warehouse_id" class="whsel" data-store="{{ s['id'] }}"><option value="">Yüklənir…</option></select></form>{% endif %}</td>
+   <td class="acts"><div class="actions" style="justify-content:flex-end">
+    {% if s['approved'] %}<button type="submit" form="whf{{ s['id'] }}" class="ghost small">Saxla</button>{% endif %}
     <form method="POST" action="/delete-store/{{ s['id'] }}" data-confirm="Mağaza və məhsulları silinsin?"><button class="danger small">Sil</button></form>
    </div></td></tr>{% endfor %}
   </tbody>

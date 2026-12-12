@@ -3379,6 +3379,21 @@ def create_offer(dst, pid, src_offer, attr, prefix):
         raise RuntimeError(f"məhsul yaradılmadı HTTP {r.status_code}")
     return str(((r.json() or {}).get("data") or {}).get("id") or "")
 
+def refresh_store_token(st):
+    """Mağazanın tokenini saxlanmış parolla yenidən alır və bazaya yazır. Alınmasa None qaytarır."""
+    if (st['id'], st['bm_password']) in rejected_passwords:
+        return None
+    res = login_and_sync_birmarket(st['bm_login'], dec(st['bm_password']))
+    if not res["ok"]:
+        return None
+    c = get_db()
+    try:
+        c.execute("UPDATE stores_v2 SET bearer_token=? WHERE id=?", (res["token"], st['id']))
+        c.commit()
+    finally:
+        c.close()
+    return res["token"]
+
 def copy_source_products(src, dst, conn, limit=10):
     """Mənbə mağazadakı (Patrul) məhsulların dst mağazada olmayanlarını yaradır. Dövrdə ən çox `limit` ədəd."""
     if src['id'] == dst['id'] or not src['bearer_token'] or not dst['bearer_token']:
@@ -4173,7 +4188,21 @@ def run_cycle(only_user=None):
                                 conn.commit()
                             except Exception as e:
                                 conn.rollback()
-                                errors.append(f"məhsul kopyalama {st['id']}: {str(e)[:80]}")
+                                if "401" in str(e) and due(f"relogin-copy-{st['id']}", 600):
+                                    # köhnə token: hər iki mağazanı saxlanmış parolla yenidən daxil edib bir dəfə təkrar cəhd
+                                    for x in (src, st):
+                                        tok = refresh_store_token(x)
+                                        if tok:
+                                            x['bearer_token'] = tok
+                                    try:
+                                        copy_source_products(src, st, conn)
+                                        conn.commit()
+                                        e = None
+                                    except Exception as e2:
+                                        conn.rollback()
+                                        e = e2
+                                if e is not None:
+                                    errors.append(f"məhsul kopyalama {st['id']}: {str(e)[:80]}")
                     if st['bearer_token'] and store_active(st, today) and not store_limits(st['id']).get('paused') and due(f"auto-{st['id']}", 60):
                         try:
                             auto_accept_store(st)

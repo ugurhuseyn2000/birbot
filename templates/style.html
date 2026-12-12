@@ -171,6 +171,21 @@ td input{width:84px;padding:7px 9px}td select{padding:7px 4px}
  .kpi b{font-size:28px}
 }
 
+/* ---- mağaza siyahısı: kiçik ekranda hər mağaza ayrı kart ---- */
+@media (max-width:760px){
+ table.stcards thead{display:none}
+ table.stcards,table.stcards tbody{display:block;width:100%}
+ table.stcards tr{display:block;background:var(--soft);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin-bottom:10px}
+ table.stcards td{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:7px 0;border:0;white-space:normal;text-align:right;min-width:0}
+ table.stcards td:empty{display:none}
+ table.stcards td::before{content:attr(data-label);color:var(--muted);font-size:12px;font-weight:600;text-align:left;flex:0 0 auto}
+ table.stcards td:first-child{display:block;text-align:left;font-size:15px;padding-top:0}
+ table.stcards td:first-child::before{display:none}
+ table.stcards td[data-label="Standart anbar"] form{width:100%;flex-wrap:wrap!important}
+ table.stcards td[data-label="Standart anbar"] select{flex:1 1 auto;min-width:0;max-width:none!important;width:auto}
+ table.stcards td .actions{justify-content:flex-end}
+}
+
 /* ---- məhsul cədvəli: kiçik ekran = kart, böyük ekran = sığan cədvəl ---- */
 @media (max-width:1699px){
  .products thead{display:none}

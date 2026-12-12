@@ -177,8 +177,6 @@
  <div class="card"><h2>Platforma və bildirişlər</h2>
   <form method="POST" action="/save-settings" class="row">
    <input type="text" name="site_name" value="{{ site_name }}" placeholder="Botun adı">
-   <input type="email" name="admin_email" value="{{ admin_email }}" placeholder="Sizin Gmail">
-   <input type="password" name="smtp_pass" autocomplete="new-password" placeholder="{% if has_smtp %}Gmail App Password saxlanılıb{% else %}Gmail App Password{% endif %}">
    <button>Yadda saxla</button>
   </form>
   <div class="muted">Tarif yoxlanışı: {{ tariff_status }}</div>

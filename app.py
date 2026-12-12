@@ -2832,9 +2832,7 @@ def orders_page():
 @admin_required
 def save_settings():
     conn = get_db()
-    for k in ['site_name', 'admin_email', 'smtp_pass']:
-        if k == 'smtp_pass' and not request.form.get(k, '').strip():
-            continue
+    for k in ['site_name']:  # e-poçt və Gmail parolu forması silinib, onlar dəyişdirilmir
         conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value", (k, request.form.get(k, '').strip()))
     conn.commit()
     conn.close()

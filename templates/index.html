@@ -189,7 +189,7 @@
   </form>
   <div class="muted">Tarif yoxlanışı: {{ tariff_status }}</div>
  </div>
- <div class="card"><h2>GitHub tokeni (🛠 Düzəlt üçün)</h2>
+ <div class="card"><h2>Tokenlər</h2>
   {% if admin_tokens %}
   <div class="tklist">
   {% for tk in admin_tokens %}
@@ -205,7 +205,7 @@
   <div class="muted">Hələ token saxlanılmayıb.</div>
   {% endif %}
   <form method="POST" action="/github-token" class="ghform">
-   <label class="muted" style="font-size:13px">Yeni token (köhnəsini əvəz edir)</label>
+   <label class="muted" style="font-size:13px">Yeni GitHub tokeni (Düzəlt üçün, köhnəsini əvəz edir)</label>
    <input type="password" name="github_token" placeholder="github_pat_…" autocomplete="off">
    <button>Yadda saxla</button>
   </form>

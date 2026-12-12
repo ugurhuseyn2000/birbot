@@ -40,7 +40,7 @@
 
 <section class="tab" id="tab-dashboard">
  <div class="hello">
-  <div><h1>Xoş gəldiniz, {{ user['username'] }} 👋</h1><p class="muted">Satış, gəlir və qiymət botunun ümumi icmalı.</p></div>
+  <div><h1>Xoş gəldiniz, {{ stores[0]['name'] if stores else user['username'] }} 👋</h1><p class="muted">Satış, gəlir və qiymət botunun ümumi icmalı.</p></div>
   <a class="btn ghost" href="/export/report.xlsx">⬆ Hesabatı yüklə</a>
  </div>
 
@@ -96,7 +96,7 @@
    <span><em style="display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--red);margin-right:6px"></em>Xəta <b>{{ status_counts.err }}</b></span>
    <span class="muted">Məhsul: {{ products|length }} · Rəqibi olan: {{ products|selectattr('competitor_price')|list|length }} · Maya yazılmayıb: {{ status_counts.nocost }}</span>
   </div>
-  {% else %}<div class="empty">Hələ məhsul yoxdur. “Mağazalar” bölməsindən mağazanızı qoşun.</div>{% endif %}
+  {% else %}<div class="empty">{% if stores %}<b>{{ stores[0]['name'] }}</b> mağazasında hələ aktiv məhsul yoxdur. Birmarket-də məhsullar aktiv olduqdan sonra “Mağazalar” bölməsində <b>Sinxronlaşdır</b> basın.{% else %}Hələ məhsul yoxdur. “Mağazalar” bölməsindən mağazanızı qoşun.{% endif %}</div>{% endif %}
  </div>
 </section>
 
@@ -126,7 +126,7 @@
   {% endfor %}
   </tbody>
  </table>
- {% else %}<div class="empty">Hələ məhsul yoxdur. “Mağazalar” bölməsindən mağazanızı qoşun.</div>{% endif %}
+ {% else %}<div class="empty">{% if stores %}<b>{{ stores[0]['name'] }}</b> mağazasında hələ aktiv məhsul yoxdur. Birmarket-də məhsullar aktiv olduqdan sonra “Mağazalar” bölməsində <b>Sinxronlaşdır</b> basın.{% else %}Hələ məhsul yoxdur. “Mağazalar” bölməsindən mağazanızı qoşun.{% endif %}</div>{% endif %}
  </div>
 </section>
 

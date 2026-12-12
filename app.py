@@ -5239,15 +5239,28 @@ def tg_alert_errors(errs):
             rows = None
         tg_notify_admins(text, rows)
 
+def get_github_token():
+    """GitHub tokeni: əvvəl serverin env dəyişəni, yoxdursa admin panelində saxlanmış (şifrəli) token."""
+    return os.environ.get("GITHUB_TOKEN", "") or dec(get_setting("github_token_enc", "") or "")
+
+@app.route('/github-token', methods=['POST'])
+@admin_required
+def github_token_save():
+    tok = request.form.get('github_token', '').strip()
+    if tok:
+        save_settings_values({"github_token_enc": enc(tok)})
+        flash("GitHub tokeni saxlanıldı")
+    return redirect(url_for('index') + '#settings')
+
 def tg_fix_request(chat_id, fid):
     """'Düzəlt' düyməsi: xəta mətni GitHub-da issue kimi açılır. Kod burada dəyişmir."""
-    token = os.environ.get("GITHUB_TOKEN", "")
+    token = get_github_token()
     repo = os.environ.get("GITHUB_REPO", "ugurhuseyn2000/birbot")
     text = get_setting(f"fix_{fid}", "")
     if not text:
         return tg_send(chat_id, "Bu xəta artıq göndərilib və ya tapılmadı.")
     if not token:
-        return tg_send(chat_id, "GITHUB_TOKEN serverdə təyin olunmayıb, tapşırıq göndərilmədi.")
+        return tg_send(chat_id, "GitHub tokeni təyin olunmayıb (admin panel → Ayarlar), tapşırıq göndərilmədi.")
     try:
         r = requests.post(f"https://api.github.com/repos/{repo}/issues",
                           headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},

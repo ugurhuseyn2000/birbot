@@ -25,7 +25,7 @@
    <button type="button" class="ghost icon" id="theme" aria-label="İşıqlı və tünd rejim" title="İşıqlı / tünd rejim">🌓</button>
   </div>
   {% if nav_user %}<div class="fuser">
-   <div class="who"><span class="avatar">{{ nav_user['username'][:1]|upper }}</span><span>{{ nav_user['username'] }}</span></div>
+   <div class="who"><span class="avatar">{{ nav_user['display'][:1]|upper }}</span><span>{{ nav_user['display'] }}</span></div>
    <a class="btn ghost small" href="/logout">Çıxış</a>
   </div>{% endif %}
  </div>

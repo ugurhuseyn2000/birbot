@@ -891,6 +891,8 @@ def birmarket_login(bm_login, bm_password):
     if not active:
         if not owner:
             threading.Thread(target=notify_admin_new_request, args=(bm_login, res["store_name"]), daemon=True).start()
+            tg_msg = f"🆕 Yeni müştəri qeydiyyatı\n\nMağaza: {res['store_name']}\nLogin: {bm_login}\nTelefon: {phone}\n\nÖdəniş olunandan sonra təsdiqləyin."
+            threading.Thread(target=tg_notify_admins, args=(tg_msg, [[("👥 Müştərilər", "cls")]]), daemon=True).start()
         return None, inactive_message(owner or {})
     return uid, ""
 
@@ -5176,8 +5178,51 @@ def telegram_set_webhook():
     return jsonify(tg_api("setWebhook", url=url, allowed_updates=["message", "callback_query"]) or {"ok": False})
 
 
+def tg_notify_admins(text, rows=None):
+    for cid in tg_admin_ids():
+        try:
+            tg_send(cid, text, rows)
+        except Exception as e:
+            print("Telegram bildiriş xətası:", e)
+
+CHAT_SEEN = {}  # (sid, conv) -> son görülən mesajın açarı
+CHAT_WATCH_EVERY = int(os.environ.get("CHAT_WATCH_EVERY", "120"))
+
+def chat_watch_once(first_run):
+    conn = get_db()
+    try:
+        stores = [dict(r) for r in conn.execute(
+            "SELECT id, name, bearer_token FROM stores_v2 WHERE approved=1 AND bearer_token<>''").fetchall()]
+    finally:
+        conn.close()
+    for st in stores:
+        items, err = fetch_bm_chats(st)
+        if err:
+            continue
+        for it in items:
+            key = f"{it['date']}|{it['text'][:80]}"
+            k = (st["id"], it["conv"])
+            prev = CHAT_SEEN.get(k)
+            CHAT_SEEN[k] = key
+            if first_run or prev == key or not it["unread"]:
+                continue
+            tg_notify_admins(f"💬 Yeni mesaj — {it['store']}\nAlıcı: {it['buyer']}\n\n{it['text'][:500]}",
+                             [[("💬 Söhbətlərə bax", "chats")]])
+
+def chat_watch_loop():
+    first = True
+    while True:
+        try:
+            chat_watch_once(first)
+        except Exception as e:
+            print("Chat izləmə xətası:", e)
+        first = False
+        time.sleep(CHAT_WATCH_EVERY)
+
 if __name__ == '__main__':
     start_auto_loop()
     if TG_TOKEN:
         threading.Thread(target=tg_setup_menu, daemon=True).start()
+        if os.environ.get("CHAT_WATCH", "1") != "0":
+            threading.Thread(target=chat_watch_loop, daemon=True).start()
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)), threaded=True)

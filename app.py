@@ -4995,6 +4995,42 @@ def tg_send_file(chat_id, data, filename, caption=""):
     except Exception as e:
         print("sendDocument xətası:", e)
 
+def decode_barcode(raw):
+    """Şəkildəki barkodu oxuyur (OpenCV). Tapılmasa və ya kitabxana yoxdursa boş string qaytarır."""
+    try:
+        import cv2
+        import numpy as np
+        img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            return ""
+        det = cv2.barcode_BarcodeDetector()
+        _, decoded, _, _ = det.detectAndDecode(img)
+        codes = [d for d in (decoded or []) if d]
+        return codes[0] if codes else ""
+    except Exception as e:
+        print("Barkod oxunmadı:", e)
+        return ""
+
+def tg_barcode_search(chat_id, uid, code):
+    conn = get_db()
+    try:
+        rows = conn.execute("SELECT id, name FROM products_v2 WHERE user_id=? AND barcode=? LIMIT 5", (uid, code)).fetchall()
+    finally:
+        conn.close()
+    kb = [[(f"📦 {r['name'][:34]}", f"pr:{r['id']}")] for r in rows]
+    try:
+        with app.test_request_context('/product-search', query_string={'q': code}):
+            session['user_id'] = uid
+            items = (product_search().get_json() or {}).get('items') or []
+    except Exception as e:
+        items = []
+        print("Barkod axtarış xətası:", e)
+    kb += [[(f"➕ {it['id']} | {str(it['name'])[:30]}", f"pac:{it['id']}")] for it in items[:6]]
+    if not kb:
+        return tg_send(chat_id, f"{code} barkodu üzrə məhsul tapılmadı", [[("🏠 Menyu", "menu")]])
+    kb.append([("🏠 Menyu", "menu")])
+    tg_send(chat_id, f"Barkod: {code}. Nəticələr:", kb)
+
 def tg_photo_search(chat_id, file_id):
     tg_send(chat_id, "Şəkil tanınır...")
     try:
@@ -5010,6 +5046,9 @@ def tg_photo_search(chat_id, file_id):
     if uid is None:
         return tg_send(chat_id, "Hesab tapılmadı")
     def _run():
+        code = decode_barcode(raw)
+        if code:
+            return tg_barcode_search(chat_id, uid, code)
         try:
             with app.test_request_context('/product-identify', method='POST',
                                           data={'photo': (io.BytesIO(raw), 'photo.jpg')}, content_type='multipart/form-data'):

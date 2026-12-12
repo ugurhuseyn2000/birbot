@@ -7,3 +7,4 @@ playwright
 cryptography
 reportlab
 pypdf
+opencv-python-headless

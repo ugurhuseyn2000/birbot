@@ -4732,6 +4732,8 @@ def tg_callback(cq):
     TG_STATE.pop(tg_id, None)
     data = cq.get("data", "")
     parts = data.split(":")
+    if parts[0] == "fix" and len(parts) > 1:
+        return tg_fix_request(chat_id, parts[1])
     conn = get_db()
     try:
         uid = tg_owner_id(conn)
@@ -5227,7 +5229,36 @@ def tg_alert_errors(errs):
             TG_ERR_SENT[key] = now
             fresh.append(str(e))
     if fresh:
-        tg_notify_admins("⚠️ Xəta:\n" + "\n".join(f"• {x[:200]}" for x in fresh[:15]))
+        text = "⚠️ Xəta:\n" + "\n".join(f"• {x[:200]}" for x in fresh[:15])
+        fid = os.urandom(4).hex()
+        try:
+            save_settings_values({f"fix_{fid}": text[:1500]})
+            rows = [[("🛠 Düzəlt", f"fix:{fid}")]]
+        except Exception as e:
+            print("Xəta mətni saxlanmadı:", e)
+            rows = None
+        tg_notify_admins(text, rows)
+
+def tg_fix_request(chat_id, fid):
+    """'Düzəlt' düyməsi: xəta mətni GitHub-da issue kimi açılır. Kod burada dəyişmir."""
+    token = os.environ.get("GITHUB_TOKEN", "")
+    repo = os.environ.get("GITHUB_REPO", "ugurhuseyn2000/birbot")
+    text = get_setting(f"fix_{fid}", "")
+    if not text:
+        return tg_send(chat_id, "Bu xəta artıq göndərilib və ya tapılmadı.")
+    if not token:
+        return tg_send(chat_id, "GITHUB_TOKEN serverdə təyin olunmayıb, tapşırıq göndərilmədi.")
+    try:
+        r = requests.post(f"https://api.github.com/repos/{repo}/issues",
+                          headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+                          json={"title": "[bot-fix] Telegram xəta bildirişi", "body": text + "\n\n(Telegram 'Düzəlt' düyməsi ilə yaradılıb)"},
+                          timeout=15)
+    except Exception as e:
+        return tg_send(chat_id, f"Tapşırıq göndərilmədi: {str(e)[:100]}")
+    if r.status_code in (200, 201):
+        save_settings_values({f"fix_{fid}": ""})
+        return tg_send(chat_id, f"✅ Düzəliş tapşırığı yaradıldı (#{r.json().get('number')}). Baxıb düzəldəcəyəm.")
+    return tg_send(chat_id, f"Tapşırıq göndərilmədi (GitHub HTTP {r.status_code}).")
 
 def ensure_client_tg_cols():
     """Müştərinin öz Telegram botu üçün sütunlar (token şifrələnmiş saxlanılır)."""

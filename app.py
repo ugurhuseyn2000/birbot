@@ -2986,6 +2986,11 @@ def api_market():
     tot["rev"] = round(tot["rev"], 2)
     return jsonify({"ok": True, "period": period, "start": str(start), "today": str(today), "tot": tot, "items": out})
 
+@app.route('/api/settings')
+@admin_required
+def api_settings():
+    return jsonify({"ok": True, "site_name": get_setting("site_name", "")})
+
 @app.route('/api/price-history/<int:pid>')
 @login_required
 def api_price_history(pid):

@@ -4397,7 +4397,19 @@ def tg_text_input(conn, uid, chat_id, tg_id, text):
             WHERE user_id=? AND (name ILIKE ? OR offer_id=? OR barcode=?) ORDER BY id DESC LIMIT 8""",
             (uid, like, q, q)).fetchall()
         if not rows:
-            tg_show(chat_id, f"'{q}' üzrə nəticə tapılmadı", [[("🏠 Menyu", "menu")]])
+            # yerli bazada yoxdursa Birmarket-də axtar (webdəki kimi)
+            def _bm():
+                try:
+                    r = tg_web_call(product_search, "/product-search", uid, query={"q": q})
+                    items = (r.get_json() or {}).get("items") or []
+                    if not items:
+                        return tg_send(chat_id, f"'{q}' Birmarket-də də tapılmadı", [[("🏠 Menyu", "menu")]])
+                    kb = [[(f"{it['id']} | {str(it['name'])[:30]}", f"pac:{it['id']}")] for it in items[:8]]
+                    kb.append([("🏠 Menyu", "menu")])
+                    tg_send(chat_id, "Birmarket-də tapıldı, birini seçin:", kb)
+                except Exception as e:
+                    tg_send(chat_id, f"Axtarış xətası: {str(e)[:150]}", [[("🏠 Menyu", "menu")]])
+            threading.Thread(target=_bm, daemon=True).start()
             return True
         kb = [[(f"{r['name'][:34]} | maya {r['cost_price']}", f"pr:{r['id']}")] for r in rows]
         kb.append([("🏠 Menyu", "menu")])

@@ -4345,15 +4345,6 @@ def tg_text_input(conn, uid, chat_id, tg_id, text):
             tg_send(chat_id, f"❌ Göndərilmədi: {str(e)[:100]}")
         tg_chat_view(conn, uid, chat_id, None, st["sid"], st["conv"])
         return True
-    try:
-        value = tg_num(text)
-    except ValueError:
-        tg_send(chat_id, "Yalnız rəqəm yazın (məs. 12.50). Ləğv etmək üçün menyudan çıxın.")
-        return True
-    if value < 0:
-        tg_send(chat_id, "Mənfi dəyər olmaz.")
-        return True
-    TG_STATE.pop(tg_id, None)
     if st["act"] == "qty_set":
         TG_STATE.pop(tg_id, None)
         try:
@@ -4411,6 +4402,18 @@ def tg_text_input(conn, uid, chat_id, tg_id, text):
         kb = [[(f"{r['name'][:34]} | maya {r['cost_price']}", f"pr:{r['id']}")] for r in rows]
         kb.append([("🏠 Menyu", "menu")])
         tg_show(chat_id, f"Nəticələr ({len(rows)}):", kb)
+        return True
+    if st["act"] in ("cost", "margin"):
+        try:
+            value = tg_num(text)
+        except ValueError:
+            tg_send(chat_id, "Yalnız rəqəm yazın (məs. 12.50). Ləğv etmək üçün menyudan çıxın.")
+            return True
+        if value < 0:
+            tg_send(chat_id, "Mənfi dəyər olmaz.")
+            return True
+        TG_STATE.pop(tg_id, None)
+    else:
         return True
     if st["act"] == "cost":
         _, err = tg_update_price_fields(conn, uid, st["pid"], cost=value)

@@ -4288,6 +4288,7 @@ def tg_menu(chat_id, mid=None):
         [("🏪 Mağaza əlavə et", "sa"), ("✅ Mağaza təsdiqlə", "sap")],
         [("🗑 Mağaza sil", "sd"), ("📋 Tarif yüklə", "tf")],
         [("⚙️ Sayt ayarları", "ss"), ("👥 Müştərilər", "cls")],
+        [("🚚 Tədarükçülər", "sup")],
         [("⚙️ Hesab", "acc")],
     ], mid)
 
@@ -4344,6 +4345,23 @@ def tg_text_input(conn, uid, chat_id, tg_id, text):
         except Exception as e:
             tg_send(chat_id, f"❌ Göndərilmədi: {str(e)[:100]}")
         tg_chat_view(conn, uid, chat_id, None, st["sid"], st["conv"])
+        return True
+    if st["act"] == "supq":
+        TG_STATE.pop(tg_id, None)
+        q = text.strip()[:120]
+        def _sq():
+            try:
+                r = tg_web_call(suppliers_search, "/suppliers/search", uid, query={"q": q})
+                items = (r.get_json() or {}).get("items") or []
+                if not items:
+                    return tg_send(chat_id, f"'{q}' üzrə tədarükçü məhsulu tapılmadı", [[("🏠 Menyu", "menu")]])
+                TG_LAST.setdefault("sup", {})[tg_id] = items[:8]
+                kb = [[(f"{str(it.get('name') or it.get('barcode'))[:34]} | {it.get('price') or ''}", f"spi:{i}")] for i, it in enumerate(items[:8])]
+                kb.append([("🏠 Menyu", "menu")])
+                tg_send(chat_id, "Nəticələr, birini seçin:", kb)
+            except Exception as e:
+                tg_send(chat_id, f"Axtarış xətası: {str(e)[:150]}", [[("🏠 Menyu", "menu")]])
+        threading.Thread(target=_sq, daemon=True).start()
         return True
     if st["act"] == "qty_set":
         TG_STATE.pop(tg_id, None)
@@ -4790,6 +4808,28 @@ def tg_callback(cq):
         if data == "c1f":
             TG_STATE[tg_id] = {"act": "c1file"}
             return tg_show(chat_id, "1C Excel faylını (.xlsx) bu çata göndərin:", [[("❌ Ləğv et", "menu")]], mid)
+        if data == "sup":
+            TG_STATE[tg_id] = {"act": "supq"}
+            return tg_show(chat_id, "Məhsulun adını və ya barkodunu yazın (tədarükçü qiymətləri üçün):", [[("❌ Ləğv et", "menu")]], mid)
+        if parts[0] == "spi":
+            items = TG_LAST.setdefault("sup", {}).get(tg_id) or []
+            idx = int(parts[1])
+            if idx >= len(items):
+                return tg_show(chat_id, "Siyahı köhnəlib, yenidən axtarın", [[("🏠 Menyu", "menu")]], mid)
+            it = items[idx]
+            try:
+                r = tg_web_call(suppliers_product, "/suppliers/product", uid, query={"barcode": it.get("barcode") or "", "name": it.get("name") or ""})
+                j = r.get_json() or {}
+            except Exception as e:
+                return tg_send(chat_id, f"Xəta: {str(e)[:150]}")
+            card = j.get("card") or {}
+            rows = j.get("rows") or []
+            lines = [f"🚚 {card.get('name') or it.get('name') or '-'}", f"Barkod: {it.get('barcode') or '-'}", ""]
+            if not rows:
+                lines.append("Tədarükçü qeydi yoxdur")
+            for rw in rows[:15]:
+                lines.append(f"• {rw.get('supplier') or '-'} — {rw.get('price')} ₼ ({rw.get('date') or '-'})")
+            return tg_show(chat_id, "\n".join(lines)[:3900], [[("🔎 Yeni axtarış", "sup"), ("🏠 Menyu", "menu")]], mid)
         if data == "sr":
             TG_STATE[tg_id] = {"act": "search"}
             return tg_show(chat_id, "Məhsulun adını, kodunu və ya barkodunu yazın, ya da Telegram-a şəkil göndərin:", [[("❌ Ləğv et", "menu")]], mid)

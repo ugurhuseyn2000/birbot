@@ -1925,7 +1925,7 @@ def orders_recent():
             for r, _, _ in pool.map(lambda st: fetch_orders(st, ALL_ORDER_STATES, 1, per_page=6), stores):
                 rows += r
     rows.sort(key=lambda o: o["created"], reverse=True)
-    out = [{"number": o["number"], "store": o["store"], "date": o["date"], "total": o["total"], "state": o["state"], "kind": o["kind"],
+    out = [{"sid": o["sid"], "oid": o["id"], "number": o["number"], "store": o["store"], "date": o["date"], "total": o["total"], "state": o["state"], "kind": o["kind"],
             "cls": "wait" if o["is_new"] else "bad" if o["cancelled"] else "ok",
             "items": ", ".join(i["name"] for i in o["items"])[:80], "url": url_for("order_card", sid=o["sid"], oid=o["id"])} for o in rows[:6]]
     _recent_cache[user["id"]] = (time.time(), out)

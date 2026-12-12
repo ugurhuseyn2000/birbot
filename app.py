@@ -60,27 +60,13 @@ class DBWrap:
         self.conn.close()
 
 def get_db():
-    """Bağlantı. Commit olunmadan 120 saniyədən çox açıq qalan tranzaksiya Postgres tərəfindən bağlanır (kilid qalmasın)."""
     p = _get_pool()
-    conn = None
     if p:
         try:
-            conn = p.getconn()
+            return DBWrap(p.getconn(), pooled=True)
         except Exception:
-            conn = None  # hovuz doludursa adi bağlantı
-    if conn is None:
-        conn = psycopg2.connect(DB_URL)
-        return_pooled = False
-    else:
-        return_pooled = True
-    try:
-        cur = conn.cursor()
-        cur.execute("SET idle_in_transaction_session_timeout = '120s'")
-        cur.close()
-        conn.commit()
-    except Exception:
-        pass
-    return DBWrap(conn, pooled=return_pooled)
+            pass  # hovuz doludursa adi bağlantı
+    return DBWrap(psycopg2.connect(DB_URL))
 
 # Birmarket şifrələri ENCRYPT_KEY ilə şifrəli saxlanılır (açar bazada yox, serverin mühitindədir)
 ENCRYPT_KEY = os.environ.get("ENCRYPT_KEY")

@@ -963,12 +963,23 @@ def csrf_ctx():
             conn.close()
         except Exception:
             nav_user = None
-    gh_tok = ""
-    try:
-        gh_tok = dec(get_setting("github_token_enc", "") or "") if nav_user and nav_user.get("role") == "admin" else ""
-    except Exception:
-        gh_tok = ""
-    return {"csrf_token": csrf_token, "nav_user": nav_user, "gh_token": gh_tok}
+    admin_tokens = []
+    if nav_user and nav_user.get("role") == "admin":
+        try:
+            gh = dec(get_setting("github_token_enc", "") or "")
+            if gh:
+                admin_tokens.append({"name": "GitHub tokeni (Düzəlt)", "value": gh})
+            conn = get_db()
+            try:
+                for r in conn.execute("SELECT username, tg_token FROM users WHERE role='client' AND tg_token<>'' ORDER BY id").fetchall():
+                    v = dec(r["tg_token"]) or ""
+                    if v:
+                        admin_tokens.append({"name": f"Telegram bot: {r['username']}", "value": v})
+            finally:
+                conn.close()
+        except Exception:
+            pass
+    return {"csrf_token": csrf_token, "nav_user": nav_user, "admin_tokens": admin_tokens}
 
 BAD_AGENTS = re.compile(r"(curl|wget|httrack|scrapy|python-requests|python-urllib|aiohttp|libwww|nikto|sqlmap|masscan|nmap|zgrab|headlesschrome|phantomjs|selenium|puppeteer|playwright|webcopier|teleport|offline explorer|sitesucker|webzip|website extractor)", re.I)
 _hits = {}

@@ -2669,6 +2669,28 @@ def fetch_bm_chats(st):
         })
     return out, ""
 
+def fetch_bm_chats_healed(st):
+    """Söhbət sorğusu 401/403 verəndə (token köhnəlib) mağaza saxlanmış şifrə ilə bir dəfə yenidən daxil olur.
+    Yalnız istifadəçi söhbətləri açanda işləyir, fonda boş sorğu göndərmir."""
+    items, err = fetch_bm_chats(st)
+    if err and any(code in err for code in ("401", "403")):
+        try:
+            pwd = dec(st['bm_password'])
+        except Exception:
+            pwd = ""
+        if pwd:
+            res = login_and_sync_birmarket(st['bm_login'], pwd)
+            if res["ok"]:
+                conn = get_db()
+                try:
+                    conn.execute("UPDATE stores_v2 SET bearer_token=?, name=? WHERE id=?", (res["token"], res["store_name"], st['id']))
+                    conn.commit()
+                finally:
+                    conn.close()
+                st = {"id": st['id'], "name": res["store_name"] or st['name'], "bearer_token": res["token"]}
+                items, err = fetch_bm_chats(st)
+    return items, err
+
 MP_CHAT = "https://mp-chat.birmarket.az/api/v1/supplier/conversations"
 
 def chat_headers(token):
@@ -2757,7 +2779,7 @@ def chats_page():
     items, errors = [], []
     if stores:
         with ThreadPoolExecutor(max_workers=min(len(stores), 3)) as pool:
-            for st, (found, error) in zip(stores, pool.map(fetch_bm_chats, stores)):
+            for st, (found, error) in zip(stores, pool.map(fetch_bm_chats_healed, stores)):
                 items.extend(found)
                 if error:
                     errors.append(f"{st['name']}: {error}")

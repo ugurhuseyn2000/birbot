@@ -4285,7 +4285,10 @@ def tg_menu(chat_id, mid=None):
         [("🤖 Bot statusu", "bs"), ("🔄 Dövrü başlat", "rn")],
         [("🔍 Məhsul axtar", "sr"), ("➕ Məhsul əlavə et", "pa")],
         [("🧾 1C maya nəticəsi", "c1"), ("📤 1C faylı yüklə", "c1f")],
-        [("👥 Müştərilər", "cls"), ("⚙️ Hesab", "acc")],
+        [("🏪 Mağaza əlavə et", "sa"), ("✅ Mağaza təsdiqlə", "sap")],
+        [("🗑 Mağaza sil", "sd"), ("📋 Tarif yüklə", "tf")],
+        [("⚙️ Sayt ayarları", "ss"), ("👥 Müştərilər", "cls")],
+        [("⚙️ Hesab", "acc")],
     ], mid)
 
 def tg_stores(conn, uid, chat_id, mid=None):
@@ -4359,6 +4362,39 @@ def tg_text_input(conn, uid, chat_id, tg_id, text):
             return tg_send(chat_id, "Rəqəm yazın") or True
         r = tg_web_call(lambda: product_qty(st["pid"]), f"/product-qty/{st['pid']}", uid, "POST", json_body={"qty": qv})
         tg_send(chat_id, "✅ Qalıq yeniləndi" if r.status_code < 400 else f"❌ Xəta (HTTP {r.status_code})", [[("🏠 Menyu", "menu")]])
+        return True
+    if st["act"] == "sa_login":
+        TG_STATE[tg_id] = {"act": "sa_pass", "login": text.strip()}
+        tg_show(chat_id, "Birmarket parolunu yazın. Mesaj dərhal silinəcək:", [[("❌ Ləğv et", "menu")]])
+        return True
+    if st["act"] == "sa_pass":
+        TG_STATE.pop(tg_id, None)
+        tg_delete_msg(chat_id, TG_LAST["msg_id"].get(tg_id))
+        tg_send(chat_id, "Mağaza qoşulur, bir az çəkə bilər...")
+        lg, pw = st["login"], text.strip()
+        def _sa():
+            try:
+                r = tg_web_call(add_store, "/add-store", uid, "POST", form={"bm_login": lg, "bm_password": pw})
+                tg_send(chat_id, tg_flash_text(r), [[("🏠 Menyu", "menu")]])
+            except Exception as e:
+                tg_send(chat_id, f"Mağaza əlavə olunmadı: {str(e)[:200]}", [[("🏠 Menyu", "menu")]])
+        threading.Thread(target=_sa, daemon=True).start()
+        return True
+    if st["act"] == "setting":
+        TG_STATE.pop(tg_id, None)
+        if st["key"] == "smtp_pass":
+            tg_delete_msg(chat_id, TG_LAST["msg_id"].get(tg_id))
+        cur = {k: (get_setting(k, "") or "") for k in ("site_name", "admin_email")}
+        form = {"site_name": cur["site_name"], "admin_email": cur["admin_email"]}
+        if st["key"] in ("site_name", "admin_email"):
+            form[st["key"]] = text.strip()
+        else:
+            form["smtp_pass"] = text.strip()
+        try:
+            r = tg_web_call(save_settings, "/save-settings", uid, "POST", form=form)
+            tg_send(chat_id, tg_flash_text(r), [[("🏠 Menyu", "menu")]])
+        except Exception as e:
+            tg_send(chat_id, f"Ayar yadda saxlanmadı: {str(e)[:200]}", [[("🏠 Menyu", "menu")]])
         return True
     if st["act"] == "add":
         return tg_add_step(conn, uid, chat_id, tg_id, st, text) or True
@@ -4688,6 +4724,7 @@ def tg_callback(cq):
             cid_ = int(parts[1])
             tg_show(chat_id, "Müştəri əməliyyatı:", [
                 [("⏯ Aktiv/deaktiv", f"ct:{cid_}"), ("➕ 30 gün uzat", f"ce:{cid_}")],
+                [("🗑 Müştərini sil", f"cd:{cid_}")],
                 [("⬅️ Müştərilər", "cls"), ("🏠 Menyu", "menu")]], mid)
             return
         if parts[0] in ("ct", "ce"):
@@ -4698,6 +4735,40 @@ def tg_callback(cq):
         if parts[0] == "pq":
             TG_STATE[tg_id] = {"act": "qty_set", "pid": int(parts[1])}
             return tg_show(chat_id, "Yeni qalıq miqdarını yazın (məs. 500):", [[("❌ Ləğv et", f"pr:{parts[1]}")]], mid)
+        if data == "sa":
+            TG_STATE[tg_id] = {"act": "sa_login"}
+            return tg_show(chat_id, "Birmarket login (e-poçt və ya istifadəçi adı) yazın:", [[("❌ Ləğv et", "menu")]], mid)
+        if data == "sd":
+            return tg_store_list(conn, uid, chat_id, "sdc", mid)
+        if parts[0] == "sdc":
+            sid_ = int(parts[1])
+            return tg_show(chat_id, "Mağaza silinəcək və bütün məlumatları itəcək. Əminsiniz?", [[("✅ Bəli, sil", f"sdy:{sid_}")], [("🏠 Menyu", "menu")]], mid)
+        if parts[0] == "sdy":
+            sid_ = int(parts[1])
+            r = tg_web_call(lambda: delete_store(sid_), f"/delete-store/{sid_}", uid, "POST")
+            return tg_send(chat_id, tg_flash_text(r), [[("🏠 Menyu", "menu")]])
+        if data == "sap":
+            return tg_store_list(conn, uid, chat_id, "sapy", mid, only_unapproved=True)
+        if parts[0] == "sapy":
+            sid_ = int(parts[1])
+            r = tg_web_call(lambda: approve_store(sid_), f"/approve-store/{sid_}", uid, "POST")
+            return tg_send(chat_id, tg_flash_text(r), [[("🏠 Menyu", "menu")]])
+        if data == "tf":
+            TG_STATE[tg_id] = {"act": "tariff"}
+            return tg_show(chat_id, "Tarif Excel faylını (.xlsx) çata göndərin:", [[("❌ Ləğv et", "menu")]], mid)
+        if data == "ss":
+            kb = [[("🏷 Sayt adı", "ssk:site_name")], [("📧 Admin e-poçtu", "ssk:admin_email")], [("🔑 SMTP parolu", "ssk:smtp_pass")], [("🏠 Menyu", "menu")]]
+            return tg_show(chat_id, f"Sayt ayarları:\nSayt adı: {get_setting('site_name','') or '-'}\nAdmin e-poçtu: {get_setting('admin_email','') or '-'}\nSMTP parolu: {'təyin olunub' if get_setting('smtp_pass','') else 'yoxdur'}", kb, mid)
+        if parts[0] == "ssk":
+            TG_STATE[tg_id] = {"act": "setting", "key": parts[1]}
+            return tg_show(chat_id, f"Yeni dəyəri yazın ({parts[1]}):", [[("❌ Ləğv et", "menu")]], mid)
+        if parts[0] == "cd":
+            cid_ = int(parts[1])
+            return tg_show(chat_id, "Müştəri silinəcək. Əminsiniz?", [[("✅ Bəli, sil", f"cdy:{cid_}")], [("⬅️ Geri", f"cl:{cid_}")]], mid)
+        if parts[0] == "cdy":
+            cid_ = int(parts[1])
+            r = tg_web_call(lambda: delete_client(cid_), f"/delete-client/{cid_}", uid, "POST")
+            return tg_send(chat_id, tg_flash_text(r), [[("👥 Müştərilər", "cls"), ("🏠 Menyu", "menu")]])
         if parts[0] == "pac":
             TG_STATE[tg_id] = {"act": "add", "step": "qty", "d": {"codes": [parts[1]], "code": parts[1]}}
             return tg_show(chat_id, f"{parts[1]} seçildi. Anbar qalığını yazın (məs. 1000):", [[("❌ Ləğv et", "menu")]], mid)
@@ -4740,6 +4811,30 @@ def tg_c1_upload(chat_id, doc):
         return tg_send(chat_id, "Hesab tapılmadı")
     threading.Thread(target=_bg_1c_import, args=(raw, name, uid), daemon=True).start()
     tg_send(chat_id, "1C faylı arxa planda yüklənir. Nəticəni '🧾 1C maya nəticəsi' düyməsində görəcəksiniz.")
+
+def tg_tariff_upload(chat_id, doc):
+    name = doc.get("file_name") or "tarif.xlsx"
+    try:
+        info = requests.get(f"https://api.telegram.org/bot{TG_TOKEN}/getFile", params={"file_id": doc["file_id"]}, timeout=20).json()
+        raw = requests.get(f"https://api.telegram.org/file/bot{TG_TOKEN}/{info['result']['file_path']}", timeout=120).content
+    except Exception as e:
+        return tg_send(chat_id, f"Fayl alınmadı: {str(e)[:150]}")
+    conn = get_db()
+    try:
+        uid = tg_owner_id(conn)
+    finally:
+        conn.close()
+    def _run():
+        try:
+            with app.test_request_context('/upload-tariffs', method='POST', data={'file': (io.BytesIO(raw), name)}, content_type='multipart/form-data'):
+                session['user_id'] = uid
+                upload_tariffs()
+                msgs = [m for _, m in (session.get('_flashes') or [])]
+                session.pop('_flashes', None)
+            tg_send(chat_id, "📋 Tarif yükləmə: " + (" | ".join(msgs) or "tamamlandı"), [[("🏠 Menyu", "menu")]])
+        except Exception as e:
+            tg_send(chat_id, f"Tarif xətası: {str(e)[:200]}")
+    threading.Thread(target=_run, daemon=True).start()
 
 def tg_add_run(chat_id, uid, d):
     conn = get_db()
@@ -4805,11 +4900,36 @@ def tg_add_step(conn, uid, chat_id, tg_id, st, text):
     tg_send(chat_id, "Məhsul əlavə olunur, bir az çəkə bilər...")
     threading.Thread(target=tg_add_run, args=(chat_id, uid, dict(d)), daemon=True).start()
 
-def tg_web_call(fn, path, uid, method="GET", json_body=None, query=None):
-    """Mövcud web route-unu Telegram-dan çağırır (eyni məntiq, təkrar kod yoxdur)."""
-    with app.test_request_context(path, method=method, json=json_body, query_string=query or {}):
+TG_LAST = {"flash": [], "msg_id": {}}
+
+def tg_web_call(fn, path, uid, method="GET", json_body=None, query=None, form=None):
+    """Mövcud web route-unu Telegram-dan çağırır (eyni məntiq, təkrar kod yoxdur). Flash mesajları TG_LAST-a düşür."""
+    with app.test_request_context(path, method=method, json=json_body, data=form, query_string=query or {}):
         session["user_id"] = uid
-        return fn()
+        resp = fn()
+        TG_LAST["flash"] = [m for _, m in (session.get("_flashes") or [])]
+        session.pop("_flashes", None)
+        return resp
+
+def tg_delete_msg(chat_id, mid):
+    try:
+        requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/deleteMessage", json={"chat_id": chat_id, "message_id": mid}, timeout=15)
+    except Exception as e:
+        print("deleteMessage xətası:", e)
+
+def tg_flash_text(r):
+    m = " | ".join(TG_LAST.get("flash") or [])
+    ok = r.status_code < 400
+    return ("✅ " if ok else "❌ ") + (m or ("Tamamlandı" if ok else f"HTTP {r.status_code}"))
+
+def tg_store_list(conn, uid, chat_id, prefix, mid=None, only_unapproved=False):
+    q = "SELECT id, name, approved FROM stores_v2 WHERE user_id=? " + ("AND approved=0 " if only_unapproved else "") + "ORDER BY id"
+    rows = conn.execute(q, (uid,)).fetchall()
+    if not rows:
+        return tg_show(chat_id, "Mağaza yoxdur", [[("🏠 Menyu", "menu")]], mid)
+    kb = [[(f"{r['name'][:36]}", f"{prefix}:{r['id']}")] for r in rows]
+    kb.append([("🏠 Menyu", "menu")])
+    tg_show(chat_id, "Mağazanı seçin:", kb, mid)
 
 def tg_send_file(chat_id, data, filename, caption=""):
     try:
@@ -4861,6 +4981,7 @@ def tg_handle(msg):
     chat_id = msg["chat"]["id"]
     tg_id = str(msg.get("from", {}).get("id", ""))
     text = (msg.get("text") or "").strip()
+    TG_LAST["msg_id"][tg_id] = msg.get("message_id")
     if msg.get("photo") and tg_id in tg_admin_ids():
         return tg_photo_search(chat_id, msg["photo"][-1]["file_id"])
     if msg.get("document") and tg_id in tg_admin_ids():
@@ -4868,6 +4989,9 @@ def tg_handle(msg):
         if st.get("act") == "c1file":
             TG_STATE.pop(tg_id, None)
             return tg_c1_upload(chat_id, msg["document"])
+        if st.get("act") == "tariff":
+            TG_STATE.pop(tg_id, None)
+            return tg_tariff_upload(chat_id, msg["document"])
         return tg_send(chat_id, "Fayl göndərmək üçün əvvəl menyudan '📤 1C faylı yüklə' seçin")
     if not text:
         return

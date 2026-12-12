@@ -4228,6 +4228,11 @@ def tg_api(method, **payload):
         print("Telegram xətası:", e)
         return None
 
+def tg_setup_menu():
+    # Chatın sol-aşağı "Menyu" düyməsi: bir toxunuşla /start (əsas menyu) açılır
+    tg_api("setMyCommands", commands=[{"command": "start", "description": "Əsas menyu"}])
+    tg_api("setChatMenuButton", menu_button={"type": "commands"})
+
 def tg_kb(rows):
     return {"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in row] for row in rows]}
 
@@ -5131,9 +5136,12 @@ def telegram_set_webhook():
         return jsonify({"ok": False, "error": "TELEGRAM_BOT_TOKEN təyin olunmayıb"}), 400
     url = request.host_url.rstrip('/').replace('http://', 'https://') + f"/telegram/{tg_secret()}"
     tg_api("deleteWebhook", drop_pending_updates=False)  # köhnə quruluşu (yalnız mesajlar) təmizləmək üçün
+    tg_setup_menu()
     return jsonify(tg_api("setWebhook", url=url, allowed_updates=["message", "callback_query"]) or {"ok": False})
 
 
 if __name__ == '__main__':
     start_auto_loop()
+    if TG_TOKEN:
+        threading.Thread(target=tg_setup_menu, daemon=True).start()
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)), threaded=True)

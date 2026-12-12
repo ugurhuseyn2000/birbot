@@ -60,13 +60,27 @@ class DBWrap:
         self.conn.close()
 
 def get_db():
+    """Bağlantı. Commit olunmadan 120 saniyədən çox açıq qalan tranzaksiya Postgres tərəfindən bağlanır (kilid qalmasın)."""
     p = _get_pool()
+    conn = None
     if p:
         try:
-            return DBWrap(p.getconn(), pooled=True)
+            conn = p.getconn()
         except Exception:
-            pass  # hovuz doludursa adi bağlantı
-    return DBWrap(psycopg2.connect(DB_URL))
+            conn = None  # hovuz doludursa adi bağlantı
+    if conn is None:
+        conn = psycopg2.connect(DB_URL)
+        return_pooled = False
+    else:
+        return_pooled = True
+    try:
+        cur = conn.cursor()
+        cur.execute("SET idle_in_transaction_session_timeout = '120s'")
+        cur.close()
+        conn.commit()
+    except Exception:
+        pass
+    return DBWrap(conn, pooled=return_pooled)
 
 # Birmarket şifrələri ENCRYPT_KEY ilə şifrəli saxlanılır (açar bazada yox, serverin mühitindədir)
 ENCRYPT_KEY = os.environ.get("ENCRYPT_KEY")
@@ -3220,6 +3234,7 @@ def resync_stores():
         res = login_and_sync_birmarket(st['bm_login'], dec(st['bm_password']))
         if res["ok"]:
             conn.execute("UPDATE stores_v2 SET bearer_token=?, name=? WHERE id=?", (res["token"], res["store_name"], st['id']))
+            conn.commit()  # token yazısı dərhal commit olunur (kilid qalmasın)
             save_synced_items(conn, st['user_id'], st['id'], res["items"])
         else:
             msg = f"Mağazaya giriş xətası: {res['msg']}"

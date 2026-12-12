@@ -259,6 +259,16 @@ td input{width:84px;padding:7px 9px}td select{padding:7px 4px}
  body.menu-open .side{transform:none}
  body.menu-open .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:55}
  .wrap{margin-left:0;padding:12px 12px 30px}
+ /* menyu panelində heç nə yan-yana sığışmırsa, sətir sətir düzülür, sağa-sola sürüşmür */
+ .side{overflow-x:hidden}
+ .side *{box-sizing:border-box;max-width:100%}
+ .side .nv a{min-width:0;white-space:normal;line-height:1.25}
+ .side .nv a i{flex:0 0 20px}
+ .side .nv a span:not(.count){flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+ .side .nv .count{flex:0 0 auto}
+ .side .foot .fuser{flex-wrap:wrap;gap:8px}
+ .side .foot .who{flex:1 1 auto;min-width:0}
+ .side .foot .fuser .btn{flex:0 0 auto}
 }
 </style>
 <script>

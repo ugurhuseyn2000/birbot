@@ -3148,7 +3148,10 @@ def process_product(conn, p, st, own, info=None):
         conn.execute("UPDATE products_v2 SET current_price=?, competitor_price=?, last_status=? WHERE id=?", (price, lcomp, status, p['id']))
 
     # maya yazılmayıbsa yalnız rəqib qiyməti göstərilir, qiymətə toxunulmur
-    if p['cost_price'] <= 0 or floor <= 0:
+    if p['cost_price'] <= 0:
+        save(cp, "Maya daxil edin")
+        return 0
+    if floor <= 0:
         save(cp, "Maya daxil edin" if lcomp else note)
         return 0
     # rəqib varsa (bizim təklif səhifədə görünməsə belə) qiymət rəqibin 0.01 aşağısına düşür, alt limitdən aşağı getmir.

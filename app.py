@@ -3102,6 +3102,7 @@ def set_manual_price(pid):
 def update_product(pid):
     conn = get_db()
     p = conn.execute("SELECT * FROM products_v2 WHERE id=? AND user_id=?", (pid, session['user_id'])).fetchone()
+    min_p = None
     if p:
         cost = float(request.form.get('cost_price') or 0)
         mval = float(request.form.get('margin_val') or 0)
@@ -3114,7 +3115,7 @@ def update_product(pid):
         conn.commit()
     conn.close()
     if request.headers.get('X-Requested-With') == 'fetch':
-        return jsonify({"ok": bool(p), "status": ("Yoxlanılır" if cost > 0 else "Maya daxil edin") if p else None})
+        return jsonify({"ok": bool(p), "status": ("Yoxlanılır" if cost > 0 else "Maya daxil edin") if p else None, "min": (round(min_p, 2) if p else None)})
     return redirect(url_for('index') + f"#prow{pid}")  # saxladıqdan sonra həmin məhsulun sətrində qalır
 
 def parse_tariffs(filename, data):

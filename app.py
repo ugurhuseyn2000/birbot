@@ -959,7 +959,10 @@ def csrf_ctx():
             row = conn.execute("SELECT id, username, role FROM users WHERE id=?", (session["user_id"],)).fetchone()
             if row:
                 st = conn.execute("SELECT name FROM stores_v2 WHERE user_id=? ORDER BY id LIMIT 1", (row["id"],)).fetchone()
-                display = (st["name"] if st and st["name"] else row["username"])
+                if row["role"] == "admin":
+                    display = row["username"]
+                else:
+                    display = (st["name"] if st and st["name"] else row["username"])
                 nav_user = {"id": row["id"], "username": row["username"], "role": row["role"], "display": display}
             conn.close()
         except Exception:

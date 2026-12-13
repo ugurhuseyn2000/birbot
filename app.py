@@ -3460,7 +3460,8 @@ def process_product(conn, p, st, own, info=None):
         return 0
     if abs(tp - cp) < 0.01:
         if lcomp:
-            save(cp, "1-ci yerdədir" if cp < lcomp else "Alt limitdədir")
+            # bərabər qiymət (cp == lcomp) birinci yer sayılır; alt limitdə olanda isə "Alt limitdədir"
+            save(cp, "Alt limitdədir" if cp <= floor + 0.005 else "1-ci yerdədir")
         else:
             save(cp, "Rəqib yoxdur")
         return 0

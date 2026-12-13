@@ -1124,6 +1124,9 @@ def index():
         r['wa_link'] = whatsapp_link(r, sn) if r['approved'] else ""
     soon = (datetime.now() + timedelta(days=2)).strftime("%Y-%m-%d")
     expiring = [c for c in clients if c['expires_at'] and c['expires_at'] <= soon]
+    # eyni müştəri həm mağaza, həm müştəri sətri ilə təkrar görünməsin (aktiv müştəri üçün müştəri sətri kifayətdir)
+    active_expiring = {c['username'] for c in expiring if c['is_active']}
+    store_requests = [r for r in store_requests if not (r['approved'] and r['username'] in active_expiring)]
     for c in clients:
         c['wa_link'] = whatsapp_link(c, sn)
     days_left = None

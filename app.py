@@ -3003,6 +3003,35 @@ def api_market():
     tot["rev"] = round(tot["rev"], 2)
     return jsonify({"ok": True, "period": period, "start": str(start), "today": str(today), "tot": tot, "items": out})
 
+@app.route('/api/login', methods=['POST'])
+def api_login():
+    """Tətbiq üçün tək giriş: admin parolu → admin, Birmarket login+parolu → müştəri. Domen məhdudiyyəti yoxdur."""
+    name = (request.form.get('username') or '').strip()
+    pwd = (request.form.get('password') or '').strip()
+    if too_many_attempts():
+        return jsonify({"ok": False, "msg": "Çox sayda cəhd edildi, 10 dəqiqə sonra yoxlayın."}), 429
+    conn = get_db()
+    u = conn.execute("SELECT * FROM users WHERE username=?", (name,)).fetchone()
+    conn.close()
+    if u and not password_ok(u['password'], pwd):
+        u = None
+    if u:
+        if u['is_active'] == 0:
+            return jsonify({"ok": False, "msg": inactive_message(u)})
+        session.clear()
+        session['user_id'] = u['id']
+        session.permanent = True
+        return jsonify({"ok": True, "role": u['role']})
+    if BM_LOGIN.match(name):
+        uid, message = birmarket_login(name, pwd)
+        if uid:
+            session.clear()
+            session['user_id'] = uid
+            session.permanent = True
+            return jsonify({"ok": True, "role": "client"})
+        return jsonify({"ok": False, "msg": message or "Login və ya şifrə yanlışdır!"})
+    return jsonify({"ok": False, "msg": "Login və ya şifrə yanlışdır!"})
+
 @app.route('/api/me')
 @login_required
 def api_me():

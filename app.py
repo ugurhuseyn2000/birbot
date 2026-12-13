@@ -4946,6 +4946,19 @@ def tg_text_input(conn, uid, chat_id, tg_id, text):
     st = TG_STATE.get(tg_id)
     if not st:
         return False
+    if st["act"] == "ext_days":
+        TG_STATE.pop(tg_id, None)
+        try:
+            days = int(text.strip())
+        except ValueError:
+            days = 0
+        if not (1 <= days <= 3650):
+            tg_send(chat_id, "❌ Gün sayı 1 ilə 3650 arasında olmalıdır", [[("👥 Müştərilər", "cls"), ("🏠 Menyu", "menu")]])
+            return True
+        cid_ = st["cid"]
+        r = tg_web_call(lambda: extend_client(cid_), f"/extend-client/{cid_}", uid, "POST", form={"days": str(days)})
+        tg_send(chat_id, f"✅ Abunəlik +{days} gün uzadıldı" if r.status_code < 400 else f"❌ Xəta (HTTP {r.status_code})", [[("👥 Müştərilər", "cls"), ("🏠 Menyu", "menu")]])
+        return True
     if st["act"] == "reply":
         TG_STATE.pop(tg_id, None)
         stx = conn.execute("SELECT * FROM stores_v2 WHERE id=? AND user_id=?", (st["sid"], uid)).fetchone()
@@ -5368,14 +5381,17 @@ def tg_callback(cq):
         if parts[0] == "cl":
             cid_ = int(parts[1])
             tg_show(chat_id, "Müştəri əməliyyatı:", [
-                [("⏯ Aktiv/deaktiv", f"ct:{cid_}"), ("➕ 30 gün uzat", f"ce:{cid_}")],
+                [("⏯ Aktiv/deaktiv", f"ct:{cid_}"), ("➕ Gün sayı ilə uzat", f"ce:{cid_}")],
                 [("🗑 Müştərini sil", f"cd:{cid_}")],
                 [("⬅️ Müştərilər", "cls"), ("🏠 Menyu", "menu")]], mid)
             return
-        if parts[0] in ("ct", "ce"):
+        if parts[0] == "ce":
             cid_ = int(parts[1])
-            fn = toggle_client if parts[0] == "ct" else extend_client
-            r = tg_web_call(lambda: fn(cid_), f"/{'toggle' if parts[0]=='ct' else 'extend'}-client/{cid_}", uid, "POST")
+            TG_STATE[tg_id] = {"act": "ext_days", "cid": cid_}
+            return tg_show(chat_id, "Neçə gün uzadılsın? (1-3650, məs. 30) yazın:", [[("❌ Ləğv et", f"cl:{cid_}")]], mid)
+        if parts[0] == "ct":
+            cid_ = int(parts[1])
+            r = tg_web_call(lambda: toggle_client(cid_), f"/toggle-client/{cid_}", uid, "POST")
             return tg_send(chat_id, "✅ Yerinə yetirildi" if r.status_code < 400 else f"❌ Xəta (HTTP {r.status_code})", [[("👥 Müştərilər", "cls"), ("🏠 Menyu", "menu")]])
         if parts[0] == "pq":
             TG_STATE[tg_id] = {"act": "qty_set", "pid": int(parts[1])}

@@ -2471,15 +2471,30 @@ def suppliers_add():
         price = float(str(request.form.get('price') or '0').replace(',', '.'))
     except ValueError:
         price = 0
+    fetch = request.headers.get('X-Requested-With') == 'fetch'
     if not supplier or not name or price <= 0:
-        flash("Tədarükçü, məhsul adı və alış qiyməti (0-dan böyük) yazın.")
+        msg = "Tədarükçü, məhsul adı və alış qiyməti (0-dan böyük) yazın."
+        if fetch:
+            return jsonify({"ok": False, "msg": msg})
+        flash(msg)
         return redirect(url_for('suppliers_page'))
     conn = get_db()
     conn.execute("INSERT INTO supplier_items (user_id, supplier, product_name, barcode, price, bought_on, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                  (session['user_id'], supplier, name, barcode, price, bought, datetime.now().strftime("%Y-%m-%d %H:%M")))
     conn.commit()
     conn.close()
+    if fetch:
+        return jsonify({"ok": True, "msg": "Alış əlavə olundu"})
     return redirect(url_for('suppliers_page'))
+
+@app.route('/api/suppliers')
+@login_required
+def api_suppliers():
+    ensure_supplier_table()
+    conn = get_db()
+    names = [r['supplier'] for r in conn.execute("SELECT DISTINCT supplier FROM supplier_items WHERE user_id=? ORDER BY supplier", (session['user_id'],)).fetchall()]
+    conn.close()
+    return jsonify({"ok": True, "items": names})
 
 @app.route('/suppliers/import', methods=['POST'])
 @login_required

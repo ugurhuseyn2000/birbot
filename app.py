@@ -2040,7 +2040,7 @@ def dash_data(user):
     ptot = sum(e["earn"] for e in prod.values()) or 1
     top = [{"name": e["name"], "img": e["img"], "earn": round(e["earn"], 2), "pct": round(e["earn"] * 100 / ptot)} for e in sorted(prod.values(), key=lambda e: -e["earn"])[:3]]
     recent = [{"number": o["number"], "store": o["store"], "date": o["date"], "total": o["total"], "state": o["state"], "kind": o["kind"], "code": o["code"],
-               "cls": "wait" if o["is_new"] else "bad" if o["cancelled"] else "ok", "payment": o["payment"], "customer": o["customer"],
+               "is_new": bool(o["is_new"]), "cls": "wait" if o["is_new"] else "bad" if o["cancelled"] else "ok", "payment": o["payment"], "customer": o["customer"],
                "items": [{"name": i["name"], "img": i["img"]} for i in o["items"]], "url": url_for("order_card", sid=o["sid"], oid=o["id"])} for o in rows[:12]]
     conn = get_db()
     low = [dict(r) for r in conn.execute("SELECT p.name, p.qty, p.product_url, s.name AS store FROM products_v2 p JOIN stores_v2 s ON p.store_id = s.id WHERE p.user_id=? AND p.active=1 AND p.qty IS NOT NULL AND p.qty < 5 ORDER BY p.qty, p.name", (user['id'],)).fetchall()]
@@ -4207,6 +4207,13 @@ def min_price_calc():
 
 @app.route('/add-product-by-code', methods=['POST'])
 @login_required
+def _add_resp(ok, msg):
+    """Fetch sorğusuna JSON, adi formaya flash + yönləndirmə."""
+    if request.headers.get("X-Requested-With") == "fetch":
+        return jsonify({"ok": bool(ok), "msg": msg})
+    flash(msg)
+    return redirect(url_for('index') + "#products")
+
 def add_product_by_code():
     """Birmarket-də mövcud məhsulu kodu ilə seçilmiş mağazalara təklif kimi əlavə edir (say və satış qiyməti formadan)."""
     code = re.sub(r'\D', '', request.form.get('code', ''))
@@ -4232,19 +4239,16 @@ def add_product_by_code():
             cdb.close()
         margin = float(str(request.form.get('margin') or '0').replace(',', '.'))
     except ValueError:
-        flash("Say və qiymət rəqəm olmalıdır.")
-        return redirect(url_for('index') + "#products")
+        return _add_resp(False, "Say və qiymət rəqəm olmalıdır.")
     sids = [int(x) for x in request.form.getlist('store_ids') if x.isdigit()]
     if not code or price <= 0 or qty < 0 or not sids:
-        flash("Məhsul kodu, satış qiyməti (0-dan böyük) və ən azı bir mağaza seçilməlidir.")
-        return redirect(url_for('index') + "#products")
+        return _add_resp(False, "Məhsul kodu, satış qiyməti (0-dan böyük) və ən azı bir mağaza seçilməlidir.")
     conn = get_db()
     stores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (session['user_id'],)).fetchall()
     conn.close()
     targets = [st for st in stores if st['id'] in sids and st['approved'] and st['bearer_token']]
     if not targets:
-        flash("Seçilmiş mağazalar aktiv deyil.")
-        return redirect(url_for('index') + "#products")
+        return _add_resp(False, "Seçilmiş mağazalar aktiv deyil.")
     done, skipped = [], []
     attr = None
     for dst in targets:
@@ -4253,8 +4257,7 @@ def add_product_by_code():
             if attr is None:
                 attr = find_product_row(token, code)
                 if not attr:
-                    flash(f"Birmarket-də {code} kodlu məhsul tapılmadı.")
-                    return redirect(url_for('index') + "#products")
+                    return _add_resp(False, f"Birmarket-də {code} kodlu məhsul tapılmadı.")
             if dst['id'] in db_stores_with_code(session['user_id'], code) or any(o.get("merchant_uuid") == dst['merchant_uuid'] and not o.get("deleted") for o in attr.get("product_offers") or []):
                 skipped.append(f"{dst['name']} (artıq var)")
                 continue
@@ -4283,8 +4286,7 @@ def add_product_by_code():
         msg += f"{code} kodlu məhsul əlavə olundu: {', '.join(done)} (say {qty:g}, qiymət {price:.2f} ₼). "
     if skipped:
         msg += "Əlavə edilmədi: " + "; ".join(skipped) + "."
-    flash(msg.strip() or "Heç bir dəyişiklik olmadı.")
-    return redirect(url_for('index') + "#products")
+    return _add_resp(bool(done), msg.strip() or "Heç bir dəyişiklik olmadı.")
 
 def token_expiry(token):
     """JWT tokenin bitmə vaxtı (unix saniyə). JWT deyilsə None."""

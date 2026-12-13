@@ -913,7 +913,7 @@ def birmarket_login(bm_login, bm_password):
             return None, "Bu mağaza admin hesabına bağlıdır, admin ünvanından daxil olun."
         if owner:
             uid, sid, active = owner['user_id'], owner['store_id'], owner['is_active']
-            conn.execute("UPDATE stores_v2 SET bm_login=?, bm_password=?, bearer_token=?, name=? WHERE id=?", (bm_login, enc(bm_password), res["token"], res["store_name"], sid))
+            conn.execute("UPDATE stores_v2 SET bm_login=?, bm_password=?, bearer_token=?, name=COALESCE(?, name) WHERE id=?", (bm_login, enc(bm_password), res["token"], (res["store_name"] if res.get("name_ok") else None), sid))
         else:
             # yeni müştəri ödəniş edib admin aktivləşdirənə qədər deaktiv qalır
             phone = BM_LOGIN.match(bm_login).group(1)
@@ -3259,7 +3259,7 @@ def sync_store(sid):
     if st:
         res = login_and_sync_birmarket(st['bm_login'], dec(st['bm_password']))
         if res["ok"]:
-            conn.execute("UPDATE stores_v2 SET bearer_token=?, name=? WHERE id=?", (res["token"], res["store_name"], sid))
+            conn.execute("UPDATE stores_v2 SET bearer_token=?, name=COALESCE(?, name) WHERE id=?", (res["token"], (res["store_name"] if res.get("name_ok") else None), sid))
             save_synced_items(conn, st['user_id'], sid, res["items"])
             conn.commit()
             flash(f"Token yeniləndi və {len(res['items'])} məhsul sinxronlaşdırıldı!")

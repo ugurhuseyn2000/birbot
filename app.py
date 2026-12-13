@@ -3109,6 +3109,81 @@ def orders_page():
     return render_template("orders.html", site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"),
         stores=stores, chosen=chosen, view=view, page=page, pages=pages, orders=rows, errors=errors)
 
+def order_json(o):
+    """Sifarişin Android üçün sadə JSON forması."""
+    return {
+        "sid": o["sid"], "oid": o["id"], "number": str(o.get("number") or ""), "store": o.get("store") or "",
+        "date": o.get("date") or "", "total": str(o.get("total") or ""), "payment": o.get("payment") or "",
+        "state": o.get("state") or "", "kind": o.get("kind") or "", "is_new": bool(o.get("is_new")),
+        "cancelled": bool(o.get("cancelled")), "cancel_reason": o.get("cancel_reason") or "",
+        "deadline": o.get("deadline") or "", "code": o.get("code") or "",
+        "items": [{"name": i.get("name") or "", "qty": str(i.get("qty") or ""), "price": str(i.get("price") or ""),
+                   "img": i.get("img") or "", "link": i.get("link") or ""} for i in (o.get("items") or [])],
+    }
+
+@app.route('/api/orders')
+@login_required
+def api_orders():
+    user = current_user()
+    conn = get_db()
+    stores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (user['id'],)).fetchall()
+    conn.close()
+    today = datetime.now().strftime("%Y-%m-%d")
+    stores = [st for st in stores if store_active(st, today)]
+    if user['role'] == 'client' and user['expires_at'] and user['expires_at'] < today:
+        stores = []
+    req_view = request.args.get("view", "new")
+    view = req_view if req_view in ORDER_VIEWS or req_view == "all" else "new"
+    page = max(request.args.get("page", 1, type=int), 1)
+    chosen = request.args.get("store", type=int)
+    selected = [st for st in stores if not chosen or st['id'] == chosen]
+    states = ORDER_VIEWS[view][1] if view in ORDER_VIEWS else ALL_ORDER_STATES
+    rows, errors, pages = [], [], 1
+    if selected:
+        with ThreadPoolExecutor(max_workers=min(len(selected), 3)) as pool:
+            for st, (found, total, error) in zip(selected, pool.map(lambda x: fetch_orders(x, states, page), selected)):
+                rows.extend(found)
+                pages = max(pages, total)
+                if error:
+                    errors.append(f"{st['name']}: {error}")
+    rows.sort(key=lambda o: o["created"], reverse=True)
+    return jsonify({
+        "ok": True, "view": view, "page": page, "pages": pages,
+        "stores": [{"id": st['id'], "name": st['name']} for st in stores],
+        "orders": [order_json(o) for o in rows], "errors": errors,
+        "labels_all_url": url_for('orders_labels_all', sid=chosen) if chosen else "",
+        "store_act_url": url_for('orders_act', sid=chosen) if chosen else "",
+    })
+
+@app.route('/api/order/<int:sid>/<oid>')
+@login_required
+def api_order_detail(sid, oid):
+    st = get_store_or_404(sid)
+    o = find_order(st, oid)
+    if not o:
+        return jsonify({"ok": False, "msg": "Sifariş tapılmadı"}), 404
+    whs, wh_err = get_warehouses(st) if o["is_new"] else ([], "")
+    user = current_user()
+    conn = get_db()
+    rows = conn.execute("SELECT offer_id, name, product_url FROM products_v2 WHERE store_id=? AND user_id=?", (sid, user['id'])).fetchall()
+    conn.close()
+    item_links = {r['offer_id']: r['product_url'] for r in rows}
+    name_links = {str(r['name'] or '').strip().lower(): r['product_url'] for r in rows}
+    for it in o["items"]:
+        it["link"] = item_links.get(it.get("offer_id")) or name_links.get(str(it.get("name") or "").strip().lower(), "")
+    data = order_json(o)
+    history = order_history(st, oid)
+    info = {"ship_method": o.get("ship_method") or "", "paid": o.get("paid") or "", "deadline": o.get("deadline") or "",
+            "assembled": o.get("assembled") or "", "pickup": o.get("pickup") or "", "to_logistics": o.get("to_logistics") or "",
+            "note": o.get("note") or "", "customer": o.get("customer") or "", "pudo": o.get("pudo_name") or ""}
+    return jsonify({
+        "ok": True, "order": data, "info": info,
+        "history": [{"when": str(w or ""), "name": str(n or "")} for w, n in history],
+        "warehouses": [{"id": str(w.get("id")), "label": w.get("label") or ""} for w in whs],
+        "default_warehouse": str(store_default_warehouse(sid) or ""), "wh_error": wh_err,
+        "label_url": url_for('order_label', sid=sid, oid=oid), "act_url": url_for('order_act', sid=sid, oid=oid),
+    })
+
 @app.route('/save-settings', methods=['POST'])
 @admin_required
 def save_settings():

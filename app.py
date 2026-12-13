@@ -420,7 +420,7 @@ def umico_reason(r, secret):
     return ": " + (text.replace(secret, "***") if secret else text)[:150]
 
 def login_and_sync_birmarket(bm_login, bm_password):
-    res = {"ok": False, "token": "", "uuid": "", "store_name": bm_login, "items": [], "msg": ""}
+    res = {"ok": False, "token": "", "uuid": "", "store_name": bm_login, "name_ok": False, "items": [], "msg": ""}
     s = requests.Session()
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -460,8 +460,9 @@ def login_and_sync_birmarket(bm_login, bm_password):
             if isinstance(sname, dict):
                 sname = sname.get("az") or sname.get("name") or res["store_name"]
             res["store_name"] = str(sname)
+            res["name_ok"] = True
         except Exception:
-            pass
+            pass  # ad alınmadı: res["store_name"] login olaraq qalır, name_ok=False olduğu üçün DB-dəki ad saxlanır
         page, total_pages = 1, 1
         while page <= total_pages and page <= 100:
             od = get_products_page(s, res["token"], res["uuid"], page)
@@ -2721,7 +2722,7 @@ def fetch_bm_chats_healed(st):
             if res["ok"]:
                 conn = get_db()
                 try:
-                    conn.execute("UPDATE stores_v2 SET bearer_token=?, name=? WHERE id=?", (res["token"], res["store_name"], st['id']))
+                    conn.execute("UPDATE stores_v2 SET bearer_token=?, name=? WHERE id=?", (res["token"], res["store_name"] if res.get("name_ok") else st['name'], st['id']))
                     conn.commit()
                 finally:
                     conn.close()
@@ -3420,7 +3421,7 @@ def resync_stores():
             continue
         res = login_and_sync_birmarket(st['bm_login'], dec(st['bm_password']))
         if res["ok"]:
-            conn.execute("UPDATE stores_v2 SET bearer_token=?, name=? WHERE id=?", (res["token"], res["store_name"], st['id']))
+            conn.execute("UPDATE stores_v2 SET bearer_token=?, name=? WHERE id=?", (res["token"], res["store_name"] if res.get("name_ok") else st['name'], st['id']))
             conn.commit()  # token yazısı dərhal commit olunur (kilid qalmasın)
             save_synced_items(conn, st['user_id'], st['id'], res["items"])
         else:
@@ -4317,7 +4318,7 @@ def heal_store_tokens():
                 continue
             res = login_and_sync_birmarket(st['bm_login'], pwd)
             if res["ok"]:
-                conn.execute("UPDATE stores_v2 SET bearer_token=?, name=? WHERE id=?", (res["token"], res["store_name"], st['id']))
+                conn.execute("UPDATE stores_v2 SET bearer_token=?, name=? WHERE id=?", (res["token"], res["store_name"] if res.get("name_ok") else st['name'], st['id']))
                 conn.commit()
                 set_loop_status(f"{st['name']}: token avtomatik yeniləndi")
             else:

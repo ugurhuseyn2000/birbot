@@ -4345,8 +4345,6 @@ def min_price_calc():
     conn.close()
     return jsonify({"min": calc_min_price(cost, mval, mtype, cpct, l, w, h, kg, load_logistics(), 0, load_payment())})
 
-@app.route('/add-product-by-code', methods=['POST'])
-@login_required
 def _add_resp(ok, msg):
     """Fetch sorğusuna JSON, adi formaya flash + yönləndirmə."""
     if request.headers.get("X-Requested-With") == "fetch":
@@ -4354,6 +4352,8 @@ def _add_resp(ok, msg):
     flash(msg)
     return redirect(url_for('index') + "#products")
 
+@app.route('/add-product-by-code', methods=['POST'])
+@login_required
 def add_product_by_code():
     """Birmarket-də mövcud məhsulu kodu ilə seçilmiş mağazalara təklif kimi əlavə edir (say və satış qiyməti formadan)."""
     code = re.sub(r'\D', '', request.form.get('code', ''))

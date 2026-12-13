@@ -3300,13 +3300,20 @@ def toggle_client(cid):
 @admin_required
 def extend_client(cid):
     # ödəniş təsdiqi: müştəri + onun bütün mağazaları bir addımda 30 gün aktiv olur
+    try:
+        days = int(str(request.form.get('days') or '30').strip())
+    except ValueError:
+        days = 0
+    if days < 1 or days > 3650:
+        flash("Gün sayı 1 ilə 3650 arasında olmalıdır.")
+        return redirect(url_for('index'))
     conn = get_db()
-    exp = (datetime.now() + timedelta(days=30)).strftime("%Y-%m-%d")
+    exp = (datetime.now() + timedelta(days=days)).strftime("%Y-%m-%d")
     conn.execute("UPDATE users SET is_active=1, expires_at=?, notified_2d=0 WHERE id=? AND role='client'", (exp, cid))
     conn.execute("UPDATE stores_v2 SET approved=1, expires_at=? WHERE user_id=?", (exp, cid))
     conn.commit()
     conn.close()
-    flash("Abunəlik +30 gün uzadıldı!")
+    flash(f"Abunəlik +{days} gün uzadıldı!")
     return redirect(url_for('index'))
 
 @app.route('/delete-client/<int:cid>', methods=['POST'])

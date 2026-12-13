@@ -164,7 +164,12 @@
   {% for c in clients %}<tr><td><b>{{ c['username'] }}</b></td><td data-label="WhatsApp">{{ c['whatsapp'] }}</td><td data-label="Bitmə">{{ c['expires_at'] or '—' }}</td>
    <td data-label="Vəziyyət">{% if c['is_active'] %}<span class="badge ok">Aktiv</span>{% elif not c['expires_at'] %}<span class="badge wait">Yeni, gözləyir</span>{% elif c['expires_at'] < today %}<span class="badge bad">Abunəlik bitib</span>{% else %}<span class="badge bad">Bloklanıb</span>{% endif %}</td>
    <td class="acts"><div class="actions" style="justify-content:flex-end">
-    <form method="POST" action="/extend-client/{{ c['id'] }}"><button class="small">Ödənişi təsdiqlə +30g</button></form>
+    <details class="tgbox"><summary class="small">Ödənişi təsdiqlə (uzat)</summary>
+     <form method="POST" action="/extend-client/{{ c['id'] }}" class="row" style="align-items:center;margin:6px 0 0">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <input name="days" type="number" min="1" max="3650" step="1" value="30" required style="width:90px" aria-label="Gün sayı"> <span class="muted">gün</span>
+      <button class="small">Saxla</button>
+     </form></details>
     <form method="POST" action="/toggle-client/{{ c['id'] }}"><button class="ghost small">{% if c['is_active'] %}Blokla{% else %}Aktivləşdir{% endif %}</button></form>
     <form method="POST" action="/delete-client/{{ c['id'] }}" data-confirm="Müştəri və bütün məlumatları silinsin?"><button class="danger small">Sil</button></form>
    </div>

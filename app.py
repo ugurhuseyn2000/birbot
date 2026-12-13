@@ -854,11 +854,33 @@ def inactive_message(u):
 BM_LOGIN = re.compile(r"^\+?(\d{9,15})-\d+$")
 login_attempts = {}  # IP -> son cəhdlərin vaxtı
 
+SEC_SENT = {}  # (ip, səbəb) -> son göndərilmə vaxtı
+
+def security_alert(reason):
+    """Şübhəli fəaliyyət: admin Telegram-a dərhal bildiriş (eyni IP+səbəb üçün 30 dəqiqədə bir dəfə)."""
+    try:
+        ip = request.headers.get("CF-Connecting-IP") or client_ip()
+        key = (ip, reason)
+        now = time.time()
+        if now - SEC_SENT.get(key, 0) < 1800:
+            return
+        SEC_SENT[key] = now
+        country = request.headers.get("CF-IPCountry") or "naməlum"
+        text = (f"🚨 Təhlükəsizlik xəbərdarlığı\n\nSəbəb: {reason}\nIP: {ip}\nÖlkə: {country}\n"
+                f"Yol: {request.path}\nUA: {(request.headers.get('User-Agent') or '')[:120]}\n"
+                f"Vaxt: {datetime.utcnow().strftime('%d.%m.%Y %H:%M')} UTC")
+        threading.Thread(target=tg_notify_admins, args=(text,), daemon=True).start()
+    except Exception as e:
+        print("security_alert xətası:", e)
+
 def too_many_attempts():
     ip = request.headers.get("X-Forwarded-For", request.remote_addr or "").split(",")[-1].strip()
     recent = [t for t in login_attempts.get(ip, []) if time.time() - t < 600]
     login_attempts[ip] = recent + [time.time()]
-    return len(recent) >= 8
+    blocked = len(recent) >= 8
+    if blocked:
+        security_alert("çoxlu uğursuz giriş cəhdi")
+    return blocked
 
 def find_store_owner(conn, bm_login, uuid):
     return conn.execute("SELECT s.id AS store_id, u.id AS user_id, u.role, u.is_active, u.expires_at FROM stores_v2 s JOIN users u ON u.id = s.user_id WHERE s.bm_login=? OR s.merchant_uuid=? ORDER BY (u.role='admin') DESC, s.id LIMIT 1", (bm_login, uuid)).fetchone()
@@ -1013,6 +1035,7 @@ def shield():
     if request.path.startswith("/static") or request.path == "/healthz":
         return None
     if BAD_AGENTS.search(request.headers.get("User-Agent", "")):
+        security_alert("şübhəli bot / skreyper (User-Agent)")
         return "Qadağandır", 403
     ip, now = client_ip(), time.time()
     arr = [t for t in _hits.get(ip, []) if now - t < 60]
@@ -1022,6 +1045,7 @@ def shield():
         for k in [k for k, v in _hits.items() if not v or now - v[-1] > 60]:
             _hits.pop(k, None)
     if len(arr) > 240:
+        security_alert("dəqiqədə 240-dan çox sorğu (DDoS / skreyper ehtimalı)")
         return "Çox sorğu. Bir az gözləyin.", 429
     if request.method == "POST" and not request.path.startswith("/telegram/"):
         tok = request.form.get("_csrf") or request.headers.get("X-CSRF", "")
@@ -1036,6 +1060,7 @@ def shield():
 def block_foreign_posts():
     origin = request.headers.get("Origin")
     if request.method == "POST" and origin and urlparse(origin).netloc.lower() != request.host.lower():
+        security_alert("başqa saytdan POST sorğusu (CSRF cəhdi ehtimalı)")
         return "Qadağandır", 403
 
 @app.after_request

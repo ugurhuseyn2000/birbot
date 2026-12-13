@@ -3076,7 +3076,14 @@ def api_login():
 @login_required
 def api_me():
     u = current_user()
-    return jsonify({"ok": True, "username": u['username'], "role": u['role']})
+    exp = str(u['expires_at'] or '')
+    days = None
+    if u['role'] == 'client' and exp:
+        try:
+            days = (datetime.strptime(exp, "%Y-%m-%d").date() - datetime.now().date()).days
+        except ValueError:
+            days = None
+    return jsonify({"ok": True, "username": u['username'], "role": u['role'], "expires_at": exp, "days_left": days})
 
 @app.route('/api/settings')
 @admin_required

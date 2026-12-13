@@ -2964,15 +2964,30 @@ def api_stores():
     user = current_user()
     today = (datetime.utcnow() + timedelta(hours=4)).strftime("%Y-%m-%d")
     conn = get_db()
-    rows = conn.execute("SELECT id, name, approved, expires_at, bearer_token FROM stores_v2 WHERE user_id=? ORDER BY id", (user['id'],)).fetchall()
+    rows = conn.execute("SELECT id, name, approved, expires_at, bearer_token, bm_login FROM stores_v2 WHERE user_id=? ORDER BY id", (user['id'],)).fetchall()
     conn.close()
     items = []
     for r in rows:
-        exp = r['expires_at'] or ''
+        exp = str(r['expires_at'] or '')
+        L = store_limits(r['id']) or {}
+        paused = bool(L.get('paused'))
+        rating = L.get('rating')
+        if not r['approved']:
+            status = 'wait'
+        elif exp and exp < today:
+            status = 'expired'
+        elif paused:
+            status = 'paused'
+        else:
+            status = 'active'
         items.append({
             "id": r['id'], "name": r['name'] or '', "approved": bool(r['approved']),
-            "expires_at": str(exp), "active": bool(r['approved']) and (not exp or str(exp) >= today),
+            "expires_at": exp, "active": bool(r['approved']) and (not exp or exp >= today),
             "has_token": bool(r['bearer_token']),
+            "bm_login": r['bm_login'] or '', "status": status,
+            "rating": rating, "rating_zone": rating_zone(rating)[1] if rating is not None else '',
+            "count": L.get('count') or 0, "limit": L.get('limit') or 0,
+            "paused": paused, "limit_error": L.get('limit_error') or '',
         })
     return jsonify({"ok": True, "items": items})
 

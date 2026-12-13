@@ -2443,20 +2443,44 @@ def suppliers_product():
     uid = session['user_id']
     barcode = (request.args.get('barcode') or '').strip()[:32]
     name = (request.args.get('name') or '').strip()[:200]
+    code = (request.args.get('code') or '').strip()[:20]
     conn = get_db()
-    rows = conn.execute("SELECT id, bought_on, supplier, price FROM supplier_items WHERE user_id=? AND barcode=? AND product_name=? ORDER BY bought_on DESC, id DESC",
-                        (uid, barcode, name)).fetchall()
+    # Birmarket kodu verilibsə (Birmarket axtarış nəticəsi) — onun barkodlarını mağaza məlumatından tap
+    code_bcs = set()
+    if code and not barcode:
+        for r in conn.execute("SELECT barcode FROM product_barcodes WHERE user_id=? AND product_code=?", (uid, code)).fetchall():
+            if r['barcode']:
+                code_bcs.add(r['barcode'])
+        for r in conn.execute("SELECT barcode, product_url FROM products_v2 WHERE user_id=? AND barcode<>'' AND product_url LIKE ?", (uid, '%/product/' + code + '%')).fetchall():
+            if r['barcode'] and product_id_from_url(r['product_url']) == code:
+                code_bcs.add(r['barcode'])
+    resolved = barcode or (sorted(code_bcs)[0] if code_bcs else '')
+    # uyğunluq: barkod varsa yalnız barkodla; yoxdursa (barkodsuz məhsul) ad üzrə, böyük-kiçik hərf fərqi olmadan
+    bcs = [barcode] if barcode else sorted(code_bcs)
+    conds, params = [], [uid]
+    if bcs:
+        conds.append("barcode IN (%s)" % ','.join('?' for _ in bcs))
+        params += bcs
+    if name and not barcode:
+        conds.append("LOWER(TRIM(product_name))=?")
+        params.append(name.lower().strip())
+    rows = []
+    if conds:
+        rows = conn.execute("SELECT id, bought_on, supplier, price FROM supplier_items WHERE user_id=? AND (%s) ORDER BY bought_on DESC, id DESC" % ' OR '.join(conds), params).fetchall()
     out = [{"id": r['id'], "date": r['bought_on'] or '', "supplier": r['supplier'], "price": float(r['price'])} for r in rows]
-    if not out and barcode:
-        o = conn.execute("SELECT unit_cost FROM onec_items WHERE user_id=? AND barcode=?", (uid, barcode)).fetchone()
-        cost = o['unit_cost'] if o else None
-        if cost is None:
-            bc = conn.execute("SELECT cost FROM barcode_costs WHERE user_id=? AND barcode=?", (uid, barcode)).fetchone()
-            cost = bc['cost'] if bc else None
-        if cost is not None:
-            out = [{"id": None, "date": "", "supplier": "1C faylı", "price": float(cost)}]
+    if not out and bcs:
+        for bc_ in bcs:
+            o = conn.execute("SELECT unit_cost FROM onec_items WHERE user_id=? AND barcode=?", (uid, bc_)).fetchone()
+            cost = o['unit_cost'] if o else None
+            if cost is None:
+                bc = conn.execute("SELECT cost FROM barcode_costs WHERE user_id=? AND barcode=?", (uid, bc_)).fetchone()
+                cost = bc['cost'] if bc else None
+            if cost is not None:
+                out = [{"id": None, "date": "", "supplier": "1C faylı", "price": float(cost)}]
+                break
     conn.close()
-    card = _supplier_card(uid, barcode, name)
+    card = _supplier_card(uid, resolved, name)
+    card["barcode"] = resolved
     return jsonify({"card": card, "rows": out})
 
 @app.route('/suppliers/add', methods=['POST'])

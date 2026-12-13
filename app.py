@@ -1012,6 +1012,9 @@ def shield():
     if request.method == "POST" and not request.path.startswith("/telegram/"):
         tok = request.form.get("_csrf") or request.headers.get("X-CSRF", "")
         if not tok or not hmac.compare_digest(tok, session.get("_csrf", "")):
+            if request.headers.get("X-Requested-With") == "fetch":
+                # fetch sorğusu yönləndirməni izləyib HTML alırdı — aydın JSON xəta qaytarırıq
+                return jsonify({"ok": False, "msg": "Səhifə köhnəlib. Səhifəni yeniləyib yenidən cəhd edin."}), 400
             flash("Səhifə köhnəlib, yenidən cəhd edin.")
             return redirect(url_for("index"))
 

@@ -3003,6 +3003,12 @@ def api_market():
     tot["rev"] = round(tot["rev"], 2)
     return jsonify({"ok": True, "period": period, "start": str(start), "today": str(today), "tot": tot, "items": out})
 
+@app.route('/api/me')
+@login_required
+def api_me():
+    u = current_user()
+    return jsonify({"ok": True, "username": u['username'], "role": u['role']})
+
 @app.route('/api/settings')
 @admin_required
 def api_settings():

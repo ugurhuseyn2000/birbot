@@ -265,6 +265,19 @@ def get_logistics_cost(price, l_cm, w_cm, h_cm, weight_kg, logistics):
             cost = row[cls + 1]
     return cost
 
+def cat_key(s):
+    """Kateqoriya adını müqayisə üçün normallaşdırır (böyük-kiçik hərf, boşluq, durğu işarəsi fərq etmir)."""
+    return re.sub(r'[\W_]+', ' ', str(s or '').lower()).strip()
+
+def comm_pct_for(conn, sub, default=15.0):
+    """Alt kateqoriyanın komissiya faizi. Tapılmasa default və log yazılır (sakit 15% yox)."""
+    k = cat_key(sub)
+    for r in conn.execute("SELECT sub_category, commission_pct FROM categories").fetchall():
+        if cat_key(r['sub_category']) == k:
+            return r['commission_pct']
+    app.logger.warning("Komissiya tapılmadı, default %s%% istifadə olunur: %r", default, sub)
+    return default
+
 def calc_min_price(cost, margin_val, margin_type, comm_pct, l, w, h, kg, logistics=None, months=0, pay=None):
     if cost <= 0:
         return 0.0
@@ -330,11 +343,11 @@ def set_setting(conn, key, value):
 def recalc_min_prices(rates=None, logistics=None):
     conn = get_db()
     if rates is None:
-        rates = {c['sub_category']: c['commission_pct'] for c in conn.execute("SELECT * FROM categories").fetchall()}
+        rates = {cat_key(c['sub_category']): c['commission_pct'] for c in conn.execute("SELECT * FROM categories").fetchall()}
     logistics = logistics or load_logistics()
     pay = load_payment()
     for p in conn.execute("SELECT * FROM products_v2 WHERE cost_price > 0").fetchall():
-        min_p = calc_min_price(p['cost_price'], p['margin_val'], p['margin_type'], rates.get(p['sub_category'], 15.0), p['length_cm'], p['width_cm'], p['height_cm'], p['weight_kg'], logistics, p['max_months'], pay)
+        min_p = calc_min_price(p['cost_price'], p['margin_val'], p['margin_type'], rates.get(cat_key(p['sub_category']), 15.0), p['length_cm'], p['width_cm'], p['height_cm'], p['weight_kg'], logistics, p['max_months'], pay)
         conn.execute("UPDATE products_v2 SET min_allowed_price=? WHERE id=?", (min_p, p['id']))
     conn.commit()
     conn.close()
@@ -1950,7 +1963,7 @@ def profit_calc(user, orders):
     """Maya və kateqoriya komissiyası çıxılmaqla xalis gəlir (yalnız mayası daxil edilmiş məhsullar)."""
     conn = get_db()
     pr = {p['offer_id']: p for p in conn.execute("SELECT offer_id, cost_price, sub_category FROM products_v2 WHERE user_id=?", (user['id'],)).fetchall()}
-    comm = {c['sub_category']: c['commission_pct'] for c in conn.execute("SELECT * FROM categories").fetchall()}
+    comm = {cat_key(c['sub_category']): c['commission_pct'] for c in conn.execute("SELECT * FROM categories").fetchall()}
     conn.close()
     cost = fee = net = 0.0
     known = unknown = 0
@@ -1960,7 +1973,7 @@ def profit_calc(user, orders):
             amt = float(i["price"] or 0) * int(i["qty"] or 0)
             if p and (p['cost_price'] or 0) > 0:
                 c = float(p['cost_price']) * int(i["qty"] or 0)
-                f = amt * float(comm.get(p['sub_category'], 0) or 0) / 100
+                f = amt * float(comm.get(cat_key(p['sub_category']), 0) or 0) / 100
                 cost += c; fee += f; net += amt - c - f
                 known += 1
             else:
@@ -3296,8 +3309,7 @@ def update_product(pid):
         cost = float(request.form.get('cost_price') or 0)
         mval = float(request.form.get('margin_val') or 0)
         mtype = request.form.get('margin_type', 'azn')
-        crow = conn.execute("SELECT commission_pct FROM categories WHERE sub_category=?", (p['sub_category'],)).fetchone()
-        cpct = crow['commission_pct'] if crow else 15.0
+        cpct = comm_pct_for(conn, p['sub_category'])
         min_p = calc_min_price(cost, mval, mtype, cpct, p['length_cm'], p['width_cm'], p['height_cm'], p['weight_kg'], months=p['max_months'])
         conn.execute("UPDATE products_v2 SET cost_price=?, margin_val=?, margin_type=?, min_allowed_price=?, last_status=? WHERE id=?",
             (cost, mval, mtype, min_p, "Yoxlanılır" if cost > 0 else "Maya daxil edin", pid))
@@ -3602,7 +3614,7 @@ def copy_source_products(src, dst, conn, limit=10):
         pid = product_id_from_url(r['product_url'])
         if pid:
             src_by_pid[pid] = r
-    cpcts = {c['sub_category']: c['commission_pct'] for c in conn.execute("SELECT * FROM categories").fetchall()}
+    cpcts = {cat_key(c['sub_category']): c['commission_pct'] for c in conn.execute("SELECT * FROM categories").fetchall()}
     for r in conn.execute("SELECT * FROM products_v2 WHERE store_id=?", (dst['id'],)).fetchall():
         s_row = src_by_pid.get(product_id_from_url(r['product_url']))
         if not s_row or not (s_row['cost_price'] or 0) > 0:
@@ -3610,7 +3622,7 @@ def copy_source_products(src, dst, conn, limit=10):
         same = abs((r['cost_price'] or 0) - s_row['cost_price']) < 0.005 and (r['margin_val'] or 0) == (s_row['margin_val'] or 0) and (r['margin_type'] or '') == (s_row['margin_type'] or '')
         if same:
             continue
-        min_p = calc_min_price(s_row['cost_price'], s_row['margin_val'], s_row['margin_type'], cpcts.get(r['sub_category'], 15.0),
+        min_p = calc_min_price(s_row['cost_price'], s_row['margin_val'], s_row['margin_type'], cpcts.get(cat_key(r['sub_category']), 15.0),
             r['length_cm'], r['width_cm'], r['height_cm'], r['weight_kg'], months=r['max_months'])
         conn.execute("UPDATE products_v2 SET cost_price=?, margin_val=?, margin_type=?, min_allowed_price=?, last_status=? WHERE id=?",
             (s_row['cost_price'], s_row['margin_val'], s_row['margin_type'], min_p, "Yoxlanılır", r['id']))
@@ -4188,9 +4200,8 @@ def min_price_calc():
         return jsonify({"min": None})
     sub = request.args.get('sub', '')
     conn = get_db()
-    crow = conn.execute("SELECT commission_pct FROM categories WHERE sub_category=?", (sub,)).fetchone()
+    cpct = comm_pct_for(conn, sub)
     conn.close()
-    cpct = crow['commission_pct'] if crow else 15.0
     return jsonify({"min": calc_min_price(cost, mval, mtype, cpct, l, w, h, kg, load_logistics(), 0, load_payment())})
 
 @app.route('/add-product-by-code', methods=['POST'])
@@ -4635,8 +4646,7 @@ def tg_update_price_fields(conn, uid, pid, cost=None, mval=None, mtype=None):
     cost = p['cost_price'] if cost is None else cost
     mval = p['margin_val'] if mval is None else mval
     mtype = p['margin_type'] if mtype is None else mtype
-    crow = conn.execute("SELECT commission_pct FROM categories WHERE sub_category=?", (p['sub_category'],)).fetchone()
-    cpct = crow['commission_pct'] if crow else 15.0
+    cpct = comm_pct_for(conn, p['sub_category'])
     min_p = calc_min_price(cost, mval, mtype, cpct, p['length_cm'], p['width_cm'], p['height_cm'], p['weight_kg'],
                            load_logistics(), p['max_months'], load_payment())
     conn.execute("UPDATE products_v2 SET cost_price=?, margin_val=?, margin_type=?, min_allowed_price=?, last_status=? WHERE id=?",

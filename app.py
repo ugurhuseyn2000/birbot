@@ -3396,21 +3396,26 @@ def product_qty(pid):
 
 _manual_ok = False
 def ensure_manual_col():
-    """products_v2.manual_price: əl ilə yazılan satış qiyməti."""
+    """products_v2.manual_price: əl ilə yazılan satış qiyməti.
+    Sütun artıq varsa ALTER TABLE heç işlədilmir (cədvəl kilidlənəndə sorğu 500 verməsin)."""
     global _manual_ok
     if _manual_ok:
         return
     c = get_db()
     try:
-        c.execute("SET lock_timeout = '30s'")
-        c.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS manual_price REAL DEFAULT 0")
-        c.commit()
-        _manual_ok = True
+        exists = c.execute("SELECT 1 FROM information_schema.columns WHERE table_name='products_v2' AND column_name='manual_price'").fetchone()
+        if exists:
+            _manual_ok = True
+        else:
+            c.execute("SET lock_timeout = '3s'")
+            c.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS manual_price REAL DEFAULT 0")
+            c.commit()
+            _manual_ok = True
+    except Exception as e:
+        print(f"ensure_manual_col: {type(e).__name__}", flush=True)
     finally:
         c.close()
 
-@app.route('/set-manual-price/<int:pid>', methods=['POST'])
-@login_required
 def set_manual_price(pid):
     ensure_manual_col()
     price = request.form.get('price', type=float) or 0

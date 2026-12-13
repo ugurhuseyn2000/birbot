@@ -1618,13 +1618,18 @@ def store_set_warehouse(sid):
     wid = request.form.get("warehouse_id", "")
     items, _ = get_warehouses(st)
     if wid and wid not in [w["id"] for w in items]:
+        if request.headers.get("X-Requested-With") == "fetch":
+            return jsonify({"ok": False, "msg": "Belə anbar tapılmadı."})
         flash("Belə anbar tapılmadı.")
         return redirect(url_for("index") + "#stores")
     conn = get_db()
     set_setting(conn, f"wh_{sid}", wid)
     conn.commit()
     conn.close()
-    flash("Standart anbar yadda saxlanıldı." if wid else "Standart anbar sıfırlandı: sifarişin öz anbarı seçiləcək.")
+    msg = "Standart anbar yadda saxlanıldı." if wid else "Standart anbar sıfırlandı: sifarişin öz anbarı seçiləcək."
+    if request.headers.get("X-Requested-With") == "fetch":
+        return jsonify({"ok": True, "msg": msg})
+    flash(msg)
     return redirect(url_for("index") + "#stores")
 
 def default_warehouse(st, oid):

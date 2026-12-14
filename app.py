@@ -265,12 +265,36 @@ def get_logistics_cost(price, l_cm, w_cm, h_cm, weight_kg, logistics):
             cost = row[cls + 1]
     return cost
 
+_AZ_FOLD = str.maketrans({"ə": "e", "ı": "i", "ö": "o", "ü": "u", "ş": "s", "ç": "c", "ğ": "g"})
+
 def cat_key(s):
-    """Kateqoriya adını müqayisə üçün normallaşdırır (böyük-kiçik hərf, boşluq, durğu işarəsi fərq etmir)."""
-    return re.sub(r'[\W_]+', ' ', str(s or '').lower()).strip()
+    """Kateqoriya adını müqayisə üçün normallaşdırır (böyük-kiçik hərf, boşluq, durğu işarəsi və Azərbaycan hərfləri fərq etmir)."""
+    return re.sub(r'[\W_]+', ' ', str(s or '').lower().translate(_AZ_FOLD)).strip()
+
+# Xüsusi qaydalar: alt kateqoriya adında bütün sözlər varsa, bu faiz götürülür (cədvəldən əvvəl)
+CATEGORY_RULES = [
+    (("usaq", "bez"), 4.0),  # Uşaq bezləri / bezi
+]
+
+def rule_pct(sub):
+    k = cat_key(sub)
+    for words, pct in CATEGORY_RULES:
+        if all(w in k for w in words):
+            return pct
+    return None
+
+def lookup_rate(rates, sub, default):
+    """rates: {cat_key: faiz}. Əvvəl qaydalar, sonra cədvəl, yoxdursa default."""
+    rp = rule_pct(sub)
+    if rp is not None:
+        return rp
+    return rates.get(cat_key(sub), default)
 
 def comm_pct_for(conn, sub, default=15.0):
-    """Alt kateqoriyanın komissiya faizi. Tapılmasa default və log yazılır (sakit 15% yox)."""
+    """Alt kateqoriyanın komissiya faizi. Qaydalar, sonra cədvəl; tapılmasa default və log yazılır (sakit 15% yox)."""
+    rp = rule_pct(sub)
+    if rp is not None:
+        return rp
     k = cat_key(sub)
     for r in conn.execute("SELECT sub_category, commission_pct FROM categories").fetchall():
         if cat_key(r['sub_category']) == k:
@@ -347,7 +371,7 @@ def recalc_min_prices(rates=None, logistics=None):
     logistics = logistics or load_logistics()
     pay = load_payment()
     for p in conn.execute("SELECT * FROM products_v2 WHERE cost_price > 0").fetchall():
-        min_p = calc_min_price(p['cost_price'], p['margin_val'], p['margin_type'], rates.get(cat_key(p['sub_category']), 15.0), p['length_cm'], p['width_cm'], p['height_cm'], p['weight_kg'], logistics, p['max_months'], pay)
+        min_p = calc_min_price(p['cost_price'], p['margin_val'], p['margin_type'], lookup_rate(rates, p['sub_category'], 15.0), p['length_cm'], p['width_cm'], p['height_cm'], p['weight_kg'], logistics, p['max_months'], pay)
         conn.execute("UPDATE products_v2 SET min_allowed_price=? WHERE id=?", (min_p, p['id']))
     conn.commit()
     conn.close()
@@ -2012,7 +2036,7 @@ def profit_calc(user, orders):
             amt = float(i["price"] or 0) * int(i["qty"] or 0)
             if p and (p['cost_price'] or 0) > 0:
                 c = float(p['cost_price']) * int(i["qty"] or 0)
-                f = amt * float(comm.get(cat_key(p['sub_category']), 0) or 0) / 100
+                f = amt * float(lookup_rate(comm, p['sub_category'], 0) or 0) / 100
                 cost += c; fee += f; net += amt - c - f
                 known += 1
             else:
@@ -3844,7 +3868,7 @@ def copy_source_products(src, dst, conn, limit=10):
         same = abs((r['cost_price'] or 0) - s_row['cost_price']) < 0.005 and (r['margin_val'] or 0) == (s_row['margin_val'] or 0) and (r['margin_type'] or '') == (s_row['margin_type'] or '')
         if same:
             continue
-        min_p = calc_min_price(s_row['cost_price'], s_row['margin_val'], s_row['margin_type'], cpcts.get(cat_key(r['sub_category']), 15.0),
+        min_p = calc_min_price(s_row['cost_price'], s_row['margin_val'], s_row['margin_type'], lookup_rate(cpcts, r['sub_category'], 15.0),
             r['length_cm'], r['width_cm'], r['height_cm'], r['weight_kg'], months=r['max_months'])
         conn.execute("UPDATE products_v2 SET cost_price=?, margin_val=?, margin_type=?, min_allowed_price=?, last_status=? WHERE id=?",
             (s_row['cost_price'], s_row['margin_val'], s_row['margin_type'], min_p, "Yoxlanılır", r['id']))

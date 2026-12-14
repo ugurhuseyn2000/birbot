@@ -3019,7 +3019,7 @@ def api_products():
     user = current_user()
     q = (request.args.get('q') or '').strip().lower()
     conn = get_db()
-    rows = conn.execute("""SELECT p.id, p.name, p.qty, p.manual_price, p.min_allowed_price, p.offer_id, s.name AS store
+    rows = conn.execute("""SELECT p.id, p.name, p.qty, p.manual_price, p.min_allowed_price, p.current_price, p.offer_id, s.name AS store
         FROM products_v2 p JOIN stores_v2 s ON s.id=p.store_id WHERE p.user_id=? ORDER BY p.name""", (user['id'],)).fetchall()
     conn.close()
     items = []
@@ -3031,6 +3031,7 @@ def api_products():
             "id": r['id'], "name": name, "store": r['store'] or '',
             "qty": float(r['qty'] or 0), "manual_price": float(r['manual_price'] or 0),
             "min_price": float(r['min_allowed_price'] or 0),
+            "price": float(r['current_price'] or 0),
         })
     return jsonify({"ok": True, "items": items[:300]})
 

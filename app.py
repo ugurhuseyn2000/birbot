@@ -3019,21 +3019,70 @@ def api_products():
     user = current_user()
     q = (request.args.get('q') or '').strip().lower()
     conn = get_db()
-    rows = conn.execute("""SELECT p.id, p.name, p.qty, p.manual_price, p.min_allowed_price, p.current_price, p.offer_id, s.name AS store
+    rows = conn.execute("""SELECT p.id, p.name, p.qty, p.manual_price, p.min_allowed_price, p.current_price, p.offer_id, p.product_url,
+        p.cost_price, p.margin_val, p.margin_type, s.name AS store
         FROM products_v2 p JOIN stores_v2 s ON s.id=p.store_id WHERE p.user_id=? ORDER BY p.name""", (user['id'],)).fetchall()
+    bc_rows = conn.execute("SELECT product_code, barcode FROM product_barcodes WHERE user_id=? ORDER BY barcode", (user['id'],)).fetchall()
     conn.close()
+    bc_map = {}
+    for b in bc_rows:
+        bc_map.setdefault(b['product_code'], []).append(b['barcode'])
     items = []
     for r in rows:
         name = r['name'] or ''
         if q and q not in name.lower() and q not in str(r['offer_id'] or '').lower():
             continue
+        code = product_id_from_url(r['product_url']) or ''
         items.append({
             "id": r['id'], "name": name, "store": r['store'] or '',
             "qty": float(r['qty'] or 0), "manual_price": float(r['manual_price'] or 0),
             "min_price": float(r['min_allowed_price'] or 0),
             "price": float(r['current_price'] or 0),
+            "cost": float(r['cost_price'] or 0), "margin": float(r['margin_val'] or 0),
+            "margin_type": r['margin_type'] or "azn",
+            "barcodes": bc_map.get(code, []),
         })
     return jsonify({"ok": True, "items": items[:300]})
+
+@app.route('/api/product-edit', methods=['POST'])
+@login_required
+def api_product_edit():
+    """Məhsul redaktəsi (Android): maya, marja və barkodlar. barcodes verilməyibsə barkodlara toxunulmur."""
+    ensure_barcode_col()
+    ensure_barcode_tables()
+    uid = session['user_id']
+    try:
+        pid = int(request.form.get('id') or 0)
+    except ValueError:
+        return jsonify({"ok": False, "msg": "Məhsul tapılmadı"})
+    conn = get_db()
+    p = conn.execute("SELECT * FROM products_v2 WHERE id=? AND user_id=?", (pid, uid)).fetchone()
+    if not p:
+        conn.close()
+        return jsonify({"ok": False, "msg": "Məhsul tapılmadı"})
+    try:
+        cost = float(request.form.get('cost_price') or 0)
+        mval = float(request.form.get('margin_val') or 0)
+    except ValueError:
+        conn.close()
+        return jsonify({"ok": False, "msg": "Rəqəm düzgün deyil"})
+    mtype = request.form.get('margin_type', 'azn')
+    if mtype not in ('azn', 'pct'):
+        mtype = 'azn'
+    cpct = comm_pct_for(conn, p['sub_category'])
+    min_p = calc_min_price(cost, mval, mtype, cpct, p['length_cm'], p['width_cm'], p['height_cm'], p['weight_kg'], months=p['max_months'])
+    conn.execute("UPDATE products_v2 SET cost_price=?, margin_val=?, margin_type=?, min_allowed_price=?, last_status=? WHERE id=?",
+        (cost, mval, mtype, min_p, "Yoxlanılır" if cost > 0 else "Maya daxil edin", pid))
+    code = product_id_from_url(p['product_url']) or ''
+    if 'barcodes' in request.form and code:
+        bcs = [b.strip()[:32] for b in re.split(r'[,;\s]+', request.form.get('barcodes', '')) if b.strip()][:20]
+        conn.execute("DELETE FROM product_barcodes WHERE user_id=? AND product_code=?", (uid, code))
+        for b in bcs:
+            conn.execute("INSERT INTO product_barcodes (user_id, product_code, barcode) VALUES (?, ?, ?) ON CONFLICT (user_id, barcode) DO UPDATE SET product_code=EXCLUDED.product_code", (uid, code, b))
+    conn.commit()
+    barcodes = [r['barcode'] for r in conn.execute("SELECT barcode FROM product_barcodes WHERE user_id=? AND product_code=? ORDER BY barcode", (uid, code)).fetchall()] if code else []
+    conn.close()
+    return jsonify({"ok": True, "msg": "Yadda saxlanıldı", "min": round(min_p, 2), "cost": cost, "margin": mval, "margin_type": mtype, "barcodes": barcodes})
 
 @app.route('/api/stores')
 @login_required

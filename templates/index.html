@@ -371,7 +371,7 @@ async function prodSave(pid){
     if(j.ok){
       const a=document.getElementById('alt'+pid); if(a && j.min!==null) a.textContent=j.min;
       const b=row.querySelector('.badge'); if(b && j.status){ b.textContent=j.status; }
-      if(j.status){ row.dataset.st=j.status; filter(); }
+      if(j.status){ row.dataset.st=j.status; stayVisible(row); }
       toast('Saxlanıldı');
     } else { alert('Saxlanmadı'); }
   }catch(e){ alert('Şəbəkə xətası, yenidən cəhd edin'); }
@@ -591,12 +591,19 @@ function openPF(){ buildPF(); document.getElementById('pf-ov').hidden=false; doc
 function closePF(){ document.getElementById('pf-ov').hidden=true; document.getElementById('pf-drawer').hidden=true; }
 function pfToggle(i){ i.checked?pfSel.add(i.value):pfSel.delete(i.value); try{sessionStorage.setItem('pfSel',JSON.stringify([...pfSel]))}catch(e){} filter(); }
 function pfReset(){ pfSel.clear(); try{sessionStorage.removeItem('pfSel')}catch(e){} document.querySelectorAll('#pf-list input').forEach(i=>i.checked=false); filter(); }
+const STAY={};
+function stayVisible(row){
+  // status dəyişəndən sonra sətir 30 saniyə ekranda qalır, sonra süzgəc tətbiq olunur
+  STAY[row.id]=Date.now()+30000;
+  setTimeout(()=>filter(), 30100);
+  filter();
+}
 function filter(){
   const q=search.value.trim().toLowerCase();
   let shown=0;
   document.querySelectorAll('tr[data-search]').forEach(r=>{
     const okQ=r.dataset.search.includes(q);
-    const okS=!pfSel.size || pfSel.has(r.dataset.st);
+    const okS=!pfSel.size || pfSel.has(r.dataset.st) || (STAY[r.id] && Date.now()<STAY[r.id]);
     r.hidden=!(okQ && okS);
     if(!r.hidden) shown++;
   });

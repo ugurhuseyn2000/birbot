@@ -3668,8 +3668,14 @@ def update_product(pid):
     p = conn.execute("SELECT * FROM products_v2 WHERE id=? AND user_id=?", (pid, session['user_id'])).fetchone()
     min_p = None
     if p:
-        cost = float(request.form.get('cost_price') or 0)
-        mval = float(request.form.get('margin_val') or 0)
+        def _num(v):
+            # vergül və ya nöqtə ilə yazılmış rəqəm (məs. 1,9 və ya 1.9) — boş/səhv olsa 0
+            try:
+                return float(str(v or "0").strip().replace(" ", "").replace(",", "."))
+            except ValueError:
+                return 0.0
+        cost = _num(request.form.get('cost_price'))
+        mval = _num(request.form.get('margin_val'))
         mtype = request.form.get('margin_type', 'azn')
         cpct = comm_pct_for(conn, p['sub_category'])
         min_p = calc_min_price(cost, mval, mtype, cpct, p['length_cm'], p['width_cm'], p['height_cm'], p['weight_kg'], months=p['max_months'])

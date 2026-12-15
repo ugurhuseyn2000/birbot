@@ -369,7 +369,13 @@ async function prodSave(pid){
     const r=await fetch('/update-product/'+pid,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/x-www-form-urlencoded','X-CSRF':TOKEN,'X-Requested-With':'fetch'},body});
     const j=await r.json().catch(()=>({ok:false}));
     if(j.ok){
-      const a=document.getElementById('alt'+pid); if(a && j.min!==null) a.textContent=j.min;
+      const a=document.getElementById('alt'+pid);
+      if(a && j.min!==null && j.min!==undefined){
+        a.textContent=j.min; a.dataset.v=String(j.min);
+        // iOS Safari bəzən overflow konteynerdə dəyişikliyi yenidən çəkmir: məcburi repaint
+        a.style.display='none'; void a.offsetHeight; a.style.display='';
+        requestAnimationFrame(()=>{ a.textContent=a.dataset.v; });
+      }
       const b=row.querySelector('.badge'); if(b && j.status){ b.textContent=j.status; }
       if(j.status){ row.dataset.st=j.status; stayVisible(row); }
       toast('Saxlanıldı');

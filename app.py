@@ -1585,8 +1585,9 @@ def snapshot_limits(st):
                    active=at.get("active"), reason=at.get("deactivate_reason"))
     except Exception as e:
         out["rating_error"] = f"Reytinq alınmadı ({str(e)[:90]})"
-    lim = out.get("limit") or 0
-    out["paused"] = bool(lim) and (out.get("count") or 0) >= lim
+    # limit 0 də real limitdir (gün ərzində sifariş qəbul olunmur): yalnız limit məlum olanda yoxlanır
+    lim = out.get("limit")
+    out["paused"] = lim is not None and (out.get("count") or 0) >= lim
     return out
 
 def refresh_limits(only_missing=False):

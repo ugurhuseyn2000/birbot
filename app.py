@@ -1184,7 +1184,7 @@ ORDER_VIEWS = {"new": ("Yeni", NEW_ORDER_STATES), "packing": ("Qablaşdırmada",
     "delivered": ("Çatdırılıb", ["DELIVERED"]), "cust": ("Müştəri imtina", ["CANCELLED_BY_CUSTOMER"]), "mine": ("Satıcı imtina", ["CANCELLED_BY_MARKETPLACE"]),
     "returning": ("Qaytarılır", RETURN_STATES)}
 ALL_ORDER_STATES = NEW_ORDER_STATES + PACKING_STATES + PICKUP_STATES + TRANSIT_STATES + PUDO_STATES + RETURN_STATES + \
-    ["DELIVERED", "CANCELLED_BY_MARKETPLACE", "CANCELLED_BY_CUSTOMER"]
+    ["DELIVERED", "CANCELLED_BY_MARKETPLACE", "CANCELLED_BY_CUSTOMER", "CUSTOMER_REFUSAL", "CANCELLED_BY_LOGISTICS"]
 
 def baku_time(value):
     try:

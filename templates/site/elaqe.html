@@ -4,15 +4,60 @@
 <section id="elaqe" style="padding-top:20px">
  <div class="wrap">
   <div class="eyebrow">Əlaqə</div>
-  <h2>Bizimlə əlaqə</h2>
-  <p class="sub">Sual, sifariş və ya xidmət üçün WhatsApp-da yazın: <b style="color:var(--text)">{{ support_phone }}</b></p>
-  <div class="ctas">
-   <a class="btn p" href="{{ support_link }}" target="_blank" rel="noopener">WhatsApp ilə yaz</a>
-   <button class="btn g" type="button" data-open>Panelə daxil ol</button>
+  <h2>İşığı yandırın və bizə mesaj yazın</h2>
+  <p class="sub">Sual, sifariş və ya xidmət üçün aşağıdakı formanı doldurun. Mesajınız WhatsApp-da bizə çatacaq.</p>
+
+  <div style="margin-top:34px;display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
+   <div class="card">
+    <div class="tagline">Mesaj göndərin</div>
+    <form id="contact-form" style="margin-top:14px;display:grid;gap:12px">
+     <label style="display:grid;gap:6px;font-size:14px;color:var(--muted)">Ad *
+      <input type="text" name="name" required maxlength="80" autocomplete="name" placeholder="Adınız" style="padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--text);font:inherit">
+     </label>
+     <label style="display:grid;gap:6px;font-size:14px;color:var(--muted)">E-poçt *
+      <input type="email" name="email" required maxlength="120" autocomplete="email" placeholder="ad@mail.com" style="padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--text);font:inherit">
+     </label>
+     <label style="display:grid;gap:6px;font-size:14px;color:var(--muted)">Telefon (istəyə bağlı)
+      <input type="tel" name="phone" maxlength="30" autocomplete="tel" placeholder="+994" style="padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--text);font:inherit">
+     </label>
+     <label style="display:grid;gap:6px;font-size:14px;color:var(--muted)">Mesaj *
+      <textarea name="message" required maxlength="1000" rows="5" placeholder="Mesajınızı yazın" style="padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--text);font:inherit;resize:vertical"></textarea>
+     </label>
+     <div><button class="btn p" type="submit">Mesaj göndər</button></div>
+     <p class="muted" id="contact-note" style="font-size:13px;margin:0"></p>
+    </form>
+   </div>
+
+   <div class="card">
+    <div class="tagline">Birbaşa əlaqə</div>
+    <p style="margin-top:10px">Tez cavab üçün WhatsApp-da birbaşa yazın:</p>
+    <p style="margin-top:12px"><a class="btn p" href="{{ support_link }}" target="_blank" rel="noopener">WhatsApp: {{ support_phone }}</a></p>
+    <p class="muted" style="margin-top:18px;font-size:13px">Abunə, ödəniş və ya mağaza qoşulması ilə bağlı suallarınızı da eyni nömrəyə yaza bilərsiniz.</p>
+   </div>
   </div>
  </div>
 </section>
-
-
 </main>
+
+<script>
+(function(){
+  const f=document.getElementById('contact-form');
+  if(!f) return;
+  const note=document.getElementById('contact-note');
+  const phone={{ support_phone|tojson }}.replace(/\D/g,'');
+  f.addEventListener('submit',function(e){
+    e.preventDefault();
+    const d=new FormData(f);
+    const text=[
+      'Ad: '+(d.get('name')||''),
+      'E-poçt: '+(d.get('email')||''),
+      d.get('phone')?'Telefon: '+d.get('phone'):'',
+      '',
+      d.get('message')||''
+    ].filter(Boolean).join('\n');
+    window.open('https://wa.me/'+phone+'?text='+encodeURIComponent(text),'_blank','noopener');
+    note.textContent='WhatsApp açıldı. Mesajı göndərmək üçün "Göndər" düyməsinə basın.';
+  });
+})();
+</script>
 {% endblock %}

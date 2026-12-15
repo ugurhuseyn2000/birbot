@@ -368,6 +368,7 @@ async function prodSave(pid){
     if(j.ok){
       const a=document.getElementById('alt'+pid); if(a && j.min!==null) a.textContent=j.min;
       const b=row.querySelector('.badge'); if(b && j.status){ b.textContent=j.status; }
+      if(j.status){ row.dataset.st=j.status; filter(); }
       toast('Saxlanıldı');
     } else { alert('Saxlanmadı'); }
   }catch(e){ alert('Şəbəkə xətası, yenidən cəhd edin'); }

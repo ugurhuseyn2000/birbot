@@ -117,8 +117,8 @@
   <thead><tr><th>Məhsul</th><th>Maya ₼</th><th>Marja</th><th>Alt limit</th><th>Sizin qiymət</th><th>Rəqib</th><th>Qalıq</th><th>Vəziyyət</th><th></th></tr></thead>
   <tbody>
   {% for p in products %}
-  {% set st = p['last_status'] or '' %}
-  <tr id="prow{{ p['id'] }}" data-st="{{ st if (p['cost_price'] or 0) > 0 else 'Maya daxil edin' }}" data-search="{{ (p['name'] ~ ' ' ~ p['store_name'])|lower }}" data-sub="{{ p['sub_category'] or '' }}" data-l="{{ p['length_cm'] }}" data-w="{{ p['width_cm'] }}" data-h="{{ p['height_cm'] }}" data-kg="{{ p['weight_kg'] }}">
+  {% set st = 'Satışdan çıxarılıb' if p['off_sale'] else (p['last_status'] or '') %}
+  <tr id="prow{{ p['id'] }}" data-st="{{ st if (p['off_sale'] or (p['cost_price'] or 0) > 0) else 'Maya daxil edin' }}" data-search="{{ (p['name'] ~ ' ' ~ p['store_name'])|lower }}" data-sub="{{ p['sub_category'] or '' }}" data-l="{{ p['length_cm'] }}" data-w="{{ p['width_cm'] }}" data-h="{{ p['height_cm'] }}" data-kg="{{ p['weight_kg'] }}">
    <td class="name">{% if p['product_url'] %}<a href="{{ p['product_url'] }}" target="_blank" rel="noopener" title="Birmarket-də bax">{{ p['name'] }}</a>{% else %}{{ p['name'] }}{% endif %}<div class="muted">{{ p['store_name'] }}</div></td>
    <td data-label="Maya ₼"><input type="text" inputmode="decimal" name="cost_price" value="{{ p['cost_price'] }}" oninput="prodSaveSoon({{ p['id'] }})" onkeydown="if(event.key==='Enter'){event.preventDefault();prodSave({{ p['id'] }})}" onchange="prodSave({{ p['id'] }})"></td>
    <td data-label="Marja"><span class="actions" style="flex-wrap:nowrap"><input type="text" inputmode="decimal" name="margin_val" value="{{ p['margin_val'] }}" oninput="prodSaveSoon({{ p['id'] }})" onkeydown="if(event.key==='Enter'){event.preventDefault();prodSave({{ p['id'] }})}" onchange="prodSave({{ p['id'] }})"><select name="margin_type" onchange="prodSave({{ p['id'] }})"><option value="azn" {% if p['margin_type']=='azn' %}selected{% endif %}>₼</option><option value="pct" {% if p['margin_type']=='pct' %}selected{% endif %}>%</option></select></span></td>
@@ -586,7 +586,7 @@ async function textSearch(){
   if(d.items.length) box.scrollIntoView({behavior:'smooth',block:'start'});
 }
 const search=document.getElementById('search');
-const PF_STATUSES=['1-ci yerdədir','Alt limitdədir','Rəqib yoxdur','Yoxlanılır','Maya daxil edin','Xəta','Oxunmadı'];
+const PF_STATUSES=['1-ci yerdədir','Alt limitdədir','Rəqib yoxdur','Yoxlanılır','Maya daxil edin','Satışdan çıxarılıb','Xəta','Oxunmadı'];
 let pfSel=new Set(JSON.parse(sessionStorage.getItem('pfSel')||'[]'));
 function buildPF(){
   const l=document.getElementById('pf-list'); if(!l||l.childElementCount) return;

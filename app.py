@@ -1153,6 +1153,7 @@ def index():
             return render_template("landing.html", site_name=sn)
         return render_template("index.html", user=None, site_name=sn, is_admin_domain=is_admin_dom)
     stores = conn.execute("SELECT * FROM stores_v2 WHERE user_id=?", (user['id'],)).fetchall()
+    ensure_manual_col()
     products = conn.execute("SELECT p.*, s.name as store_name FROM products_v2 p JOIN stores_v2 s ON p.store_id = s.id WHERE p.user_id=? ORDER BY p.id DESC", (user['id'],)).fetchall()
     clients = conn.execute("SELECT * FROM users WHERE role='client'").fetchall() if user['role'] == 'admin' else []
     cat_count = conn.execute("SELECT COUNT(*) as cnt FROM categories").fetchone()['cnt']
@@ -1173,6 +1174,8 @@ def index():
         days_left = (datetime.strptime(user['expires_at'], "%Y-%m-%d").date() - datetime.now().date()).days
     sc = {"ok": 0, "limit": 0, "nocost": 0, "err": 0, "wait": 0}
     for p in products:
+        if p['off_sale']:
+            continue  # satışdan çıxarılıb — sayğaclara düşmür
         stt = p['last_status'] or ''
         if not (p['cost_price'] or 0) > 0:
             # maya real olaraq yazılmayıb — status-a yox, bazadakı dəyərə görə sayılır
@@ -3601,8 +3604,10 @@ def product_qty(pid):
             new = max(0.0, cur + d); delta, qty_abs = d, None
     except (TypeError, ValueError):
         return jsonify({"ok": False, "msg": "Yanlış say"}), 400
+    ensure_manual_col()
     conn = get_db()
-    conn.execute("UPDATE products_v2 SET qty=? WHERE id=?", (new, pid))
+    # "Satışdan çıxar" bayrağı qoyur; qalığı artırmaq/yeni say vermək məhsulu yenidən satışa qaytarır
+    conn.execute("UPDATE products_v2 SET qty=?, off_sale=? WHERE id=?", (new, 1 if data.get("off") else 0, pid))
     conn.commit(); conn.close()
     token, uuid, offer_id = p['bearer_token'], p['merchant_uuid'], p['offer_id']
     def _bg():
@@ -3616,18 +3621,20 @@ def product_qty(pid):
 _manual_ok = False
 def ensure_manual_col():
     """products_v2.manual_price: əl ilə yazılan satış qiyməti.
-    Sütun artıq varsa ALTER TABLE heç işlədilmir (cədvəl kilidlənəndə sorğu 500 verməsin)."""
+    products_v2.off_sale: məhsul satışdan çıxarılıbsa 1 (status-u maya əvəz edir).
+    Sütunlar artıq varsa ALTER TABLE heç işlədilmir (cədvəl kilidlənəndə sorğu 500 verməsin)."""
     global _manual_ok
     if _manual_ok:
         return
     c = get_db()
     try:
-        exists = c.execute("SELECT 1 FROM information_schema.columns WHERE table_name='products_v2' AND column_name='manual_price'").fetchone()
-        if exists:
+        cols = {r['column_name'] for r in c.execute("SELECT column_name FROM information_schema.columns WHERE table_name='products_v2'").fetchall()}
+        if {'manual_price', 'off_sale'} <= cols:
             _manual_ok = True
         else:
             c.execute("SET lock_timeout = '3s'")
             c.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS manual_price REAL DEFAULT 0")
+            c.execute("ALTER TABLE products_v2 ADD COLUMN IF NOT EXISTS off_sale INTEGER DEFAULT 0")
             c.commit()
             _manual_ok = True
     except Exception as e:
@@ -3664,6 +3671,7 @@ def set_manual_price(pid):
 @app.route('/update-product/<int:pid>', methods=['POST'])
 @login_required
 def update_product(pid):
+    ensure_manual_col()
     conn = get_db()
     p = conn.execute("SELECT * FROM products_v2 WHERE id=? AND user_id=?", (pid, session['user_id'])).fetchone()
     min_p = None
@@ -3689,7 +3697,11 @@ def update_product(pid):
         conn.commit()
     conn.close()
     if request.headers.get('X-Requested-With') == 'fetch':
-        return jsonify({"ok": bool(p), "status": ("Yoxlanılır" if cost > 0 else "Maya daxil edin") if p else None, "min": (round(min_p, 2) if p else None)})
+        if p and p['off_sale']:
+            status = "Satışdan çıxarılıb"
+        else:
+            status = ("Yoxlanılır" if cost > 0 else "Maya daxil edin") if p else None
+        return jsonify({"ok": bool(p), "status": status, "min": (round(min_p, 2) if p else None)})
     return redirect(url_for('index') + f"#prow{pid}")  # saxladıqdan sonra həmin məhsulun sətrində qalır
 
 def parse_tariffs(filename, data):

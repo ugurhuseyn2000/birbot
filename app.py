@@ -1615,9 +1615,13 @@ def refresh_limits(only_missing=False):
 def store_limits(sid):
     raw = get_setting(f"limit_{sid}", "")
     try:
-        return json.loads(raw) if raw else {}
+        d = json.loads(raw) if raw else {}
     except ValueError:
-        return {}
+        d = {}
+    # 'paused' köhnə yadda saxlanmış snapshot-dan yox, hər oxunuşda cari count/limit-dən hesablanır
+    lim = d.get("limit")
+    d["paused"] = lim is not None and (d.get("count") or 0) >= lim
+    return d
 
 app.jinja_env.globals['store_limit'] = store_limits
 

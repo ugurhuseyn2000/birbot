@@ -1174,7 +1174,7 @@ def index():
         days_left = (datetime.strptime(user['expires_at'], "%Y-%m-%d").date() - datetime.now().date()).days
     sc = {"ok": 0, "limit": 0, "nocost": 0, "err": 0, "wait": 0}
     for p in products:
-        if p['off_sale']:
+        if p.get('off_sale'):
             continue  # satışdan çıxarılıb — sayğaclara düşmür
         stt = p['last_status'] or ''
         if not (p['cost_price'] or 0) > 0:
@@ -3697,7 +3697,7 @@ def update_product(pid):
         conn.commit()
     conn.close()
     if request.headers.get('X-Requested-With') == 'fetch':
-        if p and p['off_sale']:
+        if p and p.get('off_sale'):
             status = "Satışdan çıxarılıb"
         else:
             status = ("Yoxlanılır" if cost > 0 else "Maya daxil edin") if p else None

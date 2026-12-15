@@ -826,7 +826,7 @@ def send_daily_digest():
         return False
     conn = get_db()
     admin = conn.execute("SELECT * FROM users WHERE role='admin' ORDER BY id LIMIT 1").fetchone()
-    low = conn.execute("SELECT name, qty FROM products_v2 WHERE qty IS NOT NULL AND qty < 5 AND active=1 ORDER BY qty LIMIT 20").fetchall() if admin else []
+    low = conn.execute("SELECT name, qty FROM products_v2 WHERE qty IS NOT NULL AND qty > 0 AND qty < 5 AND active=1 ORDER BY qty LIMIT 20").fetchall() if admin else []
     changes = conn.execute("SELECT COUNT(*) AS n FROM price_history WHERE at >= NOW() - INTERVAL '1 day'").fetchone()['n'] if admin else 0
     conn.close()
     if not admin:
@@ -2134,7 +2134,7 @@ def dash_data(user):
                "is_new": bool(o["is_new"]), "cls": "wait" if o["is_new"] else "bad" if o["cancelled"] else "ok", "payment": o["payment"], "customer": o["customer"],
                "items": [{"name": i["name"], "img": i["img"]} for i in o["items"]], "url": url_for("order_card", sid=o["sid"], oid=o["id"])} for o in rows[:12]]
     conn = get_db()
-    low = [dict(r) for r in conn.execute("SELECT p.name, p.qty, p.product_url, s.name AS store FROM products_v2 p JOIN stores_v2 s ON p.store_id = s.id WHERE p.user_id=? AND p.active=1 AND p.qty IS NOT NULL AND p.qty < 5 ORDER BY p.qty, p.name", (user['id'],)).fetchall()]
+    low = [dict(r) for r in conn.execute("SELECT p.name, p.qty, p.product_url, s.name AS store FROM products_v2 p JOIN stores_v2 s ON p.store_id = s.id WHERE p.user_id=? AND p.active=1 AND p.qty IS NOT NULL AND p.qty > 0 AND p.qty < 5 ORDER BY p.qty, p.name", (user['id'],)).fetchall()]
     conn.close()
     fun = [{"label": "Yeni", "n": len([o for o in rows if o["is_new"]])},
            {"label": "Qablaşdırma", "n": len([o for o in rows if o["state"] == "ON_PACKING"])},

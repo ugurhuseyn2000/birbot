@@ -5,44 +5,106 @@
  <div class="wrap">
   <div class="eyebrow">Əlaqə</div>
   <h2>İşığı yandırın və bizə mesaj yazın</h2>
-  <p class="sub">Sual, sifariş və ya xidmət üçün aşağıdakı formanı doldurun. Mesajınız WhatsApp-da bizə çatacaq.</p>
+  <p class="sub">Lampanın altındakı ipi çəkin — əlaqə forması açılacaq. İpi yenidən çəkin, forma bağlanacaq.</p>
 
-  <div style="margin-top:34px;display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
-   <div class="card">
-    <div class="tagline">Mesaj göndərin</div>
-    <form id="contact-form" style="margin-top:14px;display:grid;gap:12px">
-     <label style="display:grid;gap:6px;font-size:14px;color:var(--muted)">Ad *
-      <input type="text" name="name" required maxlength="80" autocomplete="name" placeholder="Adınız" style="padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--text);font:inherit">
-     </label>
-     <label style="display:grid;gap:6px;font-size:14px;color:var(--muted)">E-poçt *
-      <input type="email" name="email" required maxlength="120" autocomplete="email" placeholder="ad@mail.com" style="padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--text);font:inherit">
-     </label>
-     <label style="display:grid;gap:6px;font-size:14px;color:var(--muted)">Telefon (istəyə bağlı)
-      <input type="tel" name="phone" maxlength="30" autocomplete="tel" placeholder="+994" style="padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--text);font:inherit">
-     </label>
-     <label style="display:grid;gap:6px;font-size:14px;color:var(--muted)">Mesaj *
-      <textarea name="message" required maxlength="1000" rows="5" placeholder="Mesajınızı yazın" style="padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--text);font:inherit;resize:vertical"></textarea>
-     </label>
-     <div><button class="btn p" type="submit">Mesaj göndər</button></div>
-     <p class="muted" id="contact-note" style="font-size:13px;margin:0"></p>
-    </form>
+  <div id="lamp-wrap" class="lamp-wrap">
+   <div class="lamp-stage">
+    <div class="lamp-glow" aria-hidden="true"></div>
+    <svg viewBox="0 0 400 500" class="lamp-svg" role="img" aria-label="Masa lampası">
+     <defs>
+      <linearGradient id="beamGrad" x1="0" y1="0" x2="0" y2="1">
+       <stop offset="0" stop-color="#3ddc84" stop-opacity=".55"/>
+       <stop offset="1" stop-color="#3ddc84" stop-opacity="0"/>
+      </linearGradient>
+     </defs>
+     <polygon class="lamp-beam" points="200,250 70,480 330,480" fill="url(#beamGrad)"/>
+     <ellipse cx="200" cy="482" rx="92" ry="12" fill="#0d0f0e"/>
+     <ellipse cx="200" cy="478" rx="92" ry="11" fill="#1c201e"/>
+     <path d="M200 470 L168 300 L226 178" fill="none" stroke="#23282a" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+     <path d="M200 470 L168 300 L226 178" fill="none" stroke="#343b3c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity=".6"/>
+     <circle cx="168" cy="300" r="10" fill="#c9a227"/>
+     <circle cx="226" cy="178" r="8" fill="#c9a227"/>
+     <path d="M150 210 C150 150 210 124 262 160 L246 214 C210 226 160 226 150 210 Z" fill="#1b1f1d" stroke="#2c3431" stroke-width="2"/>
+     <ellipse class="lamp-bulb" cx="214" cy="200" rx="26" ry="10" fill="#2b3330"/>
+     <g id="cord" class="lamp-cord" tabindex="0" role="button" aria-pressed="false" aria-label="İpi çək: əlaqə formasını aç və ya bağla">
+      <rect x="250" y="190" width="40" height="190" fill="transparent"/>
+      <line x1="256" y1="196" x2="256" y2="330" stroke="#c9a227" stroke-width="2.5"/>
+      <circle class="lamp-ball" cx="256" cy="344" r="13" fill="#6b716e"/>
+     </g>
+    </svg>
+    <p class="lamp-hint">İşığı yandırmaq üçün ipi çəkin</p>
    </div>
 
-   <div class="card">
-    <div class="tagline">Birbaşa əlaqə</div>
-    <p style="margin-top:10px">Tez cavab üçün WhatsApp-da birbaşa yazın:</p>
-    <p style="margin-top:12px"><a class="btn p" href="{{ support_link }}" target="_blank" rel="noopener">WhatsApp: {{ support_phone }}</a></p>
-    <p class="muted" style="margin-top:18px;font-size:13px">Abunə, ödəniş və ya mağaza qoşulması ilə bağlı suallarınızı da eyni nömrəyə yaza bilərsiniz.</p>
+   <div class="lamp-panel" aria-hidden="true">
+    <div class="card">
+     <div class="tagline">Mesaj göndərin</div>
+     <form id="contact-form" style="margin-top:14px;display:grid;gap:12px">
+      <label style="display:grid;gap:6px;font-size:14px;color:var(--muted)">Ad *
+       <input type="text" name="name" required maxlength="80" autocomplete="name" placeholder="Adınız" style="padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--text);font:inherit">
+      </label>
+      <label style="display:grid;gap:6px;font-size:14px;color:var(--muted)">E-poçt *
+       <input type="email" name="email" required maxlength="120" autocomplete="email" placeholder="ad@mail.com" style="padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--text);font:inherit">
+      </label>
+      <label style="display:grid;gap:6px;font-size:14px;color:var(--muted)">Telefon (istəyə bağlı)
+       <input type="tel" name="phone" maxlength="30" autocomplete="tel" placeholder="+994" style="padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--text);font:inherit">
+      </label>
+      <label style="display:grid;gap:6px;font-size:14px;color:var(--muted)">Mesaj *
+       <textarea name="message" required maxlength="1000" rows="5" placeholder="Mesajınızı yazın" style="padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--text);font:inherit;resize:vertical"></textarea>
+      </label>
+      <div><button class="btn p" type="submit">Mesaj göndər</button></div>
+      <p class="muted" id="contact-note" style="font-size:13px;margin:0"></p>
+     </form>
+     <p class="muted" style="margin-top:18px;font-size:13px">Tez cavab üçün birbaşa WhatsApp: <a href="{{ support_link }}" target="_blank" rel="noopener" style="color:var(--accent)">{{ support_phone }}</a></p>
+    </div>
    </div>
   </div>
  </div>
 </section>
 </main>
 
+<style>
+ .lamp-wrap{display:grid;grid-template-columns:1fr 1fr;gap:36px;align-items:center;margin-top:34px}
+ .lamp-stage{position:relative;border-radius:28px;min-height:520px;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;background:#0b0d0c;border:1px solid var(--line)}
+ .lamp-glow{position:absolute;inset:-10%;background:radial-gradient(circle at 42% 42%,rgba(61,220,132,.42),rgba(61,220,132,.12) 35%,transparent 62%);opacity:0;transition:opacity .6s ease;pointer-events:none}
+ .lamp-svg{position:relative;width:min(100%,380px);height:auto;z-index:1}
+ .lamp-beam{opacity:0;transition:opacity .6s ease}
+ .lamp-bulb{fill:#2b3330;transition:fill .6s ease}
+ .lamp-ball{transition:fill .4s ease}
+ .lamp-cord{cursor:pointer;outline:none}
+ .lamp-cord:focus-visible .lamp-ball{stroke:var(--accent);stroke-width:3}
+ .lamp-cord{transform-box:view-box}
+ .lamp-cord.pull{animation:lampPull .45s ease}
+ @keyframes lampPull{0%{transform:translateY(0)}35%{transform:translateY(12px)}70%{transform:translateY(-3px)}100%{transform:translateY(0)}}
+ .lamp-hint{position:relative;z-index:1;margin:6px 0 0;font-size:13px;color:var(--muted)}
+ .lamp-panel{opacity:0;transform:translateY(14px);visibility:hidden;transition:opacity .45s ease,transform .45s ease,visibility .45s}
+ #lamp-wrap.on .lamp-glow{opacity:1}
+ #lamp-wrap.on .lamp-beam{opacity:1}
+ #lamp-wrap.on .lamp-bulb{fill:#3ddc84}
+ #lamp-wrap.on .lamp-ball{fill:#3ddc84}
+ #lamp-wrap.on .lamp-panel{opacity:1;transform:none;visibility:visible}
+ @media (max-width:860px){
+  .lamp-wrap{grid-template-columns:1fr;gap:22px}
+  .lamp-stage{min-height:380px}
+ }
+</style>
+
 <script>
 (function(){
+  const wrap=document.getElementById('lamp-wrap');
+  const cord=document.getElementById('cord');
+  const hint=wrap.querySelector('.lamp-hint');
+  const panel=wrap.querySelector('.lamp-panel');
+  function toggle(){
+    const on=wrap.classList.toggle('on');
+    cord.setAttribute('aria-pressed',on?'true':'false');
+    panel.setAttribute('aria-hidden',on?'false':'true');
+    hint.textContent=on?'İpi yenidən çəkin — işıq sönəcək':'İşığı yandırmaq üçün ipi çəkin';
+    cord.classList.remove('pull'); void cord.getBoundingClientRect(); cord.classList.add('pull');
+  }
+  cord.addEventListener('click',toggle);
+  cord.addEventListener('keydown',function(e){ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); toggle(); } });
+
   const f=document.getElementById('contact-form');
-  if(!f) return;
   const note=document.getElementById('contact-note');
   const phone={{ support_phone|tojson }}.replace(/\D/g,'');
   f.addEventListener('submit',function(e){

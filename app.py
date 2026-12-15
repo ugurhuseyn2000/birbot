@@ -1182,7 +1182,8 @@ RETURN_STATES = ["RETURNING"]
 ORDER_VIEWS = {"new": ("Yeni", NEW_ORDER_STATES), "packing": ("Qablaşdırmada", PACKING_STATES), "pickup": ("Təhvilə", PICKUP_STATES),
     "transit": ("Yolda", TRANSIT_STATES), "pudo": ("PUDO", PUDO_STATES),
     "delivered": ("Çatdırılıb", ["DELIVERED"]), "cust": ("Müştəri imtina", ["CANCELLED_BY_CUSTOMER"]), "mine": ("Satıcı imtina", ["CANCELLED_BY_MARKETPLACE"]),
-    "returning": ("Qaytarılır", RETURN_STATES)}
+    "returning": ("Qaytarılır", RETURN_STATES),
+    "refusal": ("Çatdırılma imtina", ["CUSTOMER_REFUSAL"]), "logcancel": ("Logistika ləğvi", ["CANCELLED_BY_LOGISTICS"])}
 ALL_ORDER_STATES = NEW_ORDER_STATES + PACKING_STATES + PICKUP_STATES + TRANSIT_STATES + PUDO_STATES + RETURN_STATES + \
     ["DELIVERED", "CANCELLED_BY_MARKETPLACE", "CANCELLED_BY_CUSTOMER", "CUSTOMER_REFUSAL", "CANCELLED_BY_LOGISTICS"]
 

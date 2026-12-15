@@ -39,6 +39,7 @@
     <div class="card">
      <div class="tagline">Mesaj göndərin</div>
      <form id="contact-form" style="margin-top:14px;display:grid;gap:12px">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
       <label style="display:grid;gap:6px;font-size:14px;color:var(--muted)">Ad *
        <input type="text" name="name" required maxlength="80" autocomplete="name" placeholder="Adınız" style="padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--text);font:inherit">
       </label>
@@ -130,19 +131,27 @@
 
   const f=document.getElementById('contact-form');
   const note=document.getElementById('contact-note');
-  const phone={{ support_phone|tojson }}.replace(/\D/g,'');
-  f.addEventListener('submit',function(e){
+  const btn=f.querySelector('button[type=submit]');
+  f.addEventListener('submit',async function(e){
     e.preventDefault();
-    const d=new FormData(f);
-    const text=[
-      'Ad: '+(d.get('name')||''),
-      'E-poçt: '+(d.get('email')||''),
-      d.get('phone')?'Telefon: '+d.get('phone'):'',
-      '',
-      d.get('message')||''
-    ].filter(Boolean).join('\n');
-    window.open('https://wa.me/'+phone+'?text='+encodeURIComponent(text),'_blank','noopener');
-    note.textContent='WhatsApp açıldı. Mesajı göndərmək üçün "Göndər" düyməsinə basın.';
+    btn.disabled=true; note.style.color='var(--muted)'; note.textContent='Göndərilir…';
+    try{
+      const r=await fetch('/contact',{method:'POST',credentials:'same-origin',headers:{'X-Requested-With':'fetch'},body:new FormData(f)});
+      const j=await r.json().catch(()=>({ok:false,msg:'Cavab oxunmadı'}));
+      if(j.ok){
+        note.style.color='var(--accent)';
+        note.textContent=j.msg||'Müraciətiniz uğurla göndərildi';
+        f.reset();
+      }else{
+        note.style.color='var(--red)';
+        note.textContent=j.msg||'Göndərilmədi, yenidən cəhd edin';
+      }
+    }catch(err){
+      note.style.color='var(--red)';
+      note.textContent='Şəbəkə xətası, yenidən cəhd edin';
+    }finally{
+      btn.disabled=false;
+    }
   });
 })();
 </script>

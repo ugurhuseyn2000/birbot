@@ -1157,6 +1157,26 @@ def _site_view(tpl):
 for _slug, _tpl in SITE_PAGES.items():
     app.add_url_rule('/' + _slug, endpoint='site_' + _slug.replace('/', '_'), view_func=_site_view(_tpl))
 
+# Saytın əlaqə formu: mesaj admin-in Telegram-ına gedir (public, IP üzrə limitlidir)
+_contact_hits = {}
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+@app.route('/contact', methods=['POST'])
+def site_contact():
+    ip, now = client_ip(), time.time()
+    recent = [t for t in _contact_hits.get(ip, []) if now - t < 600]
+    if len(recent) >= 5:
+        return jsonify({"ok": False, "msg": "Çox müraciət göndərilib. Bir neçə dəqiqə sonra yenidən cəhd edin."}), 429
+    name = (request.form.get('name') or '').strip()[:80]
+    email = (request.form.get('email') or '').strip()[:120]
+    phone = (request.form.get('phone') or '').strip()[:30]
+    message = (request.form.get('message') or '').strip()[:1000]
+    if not name or not message or not _EMAIL_RE.match(email):
+        return jsonify({"ok": False, "msg": "Ad, e-poçt və mesaj düzgün doldurulmalıdır."}), 400
+    _contact_hits[ip] = recent + [now]
+    text = f"📩 Saytdan yeni müraciət\n\nAd: {name}\nE-poçt: {email}\nTelefon: {phone or '—'}\n\n{message}"
+    threading.Thread(target=tg_notify_admins, args=(text,), daemon=True).start()
+    return jsonify({"ok": True, "msg": "Müraciətiniz uğurla göndərildi"})
+
 @app.route('/')
 def index():
     sn = get_setting("site_name", "Birmarket Qiymət Patrulu")

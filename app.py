@@ -2202,8 +2202,7 @@ def _baku(o):
     except ValueError:
         return None
 
-REPORT_STATUS_OPTS = [("PARTNER_CONFIRMATION", "Yeni (təsdiq gözləyir)"), ("CLARIFICATION_WITH_CUSTOMER", "Müştəri ilə aydınlaşdırma"),
-    ("CUSTOMER_CLARIFICATION_OBTAINED", "Aydınlaşdırma alındı"), ("ON_PACKING", "Qablaşdırmada"), ("READY_FOR_PICKUP", "Təhvilə hazır"),
+REPORT_STATUS_OPTS = [("ON_PACKING", "Qablaşdırmada"), ("READY_FOR_PICKUP", "Təhvilə hazır"),
     ("ON_THE_WAY_TO_DC", "Anbara gedir"), ("STORAGE_AT_DC", "Anbarda"), ("ON_DELIVERY", "Çatdırılmada"), ("ON_PUDO", "PUDO-da"),
     ("RETURNING", "Qaytarılır"), ("DELIVERED", "Çatdırılıb"), ("CUSTOMER_REFUSAL", "Çatdırılma imtina"),
     ("CANCELLED_BY_CUSTOMER", "Müştəri imtina"), ("CANCELLED_BY_MARKETPLACE", "Satıcı imtina"), ("CANCELLED_BY_LOGISTICS", "Logistika ləğvi")]
@@ -2290,6 +2289,8 @@ def report_data(user, start, end, store_id=None, group="auto"):
         return sorted(agg.values(), key=lambda e: (-e["revenue"], -e["orders"], -e["cancelled"]))
     status = {}
     for o in cur:
+        if o["state"] in NEW_ORDER_STATES:
+            continue  # hesabatda "yeni sifariş" bölməsi yoxdur
         e = status.setdefault(o["state"] or "—", {"name": o["state"] or "—", "orders": 0, "revenue": 0.0})
         e["orders"] += 1
         e["revenue"] = round(e["revenue"] + float(o["total"] or 0), 2)

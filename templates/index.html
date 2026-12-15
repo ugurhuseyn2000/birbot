@@ -668,7 +668,8 @@ function renderDash(){
     $('k-sales').textContent=d.kpi.sales.v;trend($('d-sales'),d.kpi.sales.d);
     // xalis = gəlir − maya − komissiya (yalnız mayası yazılmış məhsullar); brüt yanında göstərilir
     const pf=d.kpi.profit||{};
-    $('k-rev').textContent=money(pf.net||0);trend($('d-rev'),d.kpi.revenue.d);
+    // mayası olan satış yoxdursa 0 yox, "—" göstərilsin (0 yanıltıcıdır)
+    $('k-rev').textContent=pf.known ? money(pf.net||0) : '—';trend($('d-rev'),d.kpi.revenue.d);
     $('k-rev-g').textContent=`son 30 gün · brüt ${money(d.kpi.revenue.v)}`+(pf.unknown?` · maya yoxdur: ${pf.unknown}`:'');
     $('k-canc').textContent=d.kpi.cancelled.v;trend($('d-canc'),d.kpi.cancelled.d);
     const ls=$('lowstock');ls.textContent='';$('lowcnt').textContent=d.low_stock.length?d.low_stock.length+' məhsul':'';

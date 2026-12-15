@@ -1564,12 +1564,11 @@ def bm_get(st, url):
     return r
 
 def _store_paused(d):
-    """Mağaza deaktivdirmi: Birmarket-in 'active' bayrağı məlumdursa ona görə, yoxsa günlük limitə görə.
-    Limit 0 də real limitdir (count >= 0 olanda limit bitmiş sayılır)."""
-    if d.get("active") is not None:
-        return not bool(d.get("active"))
+    """Birmarket-də limit 0 = limit yoxdur (panel: 'Limit yoxdur'). Yalnız limit > 0 olanda və sayı limiti keçəndə deaktiv sayılır."""
     lim = d.get("limit")
-    return lim is not None and (d.get("count") or 0) >= lim
+    if not lim:
+        return False
+    return (d.get("count") or 0) >= lim
 
 def snapshot_limits(st):
     """Gündəlik limit + Birmarket reytinqi (bir dəfə çəkilir, bazada saxlanır)."""

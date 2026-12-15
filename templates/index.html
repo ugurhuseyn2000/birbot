@@ -74,7 +74,7 @@
    <div class="head3"><h2>Satış icmalı</h2></div>
    <div class="ov3" id="ov3"></div>
    <div class="stripes" id="stripes"></div>
-   <table><thead><tr><th>Məhsul</th><th>Faiz</th><th>Qazanc</th></tr></thead><tbody id="topp"><tr><td colspan="3" class="empty">Yüklənir…</td></tr></tbody></table>
+   <table><thead><tr><th>Məhsul</th><th>Say</th><th>Qazanc</th></tr></thead><tbody id="topp"><tr><td colspan="3" class="empty">Yüklənir…</td></tr></tbody></table>
   </div>
  </div>
 
@@ -683,7 +683,7 @@ function renderDash(){
       st.append(h('i',{style:`flex:${Math.max(p.pct,4)};background:repeating-linear-gradient(90deg,${colors[i]} 0 5px,transparent 5px 9px)`}))});
     const tb=$('topp');tb.textContent='';
     if(!d.top.length)tb.append(h('tr',{},h('td',{colspan:3,class:'empty',text:'Hələ satış yoxdur.'})));
-    d.top.forEach(p=>tb.append(h('tr',{},h('td',{},h('div',{class:'pcell'},p.img?h('img',{class:'pic',src:p.img,alt:''}):h('span',{class:'pic'}),h('span',{text:p.name.slice(0,26)}))),h('td',{text:p.pct+'%'}),h('td',{class:'price',text:money(p.earn)}))));
+    d.top.forEach(p=>tb.append(h('tr',{},h('td',{},h('div',{class:'pcell'},p.img?h('img',{class:'pic',src:p.img,alt:''}):h('span',{class:'pic'}),h('span',{text:p.name.slice(0,26)}))),h('td',{text:String(p.qty)+' ədəd'}),h('td',{class:'price',text:money(p.earn)}))));
   }catch(e){const b=$("recent");if(b)b.innerHTML='<tr><td colspan="8" class="empty">Məlumat yüklənmədi.</td></tr>'}
 }
 

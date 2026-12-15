@@ -2126,10 +2126,12 @@ def dash_data(user):
     prod = {}
     for o in live:
         for i in o["items"]:
-            e = prod.setdefault(i["name"], {"name": i["name"], "img": i["img"], "earn": 0.0})
+            e = prod.setdefault(i["name"], {"name": i["name"], "img": i["img"], "earn": 0.0, "qty": 0})
             e["earn"] += float(i["price"] or 0) * int(i["qty"] or 0)
-    ptot = sum(e["earn"] for e in prod.values()) or 1
-    top = [{"name": e["name"], "img": e["img"], "earn": round(e["earn"], 2), "pct": round(e["earn"] * 100 / ptot)} for e in sorted(prod.values(), key=lambda e: -e["earn"])[:3]]
+            e["qty"] += int(i["qty"] or 0)
+    # ən çox satılan ilk 10 məhsul (satılan say üzrə)
+    qtot = sum(e["qty"] for e in prod.values()) or 1
+    top = [{"name": e["name"], "img": e["img"], "qty": e["qty"], "earn": round(e["earn"], 2), "pct": round(e["qty"] * 100 / qtot)} for e in sorted(prod.values(), key=lambda e: (-e["qty"], -e["earn"]))[:10]]
     recent = [{"number": o["number"], "store": o["store"], "date": o["date"], "total": o["total"], "state": o["state"], "kind": o["kind"], "code": o["code"],
                "is_new": bool(o["is_new"]), "cls": "wait" if o["is_new"] else "bad" if o["cancelled"] else "ok", "payment": o["payment"], "customer": o["customer"],
                "items": [{"name": i["name"], "img": i["img"]} for i in o["items"]], "url": url_for("order_card", sid=o["sid"], oid=o["id"])} for o in rows[:12]]

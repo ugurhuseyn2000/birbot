@@ -3635,6 +3635,8 @@ def ensure_manual_col():
     finally:
         c.close()
 
+@app.route('/set-manual-price/<int:pid>', methods=['POST'])
+@login_required
 def set_manual_price(pid):
     ensure_manual_col()
     price = request.form.get('price', type=float) or 0

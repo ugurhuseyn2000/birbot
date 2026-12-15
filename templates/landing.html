@@ -104,7 +104,7 @@ footer .in{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;al
  .grid{grid-template-columns:1fr 1fr}
  .steps{grid-template-columns:1fr 1fr}
  .svc{grid-template-columns:1fr}
- .links{display:none}
+ .links{display:flex;overflow-x:auto;white-space:nowrap;max-width:50vw;gap:16px;font-size:13px;-webkit-overflow-scrolling:touch}
 }
 @media (max-width:600px){
  .wrap{padding:0 16px}
@@ -121,7 +121,7 @@ footer .in{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;al
 <nav class="top">
  <div class="wrap in">
   <a class="brand" href="#top"><span class="logo">◆</span><span>{{ site_name }}</span></a>
-  <div class="links"><a href="#xususiyyet">Xüsusiyyətlər</a><a href="#nece">Necə işləyir</a><a href="#xidmet">Xidmətlər</a><a href="#suallar">Suallar</a></div>
+  <div class="links"><a href="#xususiyyet">Xüsusiyyətlər</a><a href="#panel">Panel</a><a href="#nece">Necə işləyir</a><a href="#xidmet">Xidmətlər</a><a href="#paylasimlar">Paylaşımlar</a><a href="#haqqimizda">Haqqımızda</a><a href="#elaqe">Əlaqə</a><a href="#suallar">Suallar</a></div>
   <button class="btn p sm" type="button" data-open>Daxil ol</button>
  </div>
 </nav>
@@ -182,6 +182,23 @@ footer .in{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;al
  </div>
 </section>
 
+<section id="panel" style="padding-top:20px">
+ <div class="wrap">
+  <div class="eyebrow">Panel</div>
+  <h2>Veb paneldə nələr var</h2>
+  <p class="sub">Hər şey brauzerdə işləyir: kompüterdə, planşetdə və telefonda. Əsas bölmələr aşağıdadır.</p>
+  <div class="grid">
+   <div class="card"><div class="ic">📋</div><h3>Məhsullar</h3><p>Maya və marja yazın, alt limit avtomatik hesablansın. Status üzrə süzgəc, satışdan çıxarma, barkodla məhsul tapmaq.</p></div>
+   <div class="card"><div class="ic">🧾</div><h3>Sifarişlər</h3><p>Yeni, qablaşdırmada, təhvilə hazır, yolda, çatdırılıb və ləğv olunan sifarişlər ayrı-ayrı tabda.</p></div>
+   <div class="card"><div class="ic">📊</div><h3>Hesabat</h3><p>Tarix aralığı, mağaza və status üzrə filtr. Məhsul adı, kodu və ya barkodu ilə axtarış, kamerada barkod skan və Excel ixracı.</p></div>
+   <div class="card"><div class="ic">💰</div><h3>İcmal</h3><p>Son 30 gün üzrə xalis gəlir, brüt gəlir, ən çox satılan məhsullar və az qalan qalıqlar bir ekranda.</p></div>
+   <div class="card"><div class="ic">🏪</div><h3>Mağazalar</h3><p>Bir hesabda bir neçə Birmarket mağazası. Hər mağazanın limiti, vəziyyəti və reytinqi ayrıca görünür.</p></div>
+   <div class="card"><div class="ic">🔔</div><h3>Bildirişlər</h3><p>Yeni sifariş gələndə panel özü yenilənir. Qalıq azalanda və qiymət dəyişəndə xəbərdarlıq gəlir.</p></div>
+  </div>
+  <p style="margin-top:26px"><button class="btn p" type="button" data-open>Panelə daxil ol</button></p>
+ </div>
+</section>
+
 <section id="nece" style="padding-top:20px">
  <div class="wrap">
   <div class="eyebrow">Necə işləyir</div>
@@ -202,7 +219,7 @@ footer .in{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;al
   <h2>Xidmətlərimiz</h2>
   <p class="sub">Birmarket satıcıları üçün əsas xidmətlərimiz. Abunə şərtləri təsdiqdən sonra bildirilir.</p>
   <div class="svc">
-   <div class="card">
+   <div class="card" id="xidmet-bot">
     <div class="ic">🤖</div>
     <div>
      <div class="tagline">Birmarket</div>
@@ -211,7 +228,7 @@ footer .in{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;al
      <ul><li>20 saniyədə bir yoxlama</li><li>Alt limit və marja hesablanması</li><li>Mağaza başına ayrıca vəziyyət</li></ul>
     </div>
    </div>
-   <div class="card">
+   <div class="card" id="xidmet-panel">
     <div class="ic">🧾</div>
     <div>
      <div class="tagline">Birmarket</div>
@@ -220,7 +237,7 @@ footer .in{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;al
      <ul><li>Yeni sifariş bildirişi</li><li>Gün, ay, il hesabatları</li><li>Excel ixracı</li></ul>
     </div>
    </div>
-   <div class="card" style="grid-column:1/-1">
+   <div class="card" id="xidmet-qeydiyyat" style="grid-column:1/-1">
     <div class="ic">🏪</div>
     <div>
      <div class="tagline">Premium</div>
@@ -230,7 +247,7 @@ footer .in{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;al
      <p style="margin-top:14px"><a class="btn p" href="{{ support_link }}" target="_blank" rel="noopener">WhatsApp ilə ətraflı al</a></p>
     </div>
    </div>
-   <div class="card">
+   <div class="card" id="xidmet-anbar">
     <div class="ic">📦</div>
     <div>
      <div class="tagline">Anbar xidməti</div>
@@ -284,6 +301,31 @@ Sən satışa bax, qalanı bizdən!
 WhatsApp: +994 51 240 70 70</p>
      <p class="muted" style="margin-top:12px;font-size:13px">#birmarket #birmarketsatıcı #anbar #onlinesatış #satıcı</p>
     </div>
+    <div class="card" id="post-bot">
+     <div class="tagline">Qiymət botu</div>
+     <p style="white-space:pre-line;margin-top:10px">🤖 Bot rəqibi izləyir və qiymətini 0.01 ₼ aşağı tənzimləyir
+🛡 Alt limit heç vaxt aşılmır — zərərə satış olmur
+📈 Rəqib yoxa çıxanda qiymət dərhal yuxarı qalxır
+Ətraflı: <a href="#xidmet-bot" style="color:var(--accent)">xidmətə keç</a></p>
+     <p class="muted" style="margin-top:12px;font-size:13px">#birmarket #qiymətbotu #birmarketsatıcı #avtomatik</p>
+    </div>
+    <div class="card" id="post-panel">
+     <div class="tagline">Sifariş və hesabat paneli</div>
+     <p style="white-space:pre-line;margin-top:10px">🧾 Yeni sifariş gələndə dərhal bildiriş
+📦 Təsdiq, anbar, qutu, etiket və akt — bir paneldə
+📊 Gün, ay, il hesabatı və Excel ixracı
+Ətraflı: <a href="#xidmet-panel" style="color:var(--accent)">xidmətə keç</a></p>
+     <p class="muted" style="margin-top:12px;font-size:13px">#birmarket #sifariş #hesabat #birmarketsatıcı</p>
+    </div>
+    <div class="card" id="post-qeydiyyat">
+     <div class="tagline">Satıcı qeydiyyatı</div>
+     <p style="white-space:pre-line;margin-top:10px">🏪 Birmarket-də satışa başlamaq istəyirsən?
+📝 Bütün sənədləşməni biz aparırıq
+✅ Mağaza satışa hazır şəkildə sənə təhvil verilir
+Ətraflı: <a href="#xidmet-qeydiyyat" style="color:var(--accent)">xidmətə keç</a>
+WhatsApp: +994 51 240 70 70</p>
+     <p class="muted" style="margin-top:12px;font-size:13px">#birmarket #birmarketsatıcı #qeydiyyat #satıcı</p>
+    </div>
    </div>
   </div>
  </div>
@@ -314,6 +356,26 @@ WhatsApp: +994 51 240 70 70</p>
    <details><summary>Öz mağazalarım bir-birinə rəqib sayılırmı?</summary><p>Xeyr. Eyni hesabda olan mağazalar bir-birinin rəqibi kimi qəbul edilmir.</p></details>
    <details><summary>Abunəlik necə işləyir?</summary><p>Abunəlik 30 gündür. Bitməyə 2 gün qalanda xəbərdarlıq gəlir. Ödəniş edilməzsə bot dayanır, ödənişdən sonra yenidən aktivləşdirilir.</p></details>
    <details><summary>Hansı mağazalar dəstəklənir?</summary><p>Birmarket satıcı hesabları. Mağazanızın login və şifrəsi ilə daxil olursunuz.</p></details>
+  </div>
+ </div>
+</section>
+
+<section id="haqqimizda" style="padding-top:20px">
+ <div class="wrap">
+  <div class="eyebrow">Haqqımızda</div>
+  <h2>Patrul kimdir?</h2>
+  <p class="sub">Patrul Birmarket satıcılarına qiymət, sifariş və anbar xidmətləri göstərən komandadır. Məqsədimiz satıcının vaxtını qorumaq və qiymət qərarlarını dəqiq hesablamaqdır. Bütün xidmətlər bir paneldə toplanıb.</p>
+ </div>
+</section>
+
+<section id="elaqe" style="padding-top:20px">
+ <div class="wrap">
+  <div class="eyebrow">Əlaqə</div>
+  <h2>Bizimlə əlaqə</h2>
+  <p class="sub">Sual, sifariş və ya xidmət üçün WhatsApp-da yazın: <b style="color:var(--text)">{{ support_phone }}</b></p>
+  <div class="ctas">
+   <a class="btn p" href="{{ support_link }}" target="_blank" rel="noopener">WhatsApp ilə yaz</a>
+   <button class="btn g" type="button" data-open>Panelə daxil ol</button>
   </div>
  </div>
 </section>

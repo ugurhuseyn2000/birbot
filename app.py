@@ -3670,8 +3670,13 @@ def update_product(pid):
     if p:
         def _num(v):
             # vergül və ya nöqtə ilə yazılmış rəqəm (məs. 1,9 və ya 1.9) — boş/səhv olsa 0
+            import re as _re
+            t = _re.sub(r"[^0-9,.\-]", "", str(v or ""))  # boşluq, NBSP və başqa simvollar silinir
+            t = t.replace(",", ".")
+            if t.count(".") > 1:
+                t = t.replace(".", "", t.count(".") - 1)  # 1.234.5 → 1234.5 kimi səhv yazılışa qarşı
             try:
-                return float(str(v or "0").strip().replace(" ", "").replace(",", "."))
+                return float(t) if t not in ("", "-", ".") else 0.0
             except ValueError:
                 return 0.0
         cost = _num(request.form.get('cost_price'))

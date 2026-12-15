@@ -1562,6 +1562,14 @@ def bm_get(st, url):
         r = requests.get(url, timeout=15, headers={**headers, "Authorization": "Bearer " + token})
     return r
 
+def _store_paused(d):
+    """Mağaza deaktivdirmi: Birmarket-in 'active' bayrağı məlumdursa ona görə, yoxsa günlük limitə görə.
+    Limit 0 də real limitdir (count >= 0 olanda limit bitmiş sayılır)."""
+    if d.get("active") is not None:
+        return not bool(d.get("active"))
+    lim = d.get("limit")
+    return lim is not None and (d.get("count") or 0) >= lim
+
 def snapshot_limits(st):
     """Gündəlik limit + Birmarket reytinqi (bir dəfə çəkilir, bazada saxlanır)."""
     out = {"at": (datetime.utcnow() + timedelta(hours=4)).strftime("%d.%m %H:%M"), "ts": time.time()}
@@ -1586,8 +1594,7 @@ def snapshot_limits(st):
     except Exception as e:
         out["rating_error"] = f"Reytinq alınmadı ({str(e)[:90]})"
     # limit 0 də real limitdir (gün ərzində sifariş qəbul olunmur): yalnız limit məlum olanda yoxlanır
-    lim = out.get("limit")
-    out["paused"] = lim is not None and (out.get("count") or 0) >= lim
+    out["paused"] = _store_paused(out)
     return out
 
 def refresh_limits(only_missing=False):
@@ -1618,9 +1625,8 @@ def store_limits(sid):
         d = json.loads(raw) if raw else {}
     except ValueError:
         d = {}
-    # 'paused' köhnə yadda saxlanmış snapshot-dan yox, hər oxunuşda cari count/limit-dən hesablanır
-    lim = d.get("limit")
-    d["paused"] = lim is not None and (d.get("count") or 0) >= lim
+    # 'paused' köhnə snapshot-dan yox, hər oxunuşda cari məlumatdan hesablanır
+    d["paused"] = _store_paused(d)
     return d
 
 app.jinja_env.globals['store_limit'] = store_limits
@@ -5313,7 +5319,7 @@ def tg_store_status(conn, uid, chat_id, mid=None):
         if not L:
             lines.append(f"{st['name']}: məlumat yoxdur (hər 10 dəqiqədə yenilənir)")
             continue
-        pause = " · ⛔ Deaktiv (limit)" if L.get("paused") else ""
+        pause = " · ⛔ Deaktiv" if L.get("paused") else ""
         lines.append(f"{st['name']}{pause}\nLimit: {L.get('count', '-')} / {L.get('limit', '-')}\n"
                      f"Reytinq: {L.get('rating', '-')}% · {rating_zone(L.get('rating'))[1]}")
     tg_show(chat_id, "\n\n".join(lines) or "Mağaza yoxdur", [[("🏠 Menyu", "menu")]], mid)

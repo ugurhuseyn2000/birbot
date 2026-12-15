@@ -290,16 +290,30 @@ def lookup_rate(rates, sub, default):
         return rp
     return rates.get(cat_key(sub), default)
 
+def tariff_match(conn, sub):
+    """Tarif cədvəlində kateqoriyanı axtarır: əvvəl dəqiq (normallaşdırılmış) ad, sonra ən yaxın ad (0.85+ oxşarlıq)."""
+    import difflib
+    rows = conn.execute("SELECT sub_category, commission_pct FROM categories").fetchall()
+    k = cat_key(sub)
+    for r in rows:
+        if cat_key(r['sub_category']) == k:
+            return r['commission_pct'], r['sub_category'], "dəqiq"
+    keys = {cat_key(r['sub_category']): r for r in rows}
+    best = difflib.get_close_matches(k, list(keys), n=1, cutoff=0.85)
+    if best:
+        r = keys[best[0]]
+        return r['commission_pct'], r['sub_category'], "yaxın"
+    return None, None, None
+
 def comm_pct_for(conn, sub, default=15.0):
-    """Alt kateqoriyanın komissiya faizi. Qaydalar, sonra cədvəl; tapılmasa default və log yazılır (sakit 15% yox)."""
+    """Alt kateqoriyanın komissiya faizi: qaydalar, dəqiq ad, yaxın ad. Tapılmasa default və log (səssiz 15% yox)."""
     rp = rule_pct(sub)
     if rp is not None:
         return rp
-    k = cat_key(sub)
-    for r in conn.execute("SELECT sub_category, commission_pct FROM categories").fetchall():
-        if cat_key(r['sub_category']) == k:
-            return r['commission_pct']
-    app.logger.warning("Komissiya tapılmadı, default %s%% istifadə olunur: %r", default, sub)
+    pct, _, _ = tariff_match(conn, sub)
+    if pct is not None:
+        return pct
+    app.logger.warning("Komissiya tarifdə tapılmadı, default %s%% istifadə olunur: %r", default, sub)
     return default
 
 def calc_min_price(cost, margin_val, margin_type, comm_pct, l, w, h, kg, logistics=None, months=0, pay=None):
@@ -3450,9 +3464,8 @@ def delete_client(cid):
 def pick_sub_category(conn, it):
     """Məhsulun Birmarket kateqoriyaları içində tarif cədvəlində OLAN birincisini seçir (komissiya düzgün tapılsın)."""
     names = it.get("cat_names") or [it.get("sub_category") or ""]
-    known = {cat_key(r["sub_category"]) for r in conn.execute("SELECT sub_category FROM categories").fetchall()}
     for n in names:
-        if rule_pct(n) is not None or cat_key(n) in known:
+        if rule_pct(n) is not None or tariff_match(conn, n)[0] is not None:
             return n
     app.logger.warning("Kateqoriya tarifdə tapılmadı (komissiya 15%% qalacaq): %r", names)
     return names[0]

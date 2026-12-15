@@ -555,6 +555,7 @@ def parse_products(od, uuid):
             "product_id": str(a.get("id") or ""),
             "name": a.get("name_az") or a.get("name_ru") or "Məhsul",
             "sub_category": cats[0].get("name_az") or cats[0].get("name") or "",
+            "cat_names": [c.get("name_az") or c.get("name") or "" for c in cats if (c.get("name_az") or c.get("name"))],
             "price": float(offer.get("retail_price") or 0),
             "months": int(offer.get("max_installment_months") or 0) if offer.get("installment_enabled") else 0,
             # ölçülər millimetrlə gəlir, bazada santimetrlə saxlanılır
@@ -3446,8 +3447,20 @@ def delete_client(cid):
     conn.commit()
     conn.close()
     return redirect(url_for('index'))
+def pick_sub_category(conn, it):
+    """Məhsulun Birmarket kateqoriyaları içində tarif cədvəlində OLAN birincisini seçir (komissiya düzgün tapılsın)."""
+    names = it.get("cat_names") or [it.get("sub_category") or ""]
+    known = {cat_key(r["sub_category"]) for r in conn.execute("SELECT sub_category FROM categories").fetchall()}
+    for n in names:
+        if rule_pct(n) is not None or cat_key(n) in known:
+            return n
+    app.logger.warning("Kateqoriya tarifdə tapılmadı (komissiya 15%% qalacaq): %r", names)
+    return names[0]
+
 def save_synced_items(conn, uid, sid, items, merchant_uuid=None):
     ensure_barcode_col()
+    for it in items:
+        it["sub_category"] = pick_sub_category(conn, it)
     if not merchant_uuid or merchant_uuid == "auto":
         srow = conn.execute("SELECT merchant_uuid FROM stores_v2 WHERE id=?", (sid,)).fetchone()
         merchant_uuid = srow["merchant_uuid"] if srow else None

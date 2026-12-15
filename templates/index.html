@@ -118,7 +118,9 @@
   <tbody>
   {% for p in products %}
   {% set zero = (p['off_sale'] or (p['qty'] or 0) <= 0) %}
-  {% set st = 'Satışdan çıxarılıb' if zero else (p['last_status'] or '') %}
+  {% set raw = p['last_status'] or '' %}
+  {# maya yazılıbsa köhnə "Maya daxil edin" statusu göstərilmir (arxa plan hələ yeniləməyib) #}
+  {% set st = 'Satışdan çıxarılıb' if zero else ('Yoxlanılır' if ((p['cost_price'] or 0) > 0 and raw in ['', 'Maya daxil edin']) else raw) %}
   <tr id="prow{{ p['id'] }}" data-zero="{{ 1 if zero else 0 }}" data-st="{{ st if (p['cost_price'] or 0) > 0 or zero else 'Maya daxil edin' }}" data-search="{{ (p['name'] ~ ' ' ~ p['store_name'])|lower }}" data-sub="{{ p['sub_category'] or '' }}" data-l="{{ p['length_cm'] }}" data-w="{{ p['width_cm'] }}" data-h="{{ p['height_cm'] }}" data-kg="{{ p['weight_kg'] }}">
    <td class="name">{% if p['product_url'] %}<a href="{{ p['product_url'] }}" target="_blank" rel="noopener" title="Birmarket-də bax">{{ p['name'] }}</a>{% else %}{{ p['name'] }}{% endif %}<div class="muted">{{ p['store_name'] }}</div></td>
    <td data-label="Maya ₼"><input type="text" inputmode="decimal" name="cost_price" value="{{ p['cost_price'] }}" oninput="prodSaveSoon({{ p['id'] }})" onkeydown="if(event.key==='Enter'){event.preventDefault();prodSave({{ p['id'] }})}" onchange="prodSave({{ p['id'] }})"></td>

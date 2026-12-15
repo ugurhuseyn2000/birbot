@@ -3831,6 +3831,11 @@ def process_product(conn, p, st, own, info=None):
     note = "Oxunmadı"
 
     def save(price, status):
+        # bu funksiya köhnə sətirlə işləyə bilər: istifadəçi maya yazdısa, "Maya daxil edin" yazılmasın
+        if status == "Maya daxil edin":
+            fresh = conn.execute("SELECT cost_price FROM products_v2 WHERE id=?", (p['id'],)).fetchone()
+            if fresh and (fresh['cost_price'] or 0) > 0:
+                status = "Yoxlanılır"
         conn.execute("UPDATE products_v2 SET current_price=?, competitor_price=?, last_status=? WHERE id=?", (price, lcomp, status, p['id']))
 
     # maya yazılmayıbsa yalnız rəqib qiyməti göstərilir, qiymətə toxunulmur
@@ -3838,7 +3843,7 @@ def process_product(conn, p, st, own, info=None):
         save(cp, "Maya daxil edin")
         return 0
     if floor <= 0:
-        save(cp, "Maya daxil edin" if lcomp else note)
+        save(cp, "Yoxlanılır" if lcomp else note)  # maya var, alt limit hələ hesablanmayıb
         return 0
     # rəqib varsa (bizim təklif səhifədə görünməsə belə) qiymət rəqibin 0.01 aşağısına düşür, alt limitdən aşağı getmir.
     # rəqib çıxanda (stok bitib / mağazadan atılıb) qiymət dərhal yuxarı qalxır

@@ -2184,12 +2184,39 @@ def _baku(o):
     except ValueError:
         return None
 
+REPORT_STATUS_OPTS = [("PARTNER_CONFIRMATION", "Yeni (təsdiq gözləyir)"), ("CLARIFICATION_WITH_CUSTOMER", "Müştəri ilə aydınlaşdırma"),
+    ("CUSTOMER_CLARIFICATION_OBTAINED", "Aydınlaşdırma alındı"), ("ON_PACKING", "Qablaşdırmada"), ("READY_FOR_PICKUP", "Təhvilə hazır"),
+    ("ON_THE_WAY_TO_DC", "Anbara gedir"), ("STORAGE_AT_DC", "Anbarda"), ("ON_DELIVERY", "Çatdırılmada"), ("ON_PUDO", "PUDO-da"),
+    ("RETURNING", "Qaytarılır"), ("DELIVERED", "Çatdırılıb"), ("CUSTOMER_REFUSAL", "Çatdırılma imtina"),
+    ("CANCELLED_BY_CUSTOMER", "Müştəri imtina"), ("CANCELLED_BY_MARKETPLACE", "Satıcı imtina"), ("CANCELLED_BY_LOGISTICS", "Logistika ləğvi")]
+
+def _order_matches(o, q, codes):
+    """Sifariş nömrəsi, məhsul adı/brendi/SKU/MPN/kodu və ya barkod (codes) üzrə uyğunluq."""
+    ql = q.lower()
+    if ql in str(o.get("number") or "").lower():
+        return True
+    for i in o["items"]:
+        if any(ql in str(i.get(k) or "").lower() for k in ("name", "brand", "sku", "mpn", "offer_id")):
+            return True
+        if str(i.get("sku") or "") == q or str(i.get("mpn") or "") == q or (codes and str(i.get("offer_id") or "") in codes):
+            return True
+    return False
+
 def report_data(user, start, end, store_id=None, group="auto"):
     from datetime import date
     n = (end - start).days + 1
     pstart, pend = start - timedelta(days=n), start - timedelta(days=1)
     days_back = (datetime.utcnow() + timedelta(hours=4)).date() - pstart
     rows = orders_since(user, days_back.days + 1, store_id)
+    st_f = (request.args.get("status") or "").strip()
+    q_f = (request.args.get("q") or "").strip()
+    if st_f:
+        rows = [o for o in rows if o["code"] == st_f]
+    if q_f:
+        _c = get_db()
+        codes = {r["product_code"] for r in _c.execute("SELECT product_code FROM product_barcodes WHERE user_id=? AND barcode=?", (user['id'], q_f)).fetchall()}
+        _c.close()
+        rows = [o for o in rows if _order_matches(o, q_f, codes)]
     def inr(o, a, b):
         d = _baku(o)
         return d is not None and a <= d.date() <= b
@@ -2296,7 +2323,7 @@ def reports_page():
     conn = get_db()
     stores = conn.execute("SELECT id, name FROM stores_v2 WHERE user_id=?", (current_user()['id'],)).fetchall()
     conn.close()
-    return render_template("reports.html", stores=stores, site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"))
+    return render_template("reports.html", stores=stores, status_opts=REPORT_STATUS_OPTS, site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"))
 
 @app.route('/api/report')
 @login_required

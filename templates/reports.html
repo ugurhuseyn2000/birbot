@@ -31,6 +31,11 @@ table.t td.n,table.t th.n{text-align:right;font-variant-numeric:tabular-nums}
  <div class="seg" id="pre" style="margin-bottom:12px">
   <a href="#" data-p="m0">Bu ay</a><a href="#" data-p="m1">Keçən ay</a><a href="#" data-p="d7">7 gün</a><a href="#" data-p="d30" class="on">30 gün</a><a href="#" data-p="d90">90 gün</a><a href="#" data-p="y0">Bu il</a><a href="#" data-p="y1">Keçən il</a>
  </div>
+ <div class="fl" style="align-items:flex-end">
+  <label style="flex:1 1 220px">Məhsul / kod / barkod / sifariş №<span style="display:flex;gap:6px"><input type="search" id="q" placeholder="Məhsul adı, kod, barkod..." style="flex:1;min-width:0"><button type="button" class="ghost" id="scan" title="Barkod skan et">📷 Skan</button></span></label>
+  <label>Status<select id="sp"><option value="">Bütün statuslar</option>{% for code, lbl in status_opts %}<option value="{{ code }}">{{ lbl }}</option>{% endfor %}</select></label>
+ </div>
+ <div id="scanbox" hidden style="margin-bottom:14px"><video id="scanvid" playsinline muted style="width:100%;max-width:420px;border-radius:12px;background:#000"></video><div><button type="button" class="ghost" id="scanstop">Dayandır</button> <span class="muted">Barkodu kameraya tutun</span></div></div>
  <div class="fl">
   <label>Başlanğıc<input type="date" id="f"></label>
   <label>Son<input type="date" id="t"></label>
@@ -77,7 +82,7 @@ function preset(p){
  else if(p=='y0')setRange(new Date(y,0,1),today);
  else if(p=='y1')setRange(new Date(y-1,0,1),new Date(y-1,11,31));
 }
-function qs(){const p=new URLSearchParams({from:$('#f').value,to:$('#t').value,group:$('#gp').value});if($('#st').value)p.set('store',$('#st').value);return p.toString()}
+function qs(){const p=new URLSearchParams({from:$('#f').value,to:$('#t').value,group:$('#gp').value});if($('#st').value)p.set('store',$('#st').value);if($('#q').value.trim())p.set('q',$('#q').value.trim());if($('#sp').value)p.set('status',$('#sp').value);return p.toString()}
 function delta(v){if(v==null)return '';const c=v>0?'ok':v<0?'bad':'';return `<span class="dl ${c}">${v>0?'▲':v<0?'▼':'•'} ${Math.abs(v)}%</span>`}
 function delta_bad(v){const c=v>0?'bad':v<0?'ok':'';return `<span class="dl ${c}">${v>0?'▲':v<0?'▼':'•'} ${Math.abs(v)}%</span>`}
 function kpi(l,v,ic,foot){return `<div class="k2"><div class="top"><span>${l}</span><i class="ib">${ic}</i></div><b>${v}</b><div class="foot">${foot||''}</div></div>`}
@@ -143,6 +148,23 @@ $('#mp').addEventListener('change',()=>{const v=$('#mp').value;if(!v)return;cons
 ys.addEventListener('change',()=>{const y=+ys.value;if(!y)return;let e=new Date(y,11,31);if(e>today)e=today;setRange(new Date(y,0,1),e);document.querySelectorAll('#pre a').forEach(x=>x.classList.remove('on'));load()});
 $('#go').addEventListener('click',()=>{document.querySelectorAll('#pre a').forEach(x=>x.classList.remove('on'));load()});
 $('#st').addEventListener('change',load);$('#gp').addEventListener('change',load);
+$('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();load()}});
+$('#sp').addEventListener('change',load);
+let _scan=null;
+function loadZx(){return new Promise((res,rej)=>{if(window.ZXing)return res();const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';sc.onload=res;sc.onerror=()=>rej(new Error('ZXing yüklənmədi'));document.head.appendChild(sc)})}
+function stopScan(){if(_scan){try{_scan.stop()}catch(e){}_scan=null}$('#scanbox').hidden=true}
+async function startScan(){
+ $('#scanbox').hidden=false;
+ try{
+  await loadZx();
+  const reader=new ZXing.BrowserMultiFormatReader();
+  _scan=await reader.decodeFromConstraints({video:{facingMode:{ideal:'environment'}}},$('#scanvid'),(res)=>{
+   if(res){const code=res.getText();stopScan();$('#q').value=code;load()}
+  });
+ }catch(e){stopScan();alert('Kamera açılmadı: '+(e&&e.message||e)+'. Brauzerdə kamera icazəsini yoxlayın (HTTPS lazımdır).')}
+}
+$('#scan').addEventListener('click',startScan);
+$('#scanstop').addEventListener('click',stopScan);
 preset('d30');load();document.addEventListener('orders-changed',()=>load(true));
 </script>
 </body></html>

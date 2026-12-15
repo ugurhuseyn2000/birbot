@@ -1,0 +1,20 @@
+{% extends "site/base.html" %}
+{% block content %}
+<main style="padding-top:40px">
+<section id="suallar" style="padding-top:20px">
+ <div class="wrap">
+  <div class="eyebrow">Suallar</div>
+  <h2>Tez-tez verilən suallar</h2>
+  <div class="faq" style="margin-top:28px">
+   <details><summary>Giriş məlumatlarım təhlükəlidir?</summary><p>Birmarket şifrəsi şifrələnmiş formada saxlanılır. Hesab yalnız sizin giriş məlumatlarınızla açılır, paneldə başqa istifadəçilər sizin şifrənizi görə bilmir.</p></details>
+   <details><summary>Bot qiyməti necə dəyişir?</summary><p>Bot rəqibin ən aşağı qiymətini tapır və sizin qiymətinizi onun 0.01 ₼ aşağısına qoyur. Lakin alt limitdən aşağı düşmür. Rəqib yoxa çıxsa, qiymət dərhal yuxarı qalxır.</p></details>
+   <details><summary>Öz mağazalarım bir-birinə rəqib sayılırmı?</summary><p>Xeyr. Eyni hesabda olan mağazalar bir-birinin rəqibi kimi qəbul edilmir.</p></details>
+   <details><summary>Abunəlik necə işləyir?</summary><p>Abunəlik 30 gündür. Bitməyə 2 gün qalanda xəbərdarlıq gəlir. Ödəniş edilməzsə bot dayanır, ödənişdən sonra yenidən aktivləşdirilir.</p></details>
+   <details><summary>Hansı mağazalar dəstəklənir?</summary><p>Birmarket satıcı hesabları. Mağazanızın login və şifrəsi ilə daxil olursunuz.</p></details>
+  </div>
+ </div>
+</section>
+
+
+</main>
+{% endblock %}

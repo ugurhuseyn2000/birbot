@@ -1,0 +1,18 @@
+{% extends "site/base.html" %}
+{% block content %}
+<main style="padding-top:40px">
+<section id="elaqe" style="padding-top:20px">
+ <div class="wrap">
+  <div class="eyebrow">Əlaqə</div>
+  <h2>Bizimlə əlaqə</h2>
+  <p class="sub">Sual, sifariş və ya xidmət üçün WhatsApp-da yazın: <b style="color:var(--text)">{{ support_phone }}</b></p>
+  <div class="ctas">
+   <a class="btn p" href="{{ support_link }}" target="_blank" rel="noopener">WhatsApp ilə yaz</a>
+   <button class="btn g" type="button" data-open>Panelə daxil ol</button>
+  </div>
+ </div>
+</section>
+
+
+</main>
+{% endblock %}

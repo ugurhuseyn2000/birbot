@@ -1135,6 +1135,28 @@ def logout():
 def healthz():
     return 'ok', 200, {'Content-Type': 'text/plain', 'Cache-Control': 'no-store'}
 
+# Sayt səhifələri: hər menyu bəndi ayrı URL-dədir (landing.html-dən ayrılıb templates/site/ altında)
+SITE_PAGES = {
+    "xususiyyetler": "site/xususiyyet.html",
+    "panel": "site/panel.html",
+    "nece-isleyir": "site/nece.html",
+    "xidmetler": "site/xidmetler.html",
+    "xidmet/bot": "site/xidmet_bot.html",
+    "xidmet/panel": "site/xidmet_panel.html",
+    "xidmet/qeydiyyat": "site/xidmet_qeydiyyat.html",
+    "xidmet/anbar": "site/xidmet_anbar.html",
+    "paylasimlar": "site/paylasimlar.html",
+    "haqqimizda": "site/haqqimizda.html",
+    "elaqe": "site/elaqe.html",
+    "suallar": "site/suallar.html",
+}
+def _site_view(tpl):
+    def view():
+        return render_template(tpl, site_name=get_setting("site_name", "Birmarket Qiymət Patrulu"))
+    return view
+for _slug, _tpl in SITE_PAGES.items():
+    app.add_url_rule('/' + _slug, endpoint='site_' + _slug.replace('/', '_'), view_func=_site_view(_tpl))
+
 @app.route('/')
 def index():
     sn = get_setting("site_name", "Birmarket Qiymət Patrulu")

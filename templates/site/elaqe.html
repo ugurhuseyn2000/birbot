@@ -27,7 +27,7 @@
      <path d="M150 210 C150 150 210 124 262 160 L246 214 C210 226 160 226 150 210 Z" fill="#1b1f1d" stroke="#2c3431" stroke-width="2"/>
      <ellipse class="lamp-bulb" cx="214" cy="200" rx="26" ry="10" fill="#2b3330"/>
      <g id="cord" class="lamp-cord" tabindex="0" role="button" aria-pressed="false" aria-label="İpi çək: əlaqə formasını aç və ya bağla">
-      <rect x="250" y="190" width="40" height="190" fill="transparent"/>
+      <rect x="236" y="186" width="44" height="210" fill="transparent" pointer-events="all"/>
       <line x1="256" y1="196" x2="256" y2="330" stroke="#c9a227" stroke-width="2.5"/>
       <circle class="lamp-ball" cx="256" cy="344" r="13" fill="#6b716e"/>
      </g>
@@ -70,7 +70,8 @@
  .lamp-beam{opacity:0;transition:opacity .6s ease}
  .lamp-bulb{fill:#2b3330;transition:fill .6s ease}
  .lamp-ball{transition:fill .4s ease}
- .lamp-cord{cursor:pointer;outline:none}
+ .lamp-cord{cursor:grab;outline:none;touch-action:none;user-select:none;-webkit-user-select:none}
+ .lamp-cord:active{cursor:grabbing}
  .lamp-cord:focus-visible .lamp-ball{stroke:var(--accent);stroke-width:3}
  .lamp-cord{transform-box:view-box}
  .lamp-cord.pull{animation:lampPull .45s ease}
@@ -94,14 +95,37 @@
   const cord=document.getElementById('cord');
   const hint=wrap.querySelector('.lamp-hint');
   const panel=wrap.querySelector('.lamp-panel');
+  const svg=wrap.querySelector('.lamp-svg');
   function toggle(){
     const on=wrap.classList.toggle('on');
     cord.setAttribute('aria-pressed',on?'true':'false');
     panel.setAttribute('aria-hidden',on?'false':'true');
     hint.textContent=on?'İpi yenidən çəkin — işıq sönəcək':'İşığı yandırmaq üçün ipi çəkin';
-    cord.classList.remove('pull'); void cord.getBoundingClientRect(); cord.classList.add('pull');
   }
-  cord.addEventListener('click',toggle);
+  // ipi aşağı çəkmək (sürükləmək) və ya sadəcə toxunmaq — buraxanda işıq/forma dəyişir
+  let drag=null;
+  cord.addEventListener('pointerdown',function(e){
+    drag={y:e.clientY,off:0};
+    cord.setPointerCapture(e.pointerId);
+    cord.style.transition='none';
+    e.preventDefault();
+  });
+  cord.addEventListener('pointermove',function(e){
+    if(!drag) return;
+    const scale=svg.getBoundingClientRect().width/400;
+    const dy=Math.max(0,Math.min(70,(e.clientY-drag.y)/scale));
+    drag.off=dy;
+    cord.style.transform='translateY('+dy+'px)';
+  });
+  function release(){
+    if(!drag) return;
+    drag=null;
+    cord.style.transition='transform .45s cubic-bezier(.2,.8,.3,1.2)';
+    cord.style.transform='translateY(0)';
+    toggle();
+  }
+  cord.addEventListener('pointerup',release);
+  cord.addEventListener('pointercancel',release);
   cord.addEventListener('keydown',function(e){ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); toggle(); } });
 
   const f=document.getElementById('contact-form');

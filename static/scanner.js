@@ -15,7 +15,7 @@ function scanBarcode(onDone, onCancel){
   const cl=document.createElement('button');cl.type='button';cl.className='ghost';cl.textContent='Bağla';
   const fi=document.createElement('input');fi.type='file';fi.accept='image/*';fi.setAttribute('capture','environment');fi.style.display='none';
   const ph=document.createElement('button');ph.type='button';ph.textContent='📸 Şəkil çək';ph.onclick=()=>fi.click();
-  const btns=document.createElement('div');btns.style.cssText='display:none;gap:10px;flex-wrap:wrap;justify-content:center';btns.append(ph,cl);
+  const btns=document.createElement('div');btns.style.cssText='display:flex;gap:10px;flex-wrap:wrap;justify-content:center';btns.append(cl);ph.style.display='none';btns.append(ph);
   box.append(v,msg,btns,fi);ov.appendChild(box);document.body.appendChild(ov);
   let ctrl=null,stream=null,done=false;
   const stop=(cancelled)=>{
@@ -26,7 +26,8 @@ function scanBarcode(onDone, onCancel){
   };
   const finish=(code)=>{ if(done) return; stop(); if(navigator.vibrate) navigator.vibrate(80); onDone(code); };
   cl.onclick=()=>stop(true);
-  const fallback=(text)=>{ msg.textContent=text; btns.style.display='flex'; };
+  ov.addEventListener('click',e=>{ if(e.target===ov) stop(true); });
+  const fallback=(text)=>{ msg.textContent=text; ph.style.display=''; };
   const camHelp='Kamera icazəsi verilməyib. Chrome-da: ünvan sətrindəki ⓘ və ya ⚙ → İcazələr → Kamera → İcazə ver, sonra səhifəni yeniləyin. Yenə də icazə pəncərəsi çıxmırsa: ⋮ → Parametrlər → Sayt parametrləri → Kamera → bu saytı silin, səhifəni yeniləyib 📷 basın.';
   fi.onchange=()=>{
     const f=fi.files&&fi.files[0]; if(!f) return;

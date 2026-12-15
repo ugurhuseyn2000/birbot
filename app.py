@@ -1174,8 +1174,8 @@ def index():
         days_left = (datetime.strptime(user['expires_at'], "%Y-%m-%d").date() - datetime.now().date()).days
     sc = {"ok": 0, "limit": 0, "nocost": 0, "err": 0, "wait": 0}
     for p in products:
-        if p.get('off_sale'):
-            continue  # satışdan çıxarılıb — sayğaclara düşmür
+        if p.get('off_sale') or (p['qty'] or 0) <= 0:
+            continue  # qalıq 0 / satışdan çıxarılıb — gizlənir, sayğaclara düşmür
         stt = p['last_status'] or ''
         if not (p['cost_price'] or 0) > 0:
             # maya real olaraq yazılmayıb — status-a yox, bazadakı dəyərə görə sayılır
@@ -3589,7 +3589,7 @@ def product_qty(pid):
     """Qalığı dərhal yerli bazada yeniləyir, Birmarket-ə yazmanı arxa planda edir (səhifə gözləmir)."""
     data = request.get_json(silent=True) or {}
     conn = get_db()
-    p = conn.execute("SELECT p.id, p.qty, p.offer_id, s.merchant_uuid, s.bearer_token FROM products_v2 p JOIN stores_v2 s ON s.id=p.store_id WHERE p.id=? AND p.user_id=?", (pid, session['user_id'])).fetchone()
+    p = conn.execute("SELECT p.id, p.qty, p.offer_id, p.cost_price, p.last_status, s.merchant_uuid, s.bearer_token FROM products_v2 p JOIN stores_v2 s ON s.id=p.store_id WHERE p.id=? AND p.user_id=?", (pid, session['user_id'])).fetchone()
     conn.close()
     if not p or not p['bearer_token']:
         return jsonify({"ok": False, "msg": "Məhsul və ya mağaza tapılmadı"}), 404
@@ -3616,7 +3616,11 @@ def product_qty(pid):
             app.logger.warning("qty yazılmadı pid=%s: %s", pid, msg)
     threading.Thread(target=_bg, daemon=True).start()
     shown = int(new) if float(new).is_integer() else new
-    return jsonify({"ok": True, "qty": shown})
+    if new <= 0:
+        status = "Satışdan çıxarılıb"
+    else:
+        status = p['last_status'] or ("Yoxlanılır" if (p['cost_price'] or 0) > 0 else "Maya daxil edin")
+    return jsonify({"ok": True, "qty": shown, "status": status})
 
 _manual_ok = False
 def ensure_manual_col():
@@ -3697,7 +3701,7 @@ def update_product(pid):
         conn.commit()
     conn.close()
     if request.headers.get('X-Requested-With') == 'fetch':
-        if p and p.get('off_sale'):
+        if p and (p.get('off_sale') or (p.get('qty') or 0) <= 0):
             status = "Satışdan çıxarılıb"
         else:
             status = ("Yoxlanılır" if cost > 0 else "Maya daxil edin") if p else None

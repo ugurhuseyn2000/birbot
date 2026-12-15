@@ -117,8 +117,9 @@
   <thead><tr><th>Məhsul</th><th>Maya ₼</th><th>Marja</th><th>Alt limit</th><th>Sizin qiymət</th><th>Rəqib</th><th>Qalıq</th><th>Vəziyyət</th><th></th></tr></thead>
   <tbody>
   {% for p in products %}
-  {% set st = 'Satışdan çıxarılıb' if p['off_sale'] else (p['last_status'] or '') %}
-  <tr id="prow{{ p['id'] }}" data-st="{{ st if (p['off_sale'] or (p['cost_price'] or 0) > 0) else 'Maya daxil edin' }}" data-search="{{ (p['name'] ~ ' ' ~ p['store_name'])|lower }}" data-sub="{{ p['sub_category'] or '' }}" data-l="{{ p['length_cm'] }}" data-w="{{ p['width_cm'] }}" data-h="{{ p['height_cm'] }}" data-kg="{{ p['weight_kg'] }}">
+  {% set zero = (p['off_sale'] or (p['qty'] or 0) <= 0) %}
+  {% set st = 'Satışdan çıxarılıb' if zero else (p['last_status'] or '') %}
+  <tr id="prow{{ p['id'] }}" data-zero="{{ 1 if zero else 0 }}" data-st="{{ st if (p['cost_price'] or 0) > 0 or zero else 'Maya daxil edin' }}" data-search="{{ (p['name'] ~ ' ' ~ p['store_name'])|lower }}" data-sub="{{ p['sub_category'] or '' }}" data-l="{{ p['length_cm'] }}" data-w="{{ p['width_cm'] }}" data-h="{{ p['height_cm'] }}" data-kg="{{ p['weight_kg'] }}">
    <td class="name">{% if p['product_url'] %}<a href="{{ p['product_url'] }}" target="_blank" rel="noopener" title="Birmarket-də bax">{{ p['name'] }}</a>{% else %}{{ p['name'] }}{% endif %}<div class="muted">{{ p['store_name'] }}</div></td>
    <td data-label="Maya ₼"><input type="text" inputmode="decimal" name="cost_price" value="{{ p['cost_price'] }}" oninput="prodSaveSoon({{ p['id'] }})" onkeydown="if(event.key==='Enter'){event.preventDefault();prodSave({{ p['id'] }})}" onchange="prodSave({{ p['id'] }})"></td>
    <td data-label="Marja"><span class="actions" style="flex-wrap:nowrap"><input type="text" inputmode="decimal" name="margin_val" value="{{ p['margin_val'] }}" oninput="prodSaveSoon({{ p['id'] }})" onkeydown="if(event.key==='Enter'){event.preventDefault();prodSave({{ p['id'] }})}" onchange="prodSave({{ p['id'] }})"><select name="margin_type" onchange="prodSave({{ p['id'] }})"><option value="azn" {% if p['margin_type']=='azn' %}selected{% endif %}>₼</option><option value="pct" {% if p['margin_type']=='pct' %}selected{% endif %}>%</option></select></span></td>
@@ -349,7 +350,15 @@ async function qtyCall(pid, body){
   try{
     const r=await fetch('/product-qty/'+pid,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF':TOKEN,'X-Requested-With':'fetch'},body:JSON.stringify(body)});
     const j=await r.json().catch(()=>({ok:false,msg:'Cavab oxunmadı'}));
-    if(j.ok){ set(j.qty); toast('Qalıq: '+j.qty); }
+    if(j.ok){
+      set(j.qty); toast('Qalıq: '+j.qty);
+      if(row && j.status){
+        row.dataset.zero = Number(j.qty)>0 ? '0' : '1';
+        row.dataset.st = j.status;
+        const b=row.querySelector('.badge'); if(b) b.textContent=j.status;
+        filter();
+      }
+    }
     else { set(prev); alert(j.msg||'Xəta'); }
   }catch(e){ set(prev); alert('Şəbəkə xətası, yenidən cəhd edin'); }
 }
@@ -609,7 +618,9 @@ function filter(){
   let shown=0;
   document.querySelectorAll('tr[data-search]').forEach(r=>{
     const okQ=r.dataset.search.includes(q);
-    const okS=!pfSel.size || pfSel.has(r.dataset.st) || (STAY[r.id] && Date.now()<STAY[r.id]);
+    // qalığı 0 olan məhsullar yalnız "Satışdan çıxarılıb" statusu filtrdə seçiləndə görünür
+    const okS = r.dataset.zero==='1' ? pfSel.has(r.dataset.st)
+      : (!pfSel.size || pfSel.has(r.dataset.st) || (STAY[r.id] && Date.now()<STAY[r.id]));
     r.hidden=!(okQ && okS);
     if(!r.hidden) shown++;
   });

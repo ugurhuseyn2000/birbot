@@ -22,6 +22,7 @@ nav.top .in{display:flex;align-items:center;justify-content:space-between;gap:16
 .logo{width:36px;height:36px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(135deg,var(--accent),var(--accent2));color:var(--on);font-weight:900;box-shadow:0 8px 24px -6px rgba(166,227,122,.55)}
 .links{display:flex;gap:26px;font-size:14px;color:var(--muted)}
 .links a{text-decoration:none}.links a:hover{color:var(--text)}
+.nav-toggle{display:none;align-items:center;justify-content:center;width:42px;height:42px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--text);font-size:20px;cursor:pointer;flex:0 0 auto}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font:inherit;font-weight:700;text-decoration:none;border:0;border-radius:14px;padding:12px 20px;cursor:pointer;transition:transform .15s,box-shadow .2s,background .2s;white-space:nowrap}
 .btn:hover{transform:translateY(-1px)}
 .btn.p{background:linear-gradient(135deg,var(--accent),var(--accent2));color:var(--on);box-shadow:0 14px 34px -12px rgba(166,227,122,.6)}
@@ -104,7 +105,14 @@ footer .in{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;al
  .grid{grid-template-columns:1fr 1fr}
  .steps{grid-template-columns:1fr 1fr}
  .svc{grid-template-columns:1fr}
- .links{display:flex;overflow-x:auto;white-space:nowrap;max-width:50vw;gap:16px;font-size:13px;-webkit-overflow-scrolling:touch}
+ /* mobil menyu: ☰ düyməsi ilə açılan siyahı */
+ nav.top{position:sticky;top:0;z-index:50}
+ nav.top .brand{white-space:nowrap;font-size:16px}
+ .links{display:none}
+ .nav-toggle{display:inline-flex}
+ nav.top.open .links{display:flex;flex-direction:column;gap:0;position:absolute;left:0;right:0;top:100%;padding:6px 16px 14px;background:#0b0f0c;border-bottom:1px solid var(--line);font-size:16px;color:var(--text);box-shadow:0 18px 30px rgba(0,0,0,.45)}
+ nav.top.open .links a{padding:14px 4px;border-bottom:1px solid var(--line);color:var(--text)}
+ nav.top.open .links a:last-child{border-bottom:0}
 }
 @media (max-width:600px){
  .wrap{padding:0 16px}
@@ -122,9 +130,25 @@ footer .in{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;al
  <div class="wrap in">
   <a class="brand" href="/"><span class="logo">◆</span><span>{{ site_name }}</span></a>
   <div class="links"><a href="/xususiyyetler">Xüsusiyyətlər</a><a href="/panel">Panel</a><a href="/nece-isleyir">Necə işləyir</a><a href="/xidmetler">Xidmətlər</a><a href="/paylasimlar">Paylaşımlar</a><a href="/haqqimizda">Haqqımızda</a><a href="/elaqe">Əlaqə</a><a href="/suallar">Suallar</a></div>
+  <button class="nav-toggle" type="button" aria-label="Menyu" aria-expanded="false">☰</button>
   <button class="btn p sm" type="button" data-open>Daxil ol</button>
  </div>
 </nav>
+<script>
+(function(){
+  var nav=document.querySelector('nav.top'), btn=nav.querySelector('.nav-toggle');
+  btn.addEventListener('click',function(){
+    var o=nav.classList.toggle('open');
+    btn.setAttribute('aria-expanded',o?'true':'false');
+  });
+  nav.querySelectorAll('.links a').forEach(function(a){
+    a.addEventListener('click',function(){
+      nav.classList.remove('open');
+      btn.setAttribute('aria-expanded','false');
+    });
+  });
+})();
+</script>
 
 {% block content %}{% endblock %}
 <footer>

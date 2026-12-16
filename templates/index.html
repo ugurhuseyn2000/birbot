@@ -163,6 +163,22 @@
 </section>
 
 {% if is_admin %}
+<style>
+.tg-box{width:100%;border-radius:14px;border:1px solid rgba(166,227,122,.22);background:linear-gradient(145deg,rgba(166,227,122,.06),rgba(122,214,190,.03));overflow:hidden;transition:border-color .3s,box-shadow .3s}
+.tg-box[open]{border-color:rgba(166,227,122,.5);box-shadow:0 10px 30px -14px rgba(166,227,122,.35)}
+.tg-sum{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:12px 14px;font-weight:600;user-select:none}
+.tg-sum::-webkit-details-marker{display:none}
+.tg-st{margin-left:auto;font-size:12px;font-weight:500;color:var(--muted)}
+.tg-st.on{color:#a6e37a}
+.tg-chev{width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);transition:transform .3s;margin:0 4px 0 6px;opacity:.7}
+.tg-box[open] .tg-chev{transform:rotate(-135deg)}
+.tg-form{display:flex;flex-direction:column;gap:10px;padding:4px 14px 16px;animation:tgIn .35s ease both}
+.tg-form input{width:100%;box-sizing:border-box;margin:0}
+.tg-form button{background:linear-gradient(135deg,#a6e37a,#7ad6be);color:#0b0f0c;border:0;border-radius:12px;padding:12px;font-weight:700;cursor:pointer;transition:transform .2s,box-shadow .2s}
+.tg-form button:hover{transform:translateY(-1px);box-shadow:0 8px 20px -8px rgba(166,227,122,.6)}
+@keyframes tgIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.tg-form{animation:none}}
+</style>
 <section class="tab card" id="tab-clients">
  <h2>Müştəri hesabları</h2>
  <p class="muted">Müştərilər birbot.patrul.llc ünvanından özləri qeydiyyatdan keçir. Ödənişi bankda gördükdən sonra “Ödənişi təsdiqlə +30g” basın — müştəri və onun bütün mağazaları 30 gün aktiv olur, sonra avtomatik deaktiv olur.</p>
@@ -183,8 +199,8 @@
      <form method="POST" action="/toggle-client/{{ c['id'] }}"><button class="ghost small">{% if c['is_active'] %}Blokla{% else %}Aktivləşdir{% endif %}</button></form>
      <form method="POST" action="/delete-client/{{ c['id'] }}" data-confirm="Müştəri və bütün məlumatları silinsin?"><button class="danger small">Sil</button></form>
     </div>
-   <details class="tgbox"><summary class="ghost small">🤖 Telegram{% if c['tg_chat_id'] %} · bot var{% endif %}</summary>
-    <form method="POST" action="/client-telegram" class="row tgform">
+   <details class="tg-box"><summary class="tg-sum">🤖 <span>Telegram</span>{% if c['tg_chat_id'] %}<span class="tg-st on">● bot var</span>{% else %}<span class="tg-st">qoşulmayıb</span>{% endif %}<i class="tg-chev"></i></summary>
+    <form method="POST" action="/client-telegram" class="tg-form">
      <input type="hidden" name="cid" value="{{ c['id'] }}">
      <input type="text" name="tg_token" placeholder="Bot tokeni (123456:ABC…)" autocomplete="off">
      <input type="text" name="tg_chat_id" placeholder="Chat ID" inputmode="numeric" value="{{ c['tg_chat_id'] or '' }}">

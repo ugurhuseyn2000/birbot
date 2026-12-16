@@ -1268,13 +1268,17 @@ def index():
             sc["err"] += 1
         else:
             sc["wait"] += 1  # rəqib tapılmadı, mağaza siyahıda yoxdur və s. — xəta deyil
-    logs, pay_months = [], []
+    logs, pay_months, client_logs = [], [], {}
     if user['role'] == 'admin':
         lc = get_db()
         logs = lc.execute("SELECT * FROM activity_log ORDER BY at DESC LIMIT 300").fetchall()
         pay_months = lc.execute("SELECT to_char(at,'YYYY-MM') AS m, COUNT(*) AS n, COALESCE(SUM(days),0) AS d FROM activity_log WHERE kind='ödəniş' GROUP BY m ORDER BY m DESC LIMIT 24").fetchall()
+        for r in lc.execute("SELECT * FROM activity_log WHERE client_id IS NOT NULL ORDER BY at DESC LIMIT 5000").fetchall():
+            lst = client_logs.setdefault(r['client_id'], [])
+            if len(lst) < 30:
+                lst.append(r)
         lc.close()
-    return render_template("index.html", status_counts=sc, store_requests=store_requests, today=datetime.now().strftime("%Y-%m-%d"), days_left=days_left, loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, logs=logs, pay_months=pay_months, cat_count=cat_count, cat_up=get_setting("cat_upload_at", ""), cat_up_n=get_setting("cat_upload_n", ""), c1_up=get_setting("c1_upload_at", ""), c1_db_n=_barcode_cost_count(session["user_id"]), c1_up_n=get_setting("c1_upload_n", ""), c1_msg=get_setting("c1_msg", ""), site_name=sn, admin_email=get_setting("admin_email"), has_smtp=bool(get_setting("smtp_pass")), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
+    return render_template("index.html", status_counts=sc, store_requests=store_requests, today=datetime.now().strftime("%Y-%m-%d"), days_left=days_left, loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, logs=logs, pay_months=pay_months, client_logs=client_logs, cat_count=cat_count, cat_up=get_setting("cat_upload_at", ""), cat_up_n=get_setting("cat_upload_n", ""), c1_up=get_setting("c1_upload_at", ""), c1_db_n=_barcode_cost_count(session["user_id"]), c1_up_n=get_setting("c1_upload_n", ""), c1_msg=get_setting("c1_msg", ""), site_name=sn, admin_email=get_setting("admin_email"), has_smtp=bool(get_setting("smtp_pass")), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
 
 # Sifarişlər yalnız oxunur və bazada saxlanılmır (alıcı məlumatları toplanmır)
 NEW_ORDER_STATES = ["PARTNER_CONFIRMATION", "CLARIFICATION_WITH_CUSTOMER", "CUSTOMER_CLARIFICATION_OBTAINED"]

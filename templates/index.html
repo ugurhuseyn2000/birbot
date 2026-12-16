@@ -212,6 +212,21 @@
 .cl-filters input{flex:1 1 220px;min-width:0}
 .cl-filters select{flex:1 1 150px;min-width:0}
 .cl-count{flex-basis:100%;font-size:13px}
+.cl-logs{border:1px solid var(--line);border-radius:12px;padding:0 12px;background:rgba(0,0,0,.12)}
+.cl-logs summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:11px 0;font-weight:600;font-size:14px}
+.cl-logs summary::-webkit-details-marker{display:none}
+.cl-logs summary small{margin-left:auto;color:var(--muted);font-weight:400;font-size:12px}
+.cl-logs[open] summary{border-bottom:1px solid var(--line);margin-bottom:8px}
+.cl-log-list{display:flex;flex-direction:column;gap:8px;max-height:320px;overflow:auto;padding-bottom:10px}
+.cl-log{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px;padding:8px 10px;border-radius:10px;border:1px solid var(--line)}
+.cl-log.err{border-color:rgba(255,120,120,.35)}
+.cl-log-t{color:var(--muted);font-size:12px}
+.cl-log-m{flex:1 1 100%}
+@media (min-width:700px){.cl-log-m{flex:1 1 auto}}
+.logs-all{margin-top:18px;padding:0 16px}
+.logs-sum{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:14px 0;font-weight:700;font-size:16px}
+.logs-sum::-webkit-details-marker{display:none}
+.logs-sum small{margin-left:auto;color:var(--muted);font-weight:400;font-size:12px}
 @media (min-width:700px){.cl-count{flex-basis:auto;margin-left:auto}}
 @keyframes clIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.cl-card{animation:none}}
@@ -265,6 +280,10 @@
     <form method="POST" action="/toggle-client/{{ c['id'] }}"><button class="ghost small">{% if c['is_active'] %}Blokla{% else %}Aktivləşdir{% endif %}</button></form>
     <form method="POST" action="/delete-client/{{ c['id'] }}" data-confirm="Müştəri və bütün məlumatları silinsin?"><button class="danger small">Sil</button></form>
    </div>
+   {% set cl_logs = client_logs.get(c['id'], []) %}
+   <details class="cl-logs"><summary><span>📜 Loglar</span><small>{{ cl_logs|length }} hadisə</small></summary>
+    {% if cl_logs %}<div class="cl-log-list">{% for l in cl_logs %}<div class="cl-log{% if not l['ok'] %} err{% endif %}"><span class="cl-log-t">{{ l['at'].strftime('%d.%m.%Y %H:%M') if l['at'] else '' }}</span><span class="badge {{ 'ok' if l['ok'] else 'bad' }}">{{ l['kind'] }}</span><span class="cl-log-m">{{ l['message'] }}{% if l['days'] %} · +{{ l['days'] }} gün{% endif %}</span></div>{% endfor %}</div>{% else %}<div class="empty">Bu müştəri üçün hələ log yoxdur.</div>{% endif %}
+   </details>
    <details class="tg-box"><summary class="tg-sum">🤖 <span>Telegram</span>{% if c['tg_chat_id'] %}<span class="tg-st on">● bot var</span>{% else %}<span class="tg-st">qoşulmayıb</span>{% endif %}<i class="tg-chev"></i></summary>
     <form method="POST" action="/client-telegram" class="tg-form">
      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
@@ -276,10 +295,7 @@
    </details>
   </div>
  </div>{% endfor %}
-</section>
-
-<section class="tab card" id="tab-logs">
- <h2>Loglar</h2>
+<div class="card logs-all"><details id="logs-all"><summary class="logs-sum"><span>Bütün loglar</span><small>giriş, ödəniş, bloklama, xəta</small></summary>
  <p class="muted">Giriş və çıxış vaxtları, ödənişlər, bloklamalar və xətalar. Son 300 hadisə göstərilir.</p>
  <h3 class="sub-h">Aylıq ödənişlər</h3>
  {% if pay_months %}<div class="pm-grid">{% for m in pay_months %}<div class="pm"><small>{{ m['m'] }}</small><b>{{ m['n'] }} ödəniş</b><span>+{{ m['d'] }} gün</span></div>{% endfor %}</div>{% else %}<div class="empty">Hələ ödəniş qeydi yoxdur.</div>{% endif %}
@@ -297,6 +313,7 @@
   <tbody>
   {% for l in logs %}<tr data-g="{{ 'giriş' if l['kind'].startswith('giriş') else l['kind'] }}" data-err="{{ 0 if l['ok'] else 1 }}"><td data-label="Vaxt">{{ l['at'].strftime('%d.%m.%Y %H:%M') if l['at'] else '—' }}</td><td data-label="Növ"><span class="badge {{ 'ok' if l['ok'] else 'bad' }}">{{ l['kind'] }}</span></td><td data-label="Müştəri">{{ l['client_name'] or '—' }}</td><td data-label="Məlumat">{{ l['message'] }}{% if l['days'] %} · +{{ l['days'] }} gün{% endif %}</td></tr>{% else %}<tr><td colspan="4" class="empty">Hələ hadisə yoxdur.</td></tr>{% endfor %}
   </tbody></table></div>
+</details></div>
 </section>
 
 <section class="tab" id="tab-settings">
@@ -400,7 +417,7 @@ document.addEventListener('change',e=>{ if(e.target.id==='cl-st'||e.target.id===
 function applyLogF(){
   const on=document.querySelector('#log-filters button.on');
   const f=on?on.dataset.f:'all';
-  document.querySelectorAll('#tab-logs tbody tr[data-g]').forEach(r=>{
+  document.querySelectorAll('#logs-all tbody tr[data-g]').forEach(r=>{
     const ok=f==='all' || (f==='xəta' ? r.dataset.err==='1' : r.dataset.g===f);
     r.hidden=!ok;
   });

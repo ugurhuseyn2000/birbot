@@ -2150,7 +2150,8 @@ def dash_data(user):
         "sales": {"v": len(last30), "d": delta(len(sales_w), len(sales_p))},
         "revenue": {"v": money(last30), "d": delta(money(sales_w), money(sales_p))},
         "cancelled": {"v": len(span([o for o in rows if o["cancelled"]], 0, 30)), "d": delta(len(canc_w), len(canc_p))},
-        "profit": profit_calc(user, last30),
+        # xalis gəlir yalnız çatdırılmış (DELIVERED) sifarişlərdən hesablanır
+        "profit": profit_calc(user, [o for o in last30 if o["code"] == "DELIVERED"]),
     }
     chart = []
     for i in range(29, -1, -1):

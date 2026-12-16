@@ -4872,6 +4872,7 @@ def prune_history():
         conn.close()
 
 def run_cycle(only_user=None):
+    ensure_manual_col()
     if not cycle_lock.acquire(blocking=False):
         return 0
     upd = 0
@@ -4983,7 +4984,7 @@ def run_cycle(only_user=None):
                     conn.execute("UPDATE products_v2 SET last_status=? WHERE store_id=?", ("Limit keçilib: deaktiv", ps))
                 conn.commit()
                 smap = {s['id']: s for s in stores if store_active(s, today) and s['id'] not in paused_sids}
-                todo = [p for p in conn.execute("SELECT * FROM products_v2 WHERE user_id=? AND active=1 ORDER BY (cost_price > 0) DESC, id", (u['id'],)).fetchall() if p['store_id'] in smap]
+                todo = [p for p in conn.execute("SELECT * FROM products_v2 WHERE user_id=? AND active=1 AND COALESCE(qty, 0) > 0 AND COALESCE(off_sale, 0) = 0 ORDER BY (cost_price > 0) DESC, id", (u['id'],)).fetchall() if p['store_id'] in smap]  # qalıq 0 / satışdan çıxarılmış məhsullar yoxlanmır
                 # səhifələr paralel oxunur (DB yazışı yalnız ardıcıl olaraq edilir)
                 def fetch(p):
                     try:

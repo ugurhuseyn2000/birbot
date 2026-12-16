@@ -88,6 +88,14 @@ details[open] summary::after{content:"–"}
 details p{color:var(--muted);margin:12px 0 0;font-size:14.5px}
 footer{border-top:1px solid var(--line);padding:34px 0 46px;margin-top:40px;color:var(--muted);font-size:13.5px}
 footer .in{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;align-items:center}
+/* modal pay button */
+.modal-pay{position:relative;display:flex;align-items:center;justify-content:center;width:100%;box-sizing:border-box;margin-top:12px;padding:15px 18px;border-radius:14px;overflow:hidden;text-decoration:none;font-weight:700;font-size:16px;color:#eaf7e6;background:linear-gradient(135deg,rgba(166,227,122,.12),rgba(122,214,190,.07));border:1px solid rgba(166,227,122,.42);box-shadow:0 0 0 0 rgba(166,227,122,.35);transition:transform .25s ease,box-shadow .35s ease,border-color .25s ease;animation:payGlow 2.8s ease-in-out infinite}
+.modal-pay::before{content:"";position:absolute;top:0;bottom:0;left:-60%;width:45%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.22),transparent);transform:skewX(-18deg);animation:paySheen 3.2s ease-in-out infinite;pointer-events:none}
+.modal-pay span{position:relative;z-index:1}
+.modal-pay:hover,.modal-pay:focus-visible{transform:translateY(-2px);border-color:rgba(166,227,122,.8);box-shadow:0 10px 26px -10px rgba(166,227,122,.55)}
+@keyframes paySheen{0%{left:-60%}55%,100%{left:120%}}
+@keyframes payGlow{0%,100%{box-shadow:0 0 0 0 rgba(166,227,122,0)}50%{box-shadow:0 0 22px -6px rgba(166,227,122,.45)}}
+@media (prefers-reduced-motion:reduce){.modal-pay,.modal-pay::before{animation:none}}
 /* modal */
 .modal{position:fixed;inset:0;z-index:100;display:none;align-items:center;justify-content:center;padding:18px;background:rgba(3,6,4,.66);backdrop-filter:blur(8px)}
 .modal.open{display:flex}
@@ -174,7 +182,7 @@ footer .in{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;al
    <input type="password" name="password" autocomplete="current-password" placeholder="Birmarket şifrəsi" required>
    <button type="submit">Daxil ol</button>
   </form>
-  <a class="btn g modal-pay" href="{{ pay_link }}" target="_blank" rel="noopener">Abunə ol — ödəniş et</a>
+  <a class="modal-pay" href="{{ pay_link }}" target="_blank" rel="noopener"><span>Abunə ol — ödəniş et</span></a>
   <p class="ghostlink">Qeydiyyat yoxdur: ilk dəfə giriş məlumatlarınızı yazdıqda sorğu admin-ə gedir.</p>
  </div>
 </div>

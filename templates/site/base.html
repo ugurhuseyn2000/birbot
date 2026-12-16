@@ -110,6 +110,9 @@ footer .in{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;al
  nav.top .brand{white-space:nowrap;font-size:16px}
  .links{display:none}
  .nav-toggle{display:inline-flex}
+ .nav-login{width:42px;height:42px;padding:0;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
+ .nav-login .lbl{display:none}
+ .nav-login-ic{display:block}
  nav.top.open .links{display:flex;flex-direction:column;gap:0;position:absolute;left:0;right:0;top:100%;padding:6px 16px 14px;background:#0b0f0c;border-bottom:1px solid var(--line);font-size:16px;color:var(--text);box-shadow:0 18px 30px rgba(0,0,0,.45)}
  nav.top.open .links a{padding:14px 4px;border-bottom:1px solid var(--line);color:var(--text)}
  nav.top.open .links a:last-child{border-bottom:0}
@@ -130,7 +133,7 @@ footer .in{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;al
  <div class="wrap in">
   <a class="brand" href="/"><span class="logo">◆</span><span>{{ site_name }}</span></a>
   <div class="links"><a href="/xususiyyetler">Xüsusiyyətlər</a><a href="/panel">Panel</a><a href="/nece-isleyir">Necə işləyir</a><a href="/xidmetler">Xidmətlər</a><a href="/paylasimlar">Paylaşımlar</a><a href="/haqqimizda">Haqqımızda</a><a href="/elaqe">Əlaqə</a><a href="/suallar">Suallar</a></div>
-  <button class="btn p sm" type="button" data-open>Daxil ol</button>
+  <button class="btn p sm nav-login" type="button" data-open aria-label="Daxil ol"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" class="nav-login-ic"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="lbl">Daxil ol</span></button>
   <button class="nav-toggle" type="button" aria-label="Menyu" aria-expanded="false">☰</button>
  </div>
 </nav>

@@ -4851,7 +4851,7 @@ def run_cycle(only_user=None):
     upd = 0
     try:
         errors = []
-        tasks = [("abunəlik", 3600, check_subs), ("tarif", 600, sync_tariffs), ("mağaza yeniləmə", 3600, resync_stores)]
+        tasks = [("abunəlik", 3600, check_subs), ("tarif", 600, sync_tariffs), ("mağaza yeniləmə", 3 * 3600, resync_stores)]
         bak_hour = (datetime.utcnow() + timedelta(hours=4)).hour
         if bak_hour == 9:
             tasks.append(("gündəlik icmal", 20 * 3600, send_daily_digest))
@@ -4993,7 +4993,7 @@ def set_loop_status(text):
 _LOOP_ERR_T = [0.0]
 
 def auto_loop():
-    interval = max(int(os.environ.get("RUN_INTERVAL", 10)), 10)
+    interval = max(int(os.environ.get("RUN_INTERVAL", 20)), 15)
     while True:
         try:
             run_cycle()

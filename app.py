@@ -4974,7 +4974,12 @@ def run_cycle(only_user=None):
                             errors.append(f"qalıq {st['id']}: {type(e).__name__} {str(e)[:80]}")
                 # eyni hesabdakı mağazalar bir-birinə rəqib sayılmır
                 own = [s['merchant_uuid'] for s in stores] + admin_uuids
-                smap = {s['id']: s for s in stores if store_active(s, today)}
+                # limit keçilib deaktiv olmuş mağazanın məhsulları saytda görünmür: oxunmur, "Xəta" yox, ayrıca status
+                paused_sids = [s['id'] for s in stores if store_limits(s['id']).get('paused')]
+                for ps in paused_sids:
+                    conn.execute("UPDATE products_v2 SET last_status=? WHERE store_id=?", ("Limit keçilib: deaktiv", ps))
+                conn.commit()
+                smap = {s['id']: s for s in stores if store_active(s, today) and s['id'] not in paused_sids}
                 todo = [p for p in conn.execute("SELECT * FROM products_v2 WHERE user_id=? AND active=1 ORDER BY (cost_price > 0) DESC, id", (u['id'],)).fetchall() if p['store_id'] in smap]
                 # səhifələr paralel oxunur (DB yazışı yalnız ardıcıl olaraq edilir)
                 def fetch(p):

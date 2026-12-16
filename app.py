@@ -4927,7 +4927,7 @@ def set_loop_status(text):
         print("Status yazılmadı:", e)
 
 def auto_loop():
-    interval = max(int(os.environ.get("RUN_INTERVAL", 20)), 15)
+    interval = max(int(os.environ.get("RUN_INTERVAL", 10)), 10)
     while True:
         try:
             run_cycle()

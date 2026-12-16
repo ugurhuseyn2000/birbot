@@ -3506,12 +3506,22 @@ def extend_client(cid):
         flash("Gün sayı 1 ilə 3650 arasında olmalıdır.")
         return redirect(url_for('index'))
     conn = get_db()
-    exp = (datetime.now() + timedelta(days=days)).strftime("%Y-%m-%d")
+    # gün mövcud bitmə tarixinin üstünə əlavə olunur (qalan günlər itmir); bitibsə bugündən sayılır
+    today_d = datetime.now().date()
+    cur = conn.execute("SELECT expires_at FROM users WHERE id=? AND role='client'", (cid,)).fetchone()
+    base = today_d
+    try:
+        cur_exp = datetime.strptime(str(cur['expires_at'])[:10], "%Y-%m-%d").date() if cur and cur['expires_at'] else None
+        if cur_exp and cur_exp > today_d:
+            base = cur_exp
+    except ValueError:
+        pass
+    exp = (base + timedelta(days=days)).strftime("%Y-%m-%d")
     conn.execute("UPDATE users SET is_active=1, expires_at=?, notified_2d=0 WHERE id=? AND role='client'", (exp, cid))
     conn.execute("UPDATE stores_v2 SET approved=1, expires_at=? WHERE user_id=?", (exp, cid))
     conn.commit()
     conn.close()
-    flash(f"Abunəlik +{days} gün uzadıldı!")
+    flash(f"Abunəlik +{days} gün əlavə olundu. Yeni bitmə: {exp}")
     return redirect(url_for('index'))
 
 @app.route('/delete-client/<int:cid>', methods=['POST'])

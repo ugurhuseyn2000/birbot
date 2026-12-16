@@ -4944,7 +4944,11 @@ def run_cycle(only_user=None):
                                         conn.rollback()
                                         e = e2
                                 if e is not None:
-                                    errors.append(f"məhsul kopyalama {st['id']}: {str(e)[:80]}")
+                                    if "timed out" in str(e).lower() or "timeout" in str(e).lower():
+                                        # Birmarket gec cavab verir: müvəqqəti haldır, xəta kimi göndərilmir, 2 dəqiqədən sonra yenidən cəhd olunur
+                                        set_loop_status(f"məhsul kopyalama {st['id']}: Birmarket cavab gecikir, sonra yenidən cəhd ediləcək")
+                                    else:
+                                        errors.append(f"məhsul kopyalama {st['id']}: {str(e)[:80]}")
                     if st['bearer_token'] and store_active(st, today) and not store_limits(st['id']).get('paused') and due(f"auto-{st['id']}", 60):
                         try:
                             auto_accept_store(st)

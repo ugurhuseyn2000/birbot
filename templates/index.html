@@ -179,37 +179,104 @@
 @keyframes tgIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.tg-form{animation:none}}
 </style>
+<style>
+.cl-row{width:100%;display:flex;align-items:center;gap:12px;padding:14px 14px;margin:0 0 10px;border-radius:14px;border:1px solid rgba(166,227,122,.22);background:linear-gradient(145deg,rgba(166,227,122,.06),rgba(122,214,190,.03));color:var(--text);text-align:left;cursor:pointer;transition:border-color .25s,transform .2s,box-shadow .3s;font:inherit}
+.cl-row:hover{border-color:rgba(166,227,122,.55);transform:translateY(-1px);box-shadow:0 10px 26px -14px rgba(166,227,122,.45)}
+.cl-main{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.cl-main b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cl-main small,.cl-side small{color:var(--muted);font-size:12px}
+.cl-side{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.cl-chev{width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);margin-left:2px}
+.cl-card{border-radius:16px;border:1px solid rgba(166,227,122,.3);background:linear-gradient(145deg,rgba(166,227,122,.07),rgba(122,214,190,.03));padding:16px;animation:clIn .35s ease both}
+.cl-top{margin-bottom:8px}
+.cl-title{margin:4px 0 14px;font-size:20px}
+.cl-info{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px}
+.cl-info div{padding:12px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.12);display:flex;flex-direction:column;gap:4px}
+.cl-info small{color:var(--muted);font-size:12px}
+.cl-ops{border-top:1px solid var(--line);padding-top:16px;display:flex;flex-direction:column;gap:12px}
+.cl-ops h4{margin:0;font-size:14px;color:var(--muted);font-weight:600;letter-spacing:.02em}
+.cl-extend{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.cl-extend span{color:var(--muted);font-size:13px}
+.cl-extend input{width:90px}
+.cl-btns{display:flex;gap:8px;flex-wrap:wrap}
+.log-filters{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px}
+.log-filters button{border-radius:999px;padding:7px 14px;border:1px solid var(--line);background:transparent;color:var(--muted);cursor:pointer;font:inherit;font-size:13px;transition:all .2s}
+.log-filters button.on{border-color:rgba(166,227,122,.6);color:#a6e37a;background:rgba(166,227,122,.1)}
+.pm-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:8px}
+.pm{padding:14px;border-radius:14px;border:1px solid rgba(166,227,122,.25);background:linear-gradient(145deg,rgba(166,227,122,.08),rgba(122,214,190,.03));display:flex;flex-direction:column;gap:4px}
+.pm small{color:var(--muted)}
+.pm span{color:#a6e37a;font-size:13px}
+.sub-h{font-size:15px;margin:18px 0 6px}
+.cl-card[hidden],#cl-list[hidden],tr[hidden]{display:none!important}
+.subnav{display:flex;flex-direction:column;gap:2px;padding:2px 0 8px 34px}
+.subnav[hidden]{display:none!important}
+.subnav a{font-size:13px;padding:7px 10px;border-radius:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.subnav a:hover{color:var(--text);background:rgba(166,227,122,.08)}
+@keyframes clIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.cl-card{animation:none}}
+</style>
 <section class="tab card" id="tab-clients">
  <h2>Müştəri hesabları</h2>
- <p class="muted">Müştərilər birbot.patrul.llc ünvanından özləri qeydiyyatdan keçir. Ödənişi bankda gördükdən sonra “Ödənişi təsdiqlə +30g” basın — müştəri və onun bütün mağazaları 30 gün aktiv olur, sonra avtomatik deaktiv olur.</p>
- <div class="scroll" data-live="clients">
- {% if clients %}<table class="stcards">
-  <thead><tr><th>Login</th><th>WhatsApp</th><th>Bitmə</th><th>Vəziyyət</th><th></th></tr></thead>
-  <tbody>
-  {% for c in clients %}<tr><td><b>{{ c['username'] }}</b></td><td data-label="WhatsApp">{{ c['whatsapp'] }}</td><td data-label="Bitmə">{{ c['expires_at'] or '—' }}</td>
-   <td data-label="Vəziyyət">{% if c['is_active'] %}<span class="badge ok">Aktiv</span>{% elif not c['expires_at'] %}<span class="badge wait">Yeni, gözləyir</span>{% elif c['expires_at'] < today %}<span class="badge bad">Abunəlik bitib</span>{% else %}<span class="badge bad">Bloklanıb</span>{% endif %}</td>
-   <td class="acts"><div style="display:flex;flex-direction:column;gap:10px;align-items:stretch">
-    <form method="POST" action="/extend-client/{{ c['id'] }}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
-     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-     <span class="muted" style="font-size:13px">Gün əlavə et:</span>
-     <input name="days" type="number" min="1" max="3650" step="1" value="30" required style="width:84px" aria-label="Gün sayı">
-     <button class="small" style="white-space:nowrap">+ Əlavə et</button>
-    </form>
-    <div class="actions" style="justify-content:flex-end">
-     <form method="POST" action="/toggle-client/{{ c['id'] }}"><button class="ghost small">{% if c['is_active'] %}Blokla{% else %}Aktivləşdir{% endif %}</button></form>
-     <form method="POST" action="/delete-client/{{ c['id'] }}" data-confirm="Müştəri və bütün məlumatları silinsin?"><button class="danger small">Sil</button></form>
-    </div>
+ <p class="muted">Müştərilər birbot.patrul.llc ünvanından özləri qeydiyyatdan keçir. Ödənişi bankda gördükdən sonra gün əlavə edin — müştəri və onun bütün mağazaları həmin müddət ərzində aktiv olur.</p>
+ <div id="cl-list" data-live="clients">
+ {% for c in clients %}<button type="button" class="cl-row" onclick="location.hash='client-{{ c['id'] }}'">
+  <span class="cl-main"><b>{{ c['username'] }}</b><small>{{ c['whatsapp'] or '' }}</small></span>
+  <span class="cl-side">{% if c['is_active'] %}<span class="badge ok">Aktiv</span>{% elif not c['expires_at'] %}<span class="badge wait">Yeni, gözləyir</span>{% elif c['expires_at'] < today %}<span class="badge bad">Abunəlik bitib</span>{% else %}<span class="badge bad">Bloklanıb</span>{% endif %}<small>{{ c['expires_at'] or '—' }}</small></span>
+  <span class="cl-chev"></span>
+ </button>{% else %}<div class="empty">Hələ müştəri yoxdur.</div>{% endfor %}
+ </div>
+ {% for c in clients %}<div class="cl-card" id="client-{{ c['id'] }}" data-cl="{{ c['id'] }}" data-name="{{ c['username'] }}" hidden>
+  <div class="cl-top"><button type="button" class="ghost small" onclick="location.hash='clients'">← Siyahıya qayıt</button></div>
+  <h3 class="cl-title">{{ c['username'] }}</h3>
+  <div class="cl-info">
+   <div><small>WhatsApp</small><b>{{ c['whatsapp'] or '—' }}</b></div>
+   <div><small>Bitmə tarixi</small><b>{{ c['expires_at'] or '—' }}</b></div>
+   <div><small>Vəziyyət</small><b>{% if c['is_active'] %}Aktiv{% elif not c['expires_at'] %}Yeni, gözləyir{% elif c['expires_at'] < today %}Abunəlik bitib{% else %}Bloklanıb{% endif %}</b></div>
+  </div>
+  <div class="cl-ops">
+   <h4>ƏMƏLİYYATLAR</h4>
+   <form method="POST" action="/extend-client/{{ c['id'] }}" class="cl-extend">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <span>Gün əlavə et</span>
+    <input name="days" type="number" min="1" max="3650" step="1" value="30" required aria-label="Gün sayı">
+    <button class="small" style="white-space:nowrap">+ Əlavə et</button>
+   </form>
+   <div class="cl-btns">
+    <form method="POST" action="/toggle-client/{{ c['id'] }}"><button class="ghost small">{% if c['is_active'] %}Blokla{% else %}Aktivləşdir{% endif %}</button></form>
+    <form method="POST" action="/delete-client/{{ c['id'] }}" data-confirm="Müştəri və bütün məlumatları silinsin?"><button class="danger small">Sil</button></form>
+   </div>
    <details class="tg-box"><summary class="tg-sum">🤖 <span>Telegram</span>{% if c['tg_chat_id'] %}<span class="tg-st on">● bot var</span>{% else %}<span class="tg-st">qoşulmayıb</span>{% endif %}<i class="tg-chev"></i></summary>
     <form method="POST" action="/client-telegram" class="tg-form">
+     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
      <input type="hidden" name="cid" value="{{ c['id'] }}">
      <input type="text" name="tg_token" placeholder="Bot tokeni (123456:ABC…)" autocomplete="off">
      <input type="text" name="tg_chat_id" placeholder="Chat ID" inputmode="numeric" value="{{ c['tg_chat_id'] or '' }}">
      <button>Saxla</button>
     </form>
-   </details></td></tr>{% endfor %}
-  </tbody>
- </table>{% else %}<div class="empty">Hələ müştəri yoxdur.</div>{% endif %}
+   </details>
+  </div>
+ </div>{% endfor %}
+</section>
+
+<section class="tab card" id="tab-logs">
+ <h2>Loglar</h2>
+ <p class="muted">Giriş və çıxış vaxtları, ödənişlər, bloklamalar və xətalar. Son 300 hadisə göstərilir.</p>
+ <h3 class="sub-h">Aylıq ödənişlər</h3>
+ {% if pay_months %}<div class="pm-grid">{% for m in pay_months %}<div class="pm"><small>{{ m['m'] }}</small><b>{{ m['n'] }} ödəniş</b><span>+{{ m['d'] }} gün</span></div>{% endfor %}</div>{% else %}<div class="empty">Hələ ödəniş qeydi yoxdur.</div>{% endif %}
+ <h3 class="sub-h">Hadisələr</h3>
+ <div class="log-filters" id="log-filters">
+  <button type="button" class="on" data-f="all">Hamısı</button>
+  <button type="button" data-f="giriş">Giriş</button>
+  <button type="button" data-f="çıxış">Çıxış</button>
+  <button type="button" data-f="ödəniş">Ödəniş</button>
+  <button type="button" data-f="bloklama">Bloklama</button>
+  <button type="button" data-f="xəta">Xəta</button>
  </div>
+ <div class="scroll" data-live="logs"><table class="stcards">
+  <thead><tr><th>Vaxt</th><th>Növ</th><th>Müştəri</th><th>Məlumat</th></tr></thead>
+  <tbody>
+  {% for l in logs %}<tr data-g="{{ 'giriş' if l['kind'].startswith('giriş') else l['kind'] }}" data-err="{{ 0 if l['ok'] else 1 }}"><td data-label="Vaxt">{{ l['at'].strftime('%d.%m.%Y %H:%M') if l['at'] else '—' }}</td><td data-label="Növ"><span class="badge {{ 'ok' if l['ok'] else 'bad' }}">{{ l['kind'] }}</span></td><td data-label="Müştəri">{{ l['client_name'] or '—' }}</td><td data-label="Məlumat">{{ l['message'] }}{% if l['days'] %} · +{{ l['days'] }} gün{% endif %}</td></tr>{% else %}<tr><td colspan="4" class="empty">Hələ hadisə yoxdur.</td></tr>{% endfor %}
+  </tbody></table></div>
 </section>
 
 <section class="tab" id="tab-settings">
@@ -267,7 +334,42 @@ function show(name){
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.id==='tab-'+name));
   document.querySelectorAll('#mainnav a[data-tab]').forEach(a=>a.classList.toggle('on',a.dataset.tab===name));
   store.set('tab',name);
+  const sub=document.getElementById('clsub');
+  if(sub) sub.hidden = name!=='clients';
 }
+function openClient(id){
+  const card=document.getElementById('client-'+id);
+  if(!card) return closeClients();
+  document.getElementById('cl-list').hidden=true;
+  document.querySelectorAll('.cl-card').forEach(c=>{c.hidden=(c!==card)});
+  card.scrollIntoView({block:'start'});
+}
+function closeClients(){
+  const l=document.getElementById('cl-list'); if(l) l.hidden=false;
+  document.querySelectorAll('.cl-card').forEach(c=>{c.hidden=true});
+}
+function buildClSub(){
+  const box=document.getElementById('clsub'); if(!box) return;
+  box.textContent='';
+  document.querySelectorAll('.cl-card[data-cl]').forEach(c=>{
+    const a=document.createElement('a');
+    a.href='#client-'+c.dataset.cl; a.textContent=c.dataset.name;
+    box.appendChild(a);
+  });
+}
+function applyLogF(){
+  const on=document.querySelector('#log-filters button.on');
+  const f=on?on.dataset.f:'all';
+  document.querySelectorAll('#tab-logs tbody tr[data-g]').forEach(r=>{
+    const ok=f==='all' || (f==='xəta' ? r.dataset.err==='1' : r.dataset.g===f);
+    r.hidden=!ok;
+  });
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('#log-filters button'); if(!b) return;
+  document.querySelectorAll('#log-filters button').forEach(x=>x.classList.toggle('on',x===b));
+  applyLogF();
+});
 function fromHash(){
   const h=(location.hash||'').slice(1);
   // məhsul sətri (#prow123) — məhsullar tabında qalır və həmin sətrə qayıdır
@@ -278,10 +380,15 @@ function fromHash(){
     if(row) row.scrollIntoView({block:'center'});
     return;
   }
+  const cm=h.match(/^client-(\d+)$/);
+  if(cm){ show('clients'); openClient(cm[1]); return; }
+  if(h==='clients'){ show('clients'); closeClients(); return; }
   show(h||store.get('tab')||'dashboard');
 }
 window.addEventListener('hashchange',fromHash);
+buildClSub();
 fromHash();
+applyLogF();
 
 function plreset(){document.getElementById('plook').hidden=true;document.getElementById('pfields').hidden=true;window.plData=null;const al=document.getElementById('altlim');if(al){al.hidden=true;al.textContent='';}}
 function addBcIn(list,val){const w=document.createElement('div');w.style.cssText='display:flex;gap:6px;align-items:center';const i=document.createElement('input');i.name='barcode';i.inputMode='numeric';i.placeholder='Barkod (Štrixkod)';i.style.flex='1';if(val)i.value=val;const x=document.createElement('button');x.type='button';x.className='ghost small';x.textContent='✕';x.title='Sil';x.onclick=()=>w.remove();w.append(i,x);list.appendChild(w);}
@@ -771,6 +878,7 @@ setInterval(async()=>{
       if(fresh && !busy && !(dirty && el.dataset.live==='products')) el.innerHTML=fresh.innerHTML;
     });
     filter(); if(window.applyCount) window.applyCount();
+    buildClSub(); applyLogF();
   }catch(e){}
 },30000);
 </script>

@@ -125,6 +125,8 @@ def init_db():
     conn.execute("CREATE TABLE IF NOT EXISTS barcode_costs (user_id INTEGER NOT NULL, barcode TEXT NOT NULL, cost REAL NOT NULL, PRIMARY KEY (user_id, barcode))")
     conn.execute("CREATE TABLE IF NOT EXISTS product_barcodes (user_id INTEGER NOT NULL, product_code TEXT NOT NULL, barcode TEXT NOT NULL, PRIMARY KEY (user_id, barcode))")
     conn.execute("CREATE TABLE IF NOT EXISTS price_history (id SERIAL PRIMARY KEY, product_id INTEGER NOT NULL, price REAL, competitor REAL, at TIMESTAMP DEFAULT NOW())")
+    conn.execute("CREATE TABLE IF NOT EXISTS activity_log (id SERIAL PRIMARY KEY, at TIMESTAMP DEFAULT NOW(), kind TEXT NOT NULL, client_id INTEGER, client_name TEXT DEFAULT '', days INTEGER DEFAULT 0, message TEXT DEFAULT '', ok INTEGER DEFAULT 1)")
+    conn.execute("CREATE INDEX IF NOT EXISTS al_at ON activity_log(at)")
     if not _has_index(conn, "ph_prod"):
         conn.execute("CREATE INDEX IF NOT EXISTS ph_prod ON price_history(product_id, at)")
     for idx, ddl in [
@@ -905,6 +907,21 @@ login_attempts = {}  # IP -> son cəhdlərin vaxtı
 
 SEC_SENT = {}  # (ip, səbəb) -> son göndərilmə vaxtı
 
+def log_event(kind, message="", client_id=None, days=0, ok=1):
+    """Admin tarixçəsi: giriş/çıxış, ödəniş, bloklama, xəta. Xəta olsa belə əsas axını pozmur."""
+    try:
+        conn = get_db()
+        cname = ""
+        if client_id:
+            r = conn.execute("SELECT username FROM users WHERE id=?", (client_id,)).fetchone()
+            cname = r['username'] if r else ""
+        conn.execute("INSERT INTO activity_log (kind, client_id, client_name, days, message, ok) VALUES (?, ?, ?, ?, ?, ?)",
+                     (kind, client_id, cname, int(days or 0), str(message)[:500], 1 if ok else 0))
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        print("Log yazılmadı:", e)
+
 def security_alert(reason):
     """Şübhəli fəaliyyət: admin Telegram-a dərhal bildiriş (eyni IP+səbəb üçün 30 dəqiqədə bir dəfə)."""
     try:
@@ -1013,9 +1030,12 @@ def login():
             session.clear()
             session['user_id'] = uid
             session.permanent = True
+            log_event('giriş', f"{name} daxil oldu", uid)
         else:
+            log_event('giriş xətası', f"{name}: {message}", ok=0)
             flash(message)
     elif not u:
+        log_event('giriş xətası', f"{name}: yanlış login və ya şifrə", ok=0)
         flash("Login və ya şifrə yanlışdır!")
     elif is_admin_dom and u['role'] != 'admin':
         flash("Bu ünvan yalnız Admin üçündür!")
@@ -1027,6 +1047,7 @@ def login():
         session.clear()
         session['user_id'] = u['id']
         session.permanent = True
+        log_event('giriş', f"{name} daxil oldu", u['id'])
     return redirect(url_for('index'))
 
 @app.context_processor
@@ -1142,6 +1163,9 @@ def whatsapp_link(client, site_name):
 
 @app.route('/logout')
 def logout():
+    uid = session.get('user_id')
+    if uid:
+        log_event('çıxış', 'Sistemdən çıxdı', uid)
     session.clear()
     return redirect(url_for('index'))
 
@@ -1244,7 +1268,13 @@ def index():
             sc["err"] += 1
         else:
             sc["wait"] += 1  # rəqib tapılmadı, mağaza siyahıda yoxdur və s. — xəta deyil
-    return render_template("index.html", status_counts=sc, store_requests=store_requests, today=datetime.now().strftime("%Y-%m-%d"), days_left=days_left, loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, cat_count=cat_count, cat_up=get_setting("cat_upload_at", ""), cat_up_n=get_setting("cat_upload_n", ""), c1_up=get_setting("c1_upload_at", ""), c1_db_n=_barcode_cost_count(session["user_id"]), c1_up_n=get_setting("c1_upload_n", ""), c1_msg=get_setting("c1_msg", ""), site_name=sn, admin_email=get_setting("admin_email"), has_smtp=bool(get_setting("smtp_pass")), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
+    logs, pay_months = [], []
+    if user['role'] == 'admin':
+        lc = get_db()
+        logs = lc.execute("SELECT * FROM activity_log ORDER BY at DESC LIMIT 300").fetchall()
+        pay_months = lc.execute("SELECT to_char(at,'YYYY-MM') AS m, COUNT(*) AS n, COALESCE(SUM(days),0) AS d FROM activity_log WHERE kind='ödəniş' GROUP BY m ORDER BY m DESC LIMIT 24").fetchall()
+        lc.close()
+    return render_template("index.html", status_counts=sc, store_requests=store_requests, today=datetime.now().strftime("%Y-%m-%d"), days_left=days_left, loop_status=get_setting("loop_status", "hələ başlamayıb"), auto_on=os.environ.get("AUTO_RUN", "1") != "0", expiring=expiring, user=user, stores=stores, products=products, clients=clients, logs=logs, pay_months=pay_months, cat_count=cat_count, cat_up=get_setting("cat_upload_at", ""), cat_up_n=get_setting("cat_upload_n", ""), c1_up=get_setting("c1_upload_at", ""), c1_db_n=_barcode_cost_count(session["user_id"]), c1_up_n=get_setting("c1_upload_n", ""), c1_msg=get_setting("c1_msg", ""), site_name=sn, admin_email=get_setting("admin_email"), has_smtp=bool(get_setting("smtp_pass")), tariff_status=get_setting("tariff_status", "hələ yoxlanmayıb"), is_admin_domain=is_admin_dom)
 
 # Sifarişlər yalnız oxunur və bazada saxlanılmır (alıcı məlumatları toplanmır)
 NEW_ORDER_STATES = ["PARTNER_CONFIRMATION", "CLARIFICATION_WITH_CUSTOMER", "CUSTOMER_CLARIFICATION_OBTAINED"]
@@ -3479,20 +3509,26 @@ def store_active(st, today):
 def toggle_client(cid):
     conn = get_db()
     u = conn.execute("SELECT is_active, expires_at FROM users WHERE id=? AND role='client'", (cid,)).fetchone()
+    act = None
     if u:
         if u['is_active']:
             conn.execute("UPDATE users SET is_active=0 WHERE id=?", (cid,))
             flash("Müştəri bloklandı.")
+            act = ("bloklama", "Müştəri bloklandı")
         elif not u['expires_at'] or u['expires_at'] < today_str():
             exp = (datetime.now() + timedelta(days=30)).strftime("%Y-%m-%d")
             conn.execute("UPDATE users SET is_active=1, expires_at=?, notified_2d=0 WHERE id=?", (exp, cid))
             flash(f"Müştəri aktivləşdirildi, abunəlik {exp} tarixinədək.")
+            act = ("aktivləşdirmə", f"Aktivləşdirildi, bitmə {exp}")
         else:
             conn.execute("UPDATE users SET is_active=1 WHERE id=?", (cid,))
             flash("Müştəri aktivləşdirildi.")
+            act = ("aktivləşdirmə", "Müştəri aktivləşdirildi")
         conn.commit()
     conn.close()
-    return redirect(url_for('index'))
+    if act:
+        log_event(act[0], act[1], cid)
+    return redirect(url_for('index') + f'#client-{cid}')
 
 @app.route('/extend-client/<int:cid>', methods=['POST'])
 @admin_required
@@ -3522,11 +3558,13 @@ def extend_client(cid):
     conn.commit()
     conn.close()
     flash(f"Abunəlik +{days} gün əlavə olundu. Yeni bitmə: {exp}")
-    return redirect(url_for('index'))
+    log_event('ödəniş', f"Ödəniş təsdiqləndi, yeni bitmə {exp}", cid, days=days)
+    return redirect(url_for('index') + f'#client-{cid}')
 
 @app.route('/delete-client/<int:cid>', methods=['POST'])
 @admin_required
 def delete_client(cid):
+    log_event('silmə', 'Müştəri və bütün məlumatları silindi', cid)
     conn = get_db()
     conn.execute("DELETE FROM products_v2 WHERE user_id=?", (cid,))
     conn.execute("DELETE FROM stores_v2 WHERE user_id=?", (cid,))
@@ -4950,6 +4988,8 @@ def set_loop_status(text):
     except Exception as e:
         print("Status yazılmadı:", e)
 
+_LOOP_ERR_T = [0.0]
+
 def auto_loop():
     interval = max(int(os.environ.get("RUN_INTERVAL", 10)), 10)
     while True:
@@ -4957,6 +4997,9 @@ def auto_loop():
             run_cycle()
         except Exception as e:
             set_loop_status(f"dövr xətası: {e}"[:300])
+            if time.time() - _LOOP_ERR_T[0] > 300:  # eyni xəta hər 10 saniyədə loga düşməsin
+                _LOOP_ERR_T[0] = time.time()
+                log_event('xəta', f"Qiymət dövrü xətası: {e}"[:300], ok=0)
         try:
             save_settings_values({"loop_heartbeat": str(time.time())})
         except Exception:

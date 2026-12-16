@@ -104,6 +104,11 @@
  .form-note.ok{background:rgba(61,220,132,.14);border:1px solid rgba(61,220,132,.5);color:var(--accent)}
  .form-note.err{background:rgba(255,95,95,.12);border:1px solid rgba(255,95,95,.5);color:#ff8f8f}
  .form-note.wait{background:transparent;border:1px solid var(--line);color:var(--muted)}
+ .done{text-align:center;padding:26px 8px 14px}
+ .done-ic{width:86px;height:86px;margin:0 auto 18px;border-radius:50%;background:rgba(61,220,132,.14);display:flex;align-items:center;justify-content:center}
+ .done-ic span{width:58px;height:58px;border-radius:50%;background:#2fbf71;display:flex;align-items:center;justify-content:center}
+ .done h3{margin:0 0 10px;font-size:22px}
+ .done p{margin:0;font-size:14px;line-height:1.6}
 
  @media (max-width:600px){
   .lamp-stage{height:500px}
@@ -157,6 +162,13 @@
     note.textContent=text;
     note.hidden=false;
   }
+  // uğurlu göndərmədən sonra təşəkkür ekranı, 3 saniyə sonra ana səhifəyə qayıdır
+  function showSuccess(text){
+    const box=panel.querySelector('.card');
+    box.innerHTML='<div class="done"><div class="done-ic"><span><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div><h3></h3><p class="muted">Əlaqə nömrənizə və ya e-poçtunuza ən qısa müddətdə cavab veriləcək. 3 saniyə sonra ana səhifəyə qayıdırsınız…</p></div>';
+    box.querySelector('h3').textContent=text;
+    setTimeout(function(){ location.href='/'; },3000);
+  }
   f.addEventListener('submit',async function(e){
     e.preventDefault();
     btn.disabled=true;
@@ -165,8 +177,8 @@
       const r=await fetch('/contact',{method:'POST',credentials:'same-origin',headers:{'X-Requested-With':'fetch'},body:new FormData(f)});
       const j=await r.json().catch(()=>({ok:false,msg:'Cavab oxunmadı'}));
       if(j.ok){
-        show('ok',j.msg||'Müraciətiniz uğurla göndərildi');
-        f.reset();
+        showSuccess(j.msg||'Müraciətiniz uğurla göndərildi');
+        return;
       }else{
         show('err',j.msg||'Göndərilmədi, yenidən cəhd edin');
       }

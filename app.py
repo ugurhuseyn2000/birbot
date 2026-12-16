@@ -4824,7 +4824,7 @@ def token_expiry(token):
         return None
 
 def heal_store_tokens():
-    """Tokenin bitməsinə 20 dəqiqə qalanda (və ya JWT deyilsə 401 gələndə) mağaza yenidən daxil olur."""
+    """Tokenin bitməsinə 3 saat qalanda (və ya JWT deyilsə 401 gələndə) mağaza yenidən daxil olur."""
     today = datetime.now().strftime("%Y-%m-%d")
     conn = get_db()
     try:
@@ -4836,7 +4836,7 @@ def heal_store_tokens():
             _, _, oerr = fetch_orders(st, PICKUP_STATES, 1, per_page=1)  # sifariş API-si
             _, cerr = fetch_bm_chats(st)  # söhbət API-si (mp-chat) ayrıca yoxlanır
             bad = any(code in f"{oerr or ''} {cerr or ''}" for code in ("401", "403"))
-            expiring = bool(exp) and exp - time.time() <= 1200
+            expiring = bool(exp) and exp - time.time() <= 3 * 3600
             if not bad and not expiring:
                 continue
             pwd = dec(st['bm_password'])
@@ -4854,9 +4854,8 @@ def heal_store_tokens():
         conn.close()
 
 def token_task():
-    """Hər 15 dəqiqədə bir, saatın başından fərqli dəqiqələrdə (7, 22, 37, 52) işləyir ki, dəqiqə başı yük düşməsin."""
-    if (datetime.utcnow() + timedelta(hours=4)).minute % 15 == 7:
-        heal_store_tokens()
+    """Hər 2 saatda bir yoxlayır (token tez-tez bitmir)."""
+    heal_store_tokens()
 
 def prune_history():
     """90 gündən köhnə qiymət tarixçəsini silir (cədvəl sonsuz böyüməsin)."""
@@ -4882,7 +4881,7 @@ def run_cycle(only_user=None):
         tasks.append(("limit ilk", 300, lambda: refresh_limits(only_missing=True)))
         tasks.append(("limit canlı", 600, lambda: refresh_limits(only_missing=False)))  # hər 10 dəqiqədə: limit doluraq deaktiv olsun
         tasks.append(("tarix təmizlənməsi", 24 * 3600, prune_history))
-        tasks.append(("token yoxlama", 300, token_task))
+        tasks.append(("token yoxlama", 7200, token_task))
         tasks.append(("rədd siyahısı sıfırlanır", 3600, lambda: rejected_passwords.clear()))  # müvəqqəti xətalar üçün yenidən cəhd
         for title, every, task in tasks:
             if due(title, every):

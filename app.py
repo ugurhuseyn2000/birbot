@@ -3945,6 +3945,8 @@ def resync_stores():
             conn.commit()  # token yazısı dərhal commit olunur (kilid qalmasın)
             save_synced_items(conn, st['user_id'], st['id'], res["items"])
         else:
+            if "HTTP 429" in res['msg']:
+                continue  # müvəqqəti Birmarket limiti: son uğurlu status saxlanılır, xəta yazılmır
             msg = f"Mağazaya giriş xətası: {res['msg']}"
             if "HTTP 400" in res['msg'] or "HTTP 401" in res['msg']:
                 rejected_passwords.add((st['id'], st['bm_password']))

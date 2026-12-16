@@ -3976,6 +3976,9 @@ def process_product(conn, p, st, own, info=None):
     if p['cost_price'] <= 0:
         save(cp, "Maya daxil edin")
         return 0
+    if info.get("error") and not lcomp:
+        # səhifə oxunmayıb: boş rəqib siyahısı "rəqib yoxdur" sayılmır, əvvəlki düzgün status və qiymət qalır
+        return 0
     if floor <= 0:
         save(cp, "Yoxlanılır" if lcomp else note)  # maya var, alt limit hələ hesablanmayıb
         return 0

@@ -552,7 +552,12 @@ def find_offer(s, token, uuid, offer_id):
 def num(v):
     return f"{float(v):.2f}".rstrip("0").rstrip(".")
 
+BAD_TOKEN_UNTIL = {}  # token -> vaxt: 401/403 alan token 15 dəqiqə ərzində yenidən sorğulanmır (yavaşlığın qarşısı)
+
 def umico_get(s, token, path, query):
+    now = time.time()
+    if BAD_TOKEN_UNTIL.get(token, 0) > now:
+        raise RuntimeError(f"{path} sorğusu HTTP 401 (token köhnəlib, yenilənməsi gözlənilir)")
     raw = json.dumps({"prefix": "bbu/v1", "path": path, "query": query}, separators=(',', ':'))
     pad = lambda: ''.join(random.choices(string.ascii_letters + string.digits, k=3))
     t = pad() + base64.b64encode(raw.encode()).decode() + pad()
@@ -565,8 +570,11 @@ def umico_get(s, token, path, query):
         "Content-Type": "application/json",
         "Referer": "https://business.umico.az/account/products/my"
     })
+    if r.status_code in (401, 403):
+        BAD_TOKEN_UNTIL[token] = now + 900
     if r.status_code != 200:
         raise RuntimeError(f"{path} sorğusu HTTP {r.status_code}")
+    BAD_TOKEN_UNTIL.pop(token, None)
     return r.json()
 
 def parse_products(od, uuid):

@@ -207,15 +207,39 @@
 .pm small{color:var(--muted)}
 .pm span{color:#a6e37a;font-size:13px}
 .sub-h{font-size:15px;margin:18px 0 6px}
-.cl-card[hidden],#cl-list[hidden],tr[hidden]{display:none!important}
+.cl-card[hidden],#cl-list[hidden],tr[hidden],.cl-row[hidden]{display:none!important}
+.cl-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0 14px}
+.cl-filters input{flex:1 1 220px;min-width:0}
+.cl-filters select{flex:1 1 150px;min-width:0}
+.cl-count{flex-basis:100%;font-size:13px}
+@media (min-width:700px){.cl-count{flex-basis:auto;margin-left:auto}}
 @keyframes clIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.cl-card{animation:none}}
 </style>
 <section class="tab card" id="tab-clients">
  <h2>Müştəri hesabları</h2>
  <p class="muted">Müştərilər birbot.patrul.llc ünvanından özləri qeydiyyatdan keçir. Ödənişi bankda gördükdən sonra gün əlavə edin — müştəri və onun bütün mağazaları həmin müddət ərzində aktiv olur.</p>
+ <div class="cl-filters">
+  <input type="search" id="cl-q" placeholder="Login və ya WhatsApp axtar" autocomplete="off" aria-label="Axtar">
+  <select id="cl-st" aria-label="Status">
+   <option value="">Bütün statuslar</option>
+   <option value="aktiv">Aktiv</option>
+   <option value="blok">Bloklanıb</option>
+   <option value="yeni">Yeni, gözləyir</option>
+   <option value="bitib">Abunəlik bitib</option>
+  </select>
+  <select id="cl-exp" aria-label="Bitmə tarixi">
+   <option value="">Bütün tarixlər</option>
+   <option value="bitib">Bitib</option>
+   <option value="7">7 gün ərzində bitir</option>
+   <option value="30">30 gün ərzində bitir</option>
+   <option value="later">30 gündən sonra</option>
+   <option value="none">Tarixi yoxdur</option>
+  </select>
+  <span class="muted cl-count" id="cl-count"></span>
+ </div>
  <div id="cl-list" data-live="clients">
- {% for c in clients %}<button type="button" class="cl-row" onclick="location.hash='client-{{ c['id'] }}'">
+ {% for c in clients %}{% set st = 'aktiv' if c['is_active'] else ('yeni' if not c['expires_at'] else ('bitib' if c['expires_at'] < today else 'blok')) %}<button type="button" class="cl-row" data-login="{{ c['username']|lower }}" data-wa="{{ c['whatsapp'] or '' }}" data-st="{{ st }}" data-exp="{{ c['expires_at'] or '' }}" onclick="location.hash='client-{{ c['id'] }}'">
   <span class="cl-main"><b>{{ c['username'] }}</b><small>{{ c['whatsapp'] or '' }}</small></span>
   <span class="cl-side">{% if c['is_active'] %}<span class="badge ok">Aktiv</span>{% elif not c['expires_at'] %}<span class="badge wait">Yeni, gözləyir</span>{% elif c['expires_at'] < today %}<span class="badge bad">Abunəlik bitib</span>{% else %}<span class="badge bad">Bloklanıb</span>{% endif %}<small>{{ c['expires_at'] or '—' }}</small></span>
   <span class="cl-chev"></span>
@@ -342,6 +366,37 @@ function closeClients(){
   const l=document.getElementById('cl-list'); if(l) l.hidden=false;
   document.querySelectorAll('.cl-card').forEach(c=>{c.hidden=true});
 }
+function applyClF(){
+  const q=(document.getElementById('cl-q')?.value||'').trim().toLowerCase();
+  const st=document.getElementById('cl-st')?.value||'';
+  const ex=document.getElementById('cl-exp')?.value||'';
+  const today=new Date(); today.setHours(0,0,0,0);
+  let shown=0,total=0;
+  document.querySelectorAll('#cl-list .cl-row').forEach(r=>{
+    total++;
+    let ok=true;
+    if(q && !(r.dataset.login.includes(q) || (r.dataset.wa||'').toLowerCase().includes(q))) ok=false;
+    if(st && r.dataset.st!==st) ok=false;
+    if(ex){
+      const e=r.dataset.exp;
+      if(ex==='none') ok = ok && !e;
+      else if(!e) ok=false;
+      else{
+        const diff=Math.round((new Date(e+'T00:00:00')-today)/86400000);
+        if(ex==='bitib') ok = ok && diff<0;
+        else if(ex==='7') ok = ok && diff>=0 && diff<=7;
+        else if(ex==='30') ok = ok && diff>=0 && diff<=30;
+        else if(ex==='later') ok = ok && diff>30;
+      }
+    }
+    r.hidden=!ok;
+    if(ok) shown++;
+  });
+  const c=document.getElementById('cl-count');
+  if(c) c.textContent = (q||st||ex) ? shown+' / '+total+' müştəri' : total+' müştəri';
+}
+document.addEventListener('input',e=>{ if(e.target.id==='cl-q') applyClF(); });
+document.addEventListener('change',e=>{ if(e.target.id==='cl-st'||e.target.id==='cl-exp') applyClF(); });
 function applyLogF(){
   const on=document.querySelector('#log-filters button.on');
   const f=on?on.dataset.f:'all';
@@ -373,6 +428,7 @@ function fromHash(){
 window.addEventListener('hashchange',fromHash);
 fromHash();
 applyLogF();
+applyClF();
 
 function plreset(){document.getElementById('plook').hidden=true;document.getElementById('pfields').hidden=true;window.plData=null;const al=document.getElementById('altlim');if(al){al.hidden=true;al.textContent='';}}
 function addBcIn(list,val){const w=document.createElement('div');w.style.cssText='display:flex;gap:6px;align-items:center';const i=document.createElement('input');i.name='barcode';i.inputMode='numeric';i.placeholder='Barkod (Štrixkod)';i.style.flex='1';if(val)i.value=val;const x=document.createElement('button');x.type='button';x.className='ghost small';x.textContent='✕';x.title='Sil';x.onclick=()=>w.remove();w.append(i,x);list.appendChild(w);}
@@ -862,7 +918,7 @@ setInterval(async()=>{
       if(fresh && !busy && !(dirty && el.dataset.live==='products')) el.innerHTML=fresh.innerHTML;
     });
     filter(); if(window.applyCount) window.applyCount();
-    applyLogF();
+    applyLogF(); applyClF();
   }catch(e){}
 },30000);
 </script>

@@ -468,7 +468,17 @@ def login_and_sync_birmarket(bm_login, bm_password):
         "Referer": "https://business.umico.az/"
     }
     try:
-        r = s.post("https://bbu.umico.az/api/v1/auth/sign-in", json={"username": bm_login, "password": bm_password}, headers={**headers, "Authorization": "Bearer null", "Accept-Language": "az", "Content-Language": "az", "Referer": "https://business.umico.az/sign-in"}, timeout=15)
+        sign_in_headers = {**headers, "Authorization": "Bearer null", "Accept-Language": "az", "Content-Language": "az", "Referer": "https://business.umico.az/sign-in"}
+        for attempt in range(4):
+            r = s.post("https://bbu.umico.az/api/v1/auth/sign-in", json={"username": bm_login, "password": bm_password}, headers=sign_in_headers, timeout=15)
+            if r.status_code not in (429, 503) or attempt == 3:
+                break
+            # müvəqqəti limit: qısa gözləyib yenidən cəhd (Retry-After varsa ona görə, yoxdursa artan fasilə)
+            try:
+                wait = float(r.headers.get("Retry-After", ""))
+            except ValueError:
+                wait = 2.5 * (attempt + 1)
+            time.sleep(min(max(wait, 1.5), 8))
         if r.status_code not in (200, 201):
             res["msg"] = f"Giriş rədd edildi (HTTP {r.status_code}){umico_reason(r, bm_password)}"
             return res

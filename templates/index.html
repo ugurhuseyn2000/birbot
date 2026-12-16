@@ -295,25 +295,6 @@
    </details>
   </div>
  </div>{% endfor %}
-<div class="card logs-all"><details id="logs-all"><summary class="logs-sum"><span>Bütün loglar</span><small>giriş, ödəniş, bloklama, xəta</small></summary>
- <p class="muted">Giriş və çıxış vaxtları, ödənişlər, bloklamalar və xətalar. Son 300 hadisə göstərilir.</p>
- <h3 class="sub-h">Aylıq ödənişlər</h3>
- {% if pay_months %}<div class="pm-grid">{% for m in pay_months %}<div class="pm"><small>{{ m['m'] }}</small><b>{{ m['n'] }} ödəniş</b><span>+{{ m['d'] }} gün</span></div>{% endfor %}</div>{% else %}<div class="empty">Hələ ödəniş qeydi yoxdur.</div>{% endif %}
- <h3 class="sub-h">Hadisələr</h3>
- <div class="log-filters" id="log-filters">
-  <button type="button" class="on" data-f="all">Hamısı</button>
-  <button type="button" data-f="giriş">Giriş</button>
-  <button type="button" data-f="çıxış">Çıxış</button>
-  <button type="button" data-f="ödəniş">Ödəniş</button>
-  <button type="button" data-f="bloklama">Bloklama</button>
-  <button type="button" data-f="xəta">Xəta</button>
- </div>
- <div class="scroll" data-live="logs"><table class="stcards">
-  <thead><tr><th>Vaxt</th><th>Növ</th><th>Müştəri</th><th>Məlumat</th></tr></thead>
-  <tbody>
-  {% for l in logs %}<tr data-g="{{ 'giriş' if l['kind'].startswith('giriş') else l['kind'] }}" data-err="{{ 0 if l['ok'] else 1 }}"><td data-label="Vaxt">{{ l['at'].strftime('%d.%m.%Y %H:%M') if l['at'] else '—' }}</td><td data-label="Növ"><span class="badge {{ 'ok' if l['ok'] else 'bad' }}">{{ l['kind'] }}</span></td><td data-label="Müştəri">{{ l['client_name'] or '—' }}</td><td data-label="Məlumat">{{ l['message'] }}{% if l['days'] %} · +{{ l['days'] }} gün{% endif %}</td></tr>{% else %}<tr><td colspan="4" class="empty">Hələ hadisə yoxdur.</td></tr>{% endfor %}
-  </tbody></table></div>
-</details></div>
 </section>
 
 <section class="tab" id="tab-settings">

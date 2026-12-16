@@ -944,7 +944,11 @@ def birmarket_login(bm_login, bm_password):
     """Müştəri girişi: şifrəni Birmarket yoxlayır. (user_id, mesaj) qaytarır."""
     res = login_and_sync_birmarket(bm_login, bm_password)
     if not res["ok"]:
-        return None, f"Birmarket girişi alınmadı: {res['msg']}"
+        raw = str(res.get("msg") or "")
+        print("Birmarket giriş xətası:", raw[:300])
+        if "429" in raw or "rate" in raw.lower():
+            return None, "Birmarket hazırda çox sorğu qəbul edir. Bir neçə dəqiqə sonra yenidən cəhd edin."
+        return None, f"Birmarket girişi alınmadı: {raw}"
     conn = get_db()
     try:
         owner = find_store_owner(conn, bm_login, res["uuid"])

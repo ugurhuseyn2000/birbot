@@ -17,7 +17,7 @@
   <a href="/suppliers" data-tab="suppliers" class="{% if active=='suppliers' %}on{% endif %}"><i>🏭</i><span>Tədarükçülər</span></a>
   <a href="/reports" data-tab="reports" class="{% if active=='reports' %}on{% endif %}"><i>▥</i><span>Hesabat</span></a>
   <a href="/#stores" data-tab="stores"><i>⌂</i><span>Mağazalar</span></a>
-  {% if nav_user and nav_user['role']=='admin' %}<div class="navgrp"><a href="/#clients" data-tab="clients"><i>☺</i><span>Müştərilər</span></a><div class="subnav" id="clsub" hidden></div></div><a href="/#logs" data-tab="logs"><i>📜</i><span>Loglar</span></a><a href="/#settings" data-tab="settings"><i>⚙</i><span>Ayarlar</span></a>{% endif %}
+  {% if nav_user and nav_user['role']=='admin' %}<a href="/#clients" data-tab="clients"><i>☺</i><span>Müştərilər</span></a><a href="/#logs" data-tab="logs"><i>📜</i><span>Loglar</span></a><a href="/#settings" data-tab="settings"><i>⚙</i><span>Ayarlar</span></a>{% endif %}
  </nav>
  <div class="foot">
   <div class="fbar">

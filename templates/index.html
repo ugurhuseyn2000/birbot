@@ -208,10 +208,6 @@
 .pm span{color:#a6e37a;font-size:13px}
 .sub-h{font-size:15px;margin:18px 0 6px}
 .cl-card[hidden],#cl-list[hidden],tr[hidden]{display:none!important}
-.subnav{display:flex;flex-direction:column;gap:2px;padding:2px 0 8px 34px}
-.subnav[hidden]{display:none!important}
-.subnav a{font-size:13px;padding:7px 10px;border-radius:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.subnav a:hover{color:var(--text);background:rgba(166,227,122,.08)}
 @keyframes clIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.cl-card{animation:none}}
 </style>
@@ -334,8 +330,6 @@ function show(name){
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.id==='tab-'+name));
   document.querySelectorAll('#mainnav a[data-tab]').forEach(a=>a.classList.toggle('on',a.dataset.tab===name));
   store.set('tab',name);
-  const sub=document.getElementById('clsub');
-  if(sub) sub.hidden = name!=='clients';
 }
 function openClient(id){
   const card=document.getElementById('client-'+id);
@@ -347,15 +341,6 @@ function openClient(id){
 function closeClients(){
   const l=document.getElementById('cl-list'); if(l) l.hidden=false;
   document.querySelectorAll('.cl-card').forEach(c=>{c.hidden=true});
-}
-function buildClSub(){
-  const box=document.getElementById('clsub'); if(!box) return;
-  box.textContent='';
-  document.querySelectorAll('.cl-card[data-cl]').forEach(c=>{
-    const a=document.createElement('a');
-    a.href='#client-'+c.dataset.cl; a.textContent=c.dataset.name;
-    box.appendChild(a);
-  });
 }
 function applyLogF(){
   const on=document.querySelector('#log-filters button.on');
@@ -386,7 +371,6 @@ function fromHash(){
   show(h||store.get('tab')||'dashboard');
 }
 window.addEventListener('hashchange',fromHash);
-buildClSub();
 fromHash();
 applyLogF();
 
@@ -878,7 +862,7 @@ setInterval(async()=>{
       if(fresh && !busy && !(dirty && el.dataset.live==='products')) el.innerHTML=fresh.innerHTML;
     });
     filter(); if(window.applyCount) window.applyCount();
-    buildClSub(); applyLogF();
+    applyLogF();
   }catch(e){}
 },30000);
 </script>

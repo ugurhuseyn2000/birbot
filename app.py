@@ -127,6 +127,7 @@ def init_db():
     conn.execute("CREATE TABLE IF NOT EXISTS price_history (id SERIAL PRIMARY KEY, product_id INTEGER NOT NULL, price REAL, competitor REAL, at TIMESTAMP DEFAULT NOW())")
     conn.execute("CREATE TABLE IF NOT EXISTS activity_log (id SERIAL PRIMARY KEY, at TIMESTAMP DEFAULT NOW(), kind TEXT NOT NULL, client_id INTEGER, client_name TEXT DEFAULT '', days INTEGER DEFAULT 0, message TEXT DEFAULT '', ok INTEGER DEFAULT 1)")
     conn.execute("CREATE INDEX IF NOT EXISTS al_at ON activity_log(at)")
+    conn.execute("CREATE TABLE IF NOT EXISTS product_backup (user_id INTEGER NOT NULL, merchant_uuid TEXT NOT NULL, offer_id TEXT NOT NULL, data TEXT NOT NULL, saved_at TIMESTAMP DEFAULT NOW(), PRIMARY KEY (user_id, merchant_uuid, offer_id))")
     if not _has_index(conn, "ph_prod"):
         conn.execute("CREATE INDEX IF NOT EXISTS ph_prod ON price_history(product_id, at)")
     for idx, ddl in [
@@ -3607,6 +3608,12 @@ def save_synced_items(conn, uid, sid, items, merchant_uuid=None):
             bc = it.get("barcode") or bc
             conn.execute("INSERT INTO products_v2 (user_id, store_id, offer_id, product_url, name, sub_category, length_cm, width_cm, height_cm, weight_kg, current_price, max_months, cost_price, margin_val, margin_type, last_status, barcode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (uid, sid, it["offer_id"], purl, it["name"], it["sub_category"], it["l"], it["w"], it["h"], kg, it["price"], it["months"], cost, mval, mtype, "Yoxlanılır" if cost > 0 else "Maya daxil edin", bc))
+            if merchant_uuid:
+                bk = conn.execute("SELECT data FROM product_backup WHERE user_id=? AND merchant_uuid=? AND offer_id=?", (uid, merchant_uuid, it["offer_id"])).fetchone()
+                if bk:
+                    d = json.loads(bk["data"])
+                    conn.execute("UPDATE products_v2 SET qty=?, off_sale=?, manual_price=?, barcode=CASE WHEN barcode IS NULL OR barcode='' THEN ? ELSE barcode END WHERE store_id=? AND offer_id=?",
+                        (d.get("qty") or 0, d.get("off_sale") or 0, d.get("manual_price"), d.get("barcode") or "", sid, it["offer_id"]))
 
 @app.route('/add-store', methods=['POST'])
 @login_required
@@ -3678,9 +3685,16 @@ def sync_store(sid):
 @app.route('/delete-store/<int:sid>', methods=['POST'])
 @login_required
 def delete_store(sid):
+    ensure_manual_col()
+    ensure_barcode_col()
     conn = get_db()
     st = conn.execute("SELECT merchant_uuid FROM stores_v2 WHERE id=? AND user_id=?", (sid, session['user_id'])).fetchone()
     if st:
+        # tam ehtiyat nüsxə: qalıq, satışdan çıxarılma, əl ilə qiymət, barkod — mağaza yenidən əlavə olunanda geri qayıdır
+        for r in conn.execute("SELECT offer_id, qty, off_sale, manual_price, barcode FROM products_v2 WHERE store_id=? AND user_id=?", (sid, session['user_id'])).fetchall():
+            conn.execute('''INSERT INTO product_backup (user_id, merchant_uuid, offer_id, data, saved_at) VALUES (?, ?, ?, ?, NOW())
+                ON CONFLICT (user_id, merchant_uuid, offer_id) DO UPDATE SET data=EXCLUDED.data, saved_at=NOW()''',
+                (session['user_id'], st['merchant_uuid'], r['offer_id'], json.dumps({"qty": r['qty'], "off_sale": r['off_sale'], "manual_price": r['manual_price'], "barcode": r['barcode']}, ensure_ascii=False)))
         # maya və marja mağaza silinəndə itməsin: yenidən əlavə olunanda bərpa olunur
         conn.execute("""INSERT INTO product_costs (user_id, merchant_uuid, offer_id, cost_price, margin_val, margin_type)
             SELECT user_id, ?, offer_id, cost_price, margin_val, margin_type FROM products_v2

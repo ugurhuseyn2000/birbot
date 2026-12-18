@@ -1112,11 +1112,16 @@ _hits = {}
 def client_ip():
     return (request.headers.get("X-Forwarded-For", request.remote_addr or "").split(",")[0] or "?").strip()
 
+# internet skanerləri (PHP/ehtiyat fayl/konfiq axtaranlar): saytda belə yol yoxdur — səssiz 404, xəbərdarlıq və limit sayılmır
+SCANNER_PATHS = re.compile(r"(\.(php\d?|phtml|bak|old|orig|save|sql|zip|tar|gz|7z|rar|asp|aspx|jsp|cgi|env|git|svn|ini|log|swp)(/|$))|(/(wp-|wordpress|phpmyadmin|cgi-bin|\.git|\.env|\.aws|\.ssh|\.svn|xmlrpc|vendor/|actuator|boaform|HNAP1|autodiscover))", re.I)
+
 @app.before_request
 def shield():
     """Skreyper/botlar, həddindən çox sorğu və CSRF-dən qoruma."""
     if request.path.startswith("/static") or request.path == "/healthz":
         return None
+    if SCANNER_PATHS.search(request.path):
+        return "", 404
     if BAD_AGENTS.search(request.headers.get("User-Agent", "")):
         security_alert("şübhəli bot / skreyper (User-Agent)")
         return "Qadağandır", 403

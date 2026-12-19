@@ -6237,35 +6237,66 @@ def tg_call_token(token, method, **payload):
 
 CLIENT_ORDERS_SEEN = {}  # store id -> görülmüş sifariş id-ləri
 
+ORDER_HEAL_AT = {}  # store id -> son yenidən giriş cəhdi (30 dəqiqədən tez-tez login olmasın)
+
 def order_watch_once(first_run):
-    """Müştərinin mağazasına yeni sifariş gələndə, müştərinin öz botuna bildiriş göndərir."""
+    """Yeni sifariş bildirişi: admin mağazaları üçün admin Telegram + telefon (FCM),
+    müştəri mağazaları üçün müştərinin öz botu."""
     conn = get_db()
     try:
-        rows = conn.execute("""SELECT s.id, s.name, s.bearer_token, u.tg_token, u.tg_chat_id
+        rows = conn.execute("""SELECT s.id, s.name, s.merchant_uuid, s.bearer_token, s.bm_login, s.bm_password, u.role,
+                COALESCE(u.tg_token,'') AS tg_token, COALESCE(u.tg_chat_id,'') AS tg_chat_id
             FROM stores_v2 s JOIN users u ON u.id = s.user_id
-            WHERE u.role='client' AND u.tg_token<>'' AND u.tg_chat_id<>'' AND s.approved=1 AND s.bearer_token<>''
+            WHERE s.approved=1 AND s.bearer_token<>'' AND (u.role='admin' OR (u.role='client' AND u.is_active=1))
             AND EXISTS (SELECT 1 FROM products_v2 p WHERE p.store_id = s.id)""").fetchall()
-        stores = [{"id": r["id"], "name": r["name"], "bearer_token": r["bearer_token"],
-                   "tg_token": r["tg_token"], "tg_chat_id": r["tg_chat_id"]} for r in rows]
+        stores = [dict(r) for r in rows]
     finally:
         conn.close()
     for st in stores:
-        tok = dec(st["tg_token"]) or ""
-        if not tok:
-            continue
+        is_admin = st["role"] == "admin"
+        tok = ""
+        if not is_admin:
+            tok = dec(st["tg_token"]) or ""
+            if not tok or not st["tg_chat_id"]:
+                continue
         orders, _, err = fetch_orders(st, NEW_ORDER_STATES, 1, per_page=50)
+        if err and any(code in str(err) for code in ("401", "403")) and st.get("bm_password") \
+                and time.time() - ORDER_HEAL_AT.get(st["id"], 0) > 1800:
+            # token köhnəlib: saxlanmış şifrə ilə bir dəfə yenidən daxil olub təkrar çəkirik
+            ORDER_HEAL_AT[st["id"]] = time.time()
+            try:
+                res = login_and_sync_birmarket(st["bm_login"], dec(st["bm_password"]))
+            except Exception:
+                res = {"ok": False}
+            if res.get("ok"):
+                c2 = get_db()
+                try:
+                    c2.execute("UPDATE stores_v2 SET bearer_token=? WHERE id=?", (res["token"], st["id"]))
+                    c2.commit()
+                finally:
+                    c2.close()
+                st["bearer_token"] = res["token"]
+                orders, _, err = fetch_orders(st, NEW_ORDER_STATES, 1, per_page=50)
         if err:
             tg_alert_errors([f"{st['name']}: yeni sifarişlər alınmadı ({str(err)[:80]})"])
             continue
+        known = st["id"] in CLIENT_ORDERS_SEEN  # mağaza ilk dəfə görünürsə köhnə sifarişlər bildiriş yaratmır
         seen = CLIENT_ORDERS_SEEN.setdefault(st["id"], set())
         new = [o for o in orders if str(o["id"]) not in seen]
         seen.update(str(o["id"]) for o in orders)
-        if first_run:
+        if first_run or not known:
             continue
         for o in new[:10]:
             names = ", ".join(i.get("name", "") for i in (o.get("items") or []))[:200]
             text = f"🛍 Yeni sifariş — {st['name']}\n#{o.get('number')}\n{names}\nMəbləğ: {o.get('total')}"
-            tg_call_token(tok, "sendMessage", chat_id=st["tg_chat_id"], text=text)
+            if is_admin:
+                tg_notify_admins(text, [[("🆕 Yeni sifarişlər", "ov:new")]])
+                try:
+                    fcm_notify_admins("Yeni sifariş", f"{st['name']} · #{o.get('number')} · {o.get('total')}")
+                except Exception as e:
+                    print("FCM sifariş bildirişi xətası:", e)
+            else:
+                tg_call_token(tok, "sendMessage", chat_id=st["tg_chat_id"], text=text)
 
 @app.route('/client-telegram', methods=['POST'])
 @admin_required
